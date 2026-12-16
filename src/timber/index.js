@@ -4,8 +4,10 @@ import { createArcTable, resamplePolyline } from './path-layout.js';
 import { planePergola } from './pergola-planer.js';
 import { kompilierePergola } from './pergola-compiler.js';
 import { compileBoardwalk } from './boardwalk-compiler.js';
+import { deckClearance, distance } from '../terrain/site.js';
 import { compileTimberStairs } from './timber-stairs-compiler.js';
 import { verschmelze } from './holzbau.js';
+import { walkAccess } from './walkways.js';
 
 const sides = { none: 'ohne', both: 'beidseitig', left: 'links', right: 'rechts' };
 // The old frame planner measures its positive side towards +Z. Unify all
@@ -104,7 +106,7 @@ const roles = {
   mauerabdeckung: 'coping', bohle: 'board', schwelle: 'sleeper', traeger: 'joist',
   jochbalken: 'bearer', stelze: 'pile', stiel: 'upright', wange: 'stringer',
   querriegel: 'tie', riegel: 'rail', trittstufe: 'tread', setzstufe: 'riser',
-  pfostenkopf: 'post-cap', kreuzstrebe: 'cross-brace', seil: 'rope', latte: 'picket'
+  pfostenkopf: 'post-cap', kreuzstrebe: 'cross-brace', seil: 'rope', latte: 'picket', manschette: 'splice'
 };
 
 function nameParts(parts) {
@@ -126,7 +128,7 @@ function nameParts(parts) {
 }
 
 /** Build a terrain-aware timber assembly without a renderer or a DOM. */
-export function build(kind, points, options = {}, heightAt = () => 0) {
+export function build(kind, points, options = {}, heightAt = () => 0, site) {
   const pergola = kind === 'pergola', trellis = kind === 'trellis', stairs = kind === 'stairs';
   if (!pergola && !trellis && !stairs && kind !== 'boardwalk') throw new RangeError('Unknown timber kind: ' + kind);
   const width = trellis ? 0.4 : pergola ? clamp(options.width ?? 2.2, 1.8, 5)
@@ -188,9 +190,17 @@ export function build(kind, points, options = {}, heightAt = () => 0) {
     else if (settings.railingMode === 'rechts') settings.railingMode = 'links';
   }
   const compile = stairs ? compileTimberStairs : compileBoardwalk;
+  if (!stairs && options.headroom !== undefined) distance(options.headroom, 'headroom');
+  // A dry cliff edge needs the same grade envelope as a riverbank.
+  const maxGrade = options.maxGrade === undefined && site?.meshes.length ? .14 : options.maxGrade;
+  const deckLift = site && !stairs ? (surfaces, below) => {
+    plan.clearance = deckClearance(site, surfaces, options, below);
+    return plan.clearance.lift;
+  } : undefined;
   const result = compile(THREE, {
     adapted: { points: line }, compilerReadyPoints: line, closed: path.closed,
-    settings, supportProfile, terrainAt
+    settings, supportProfile, terrainAt, waterAt:site?.water, deckLift,
+    freeboard: options.freeboard, maxGrade
   });
   if (!result) throw new RangeError('The path is too short to build this structure.');
   const wood = result.railings?.length ? verschmelze(THREE, [result.geometry, ...result.railings]) : result.geometry;
@@ -201,8 +211,10 @@ export function build(kind, points, options = {}, heightAt = () => 0) {
     result.stairPlan.riser *= -1;
     for (const part of result.bauteile) if (part.role === 'railing') part.side = part.side === 'left' ? 'right' : 'left';
   }
+  const parts = nameParts(result.bauteile);
   return { group, plan: {
-    ...plan, parts: nameParts(result.bauteile), frame: result.fachwerkPlan, surface,
+    ...plan, parts, frame: result.fachwerkPlan, surface,
+    ...walkAccess(result.surfaces, parts, path.closed, descending),
     ...(stairs ? { stairs: result.stairPlan } : { deckRise: result.heightM, width: result.widthM })
   } };
 }

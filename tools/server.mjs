@@ -23,7 +23,7 @@ export async function serve(port = 0, built = false, mount = '/') {
       const path = resolve(root, key)
       const type = mime[extname(path)]
       if (!['GET', 'HEAD'].includes(req.method) || !path.startsWith(resolve(root) + sep) ||
-        !/^(?:index\.html$|example\.html$|courtyard\.html$|garden\.html$|demo\/|docs\/media\/|src\/|assets\/|node_modules\/three\/(?:build|examples\/jsm)\/)/.test(key) ||
+        !/^(?:index\.html$|example\.html$|courtyard\.html$|garden\.html$|gorge\.html$|demo\/|docs\/media\/|src\/|assets\/|node_modules\/three\/(?:build|examples\/jsm)\/)/.test(key) ||
         !type || key.includes('..') || /[\\:]/.test(key)) throw new Error('Unsupported request')
       const body = await readFile(path)
       res.writeHead(200, {

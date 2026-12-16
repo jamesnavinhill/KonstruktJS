@@ -200,7 +200,7 @@ export function sampleArc(table, distanceAlong) {
   return mix(table.points[low], table.points[high], (s - table.lengths[low]) / span);
 }
 
-export function tangentArc(table, distanceAlong, probe = 0.035) {
+export function tangentArc(table, distanceAlong, probe = table.tangentWindow ?? 0.035) {
   const at = s => sampleArc(table, table.closed ? (s + table.totalLength) % table.totalLength : s);
   return normalize(subtract(at(distanceAlong + probe), at(distanceAlong - probe)));
 }

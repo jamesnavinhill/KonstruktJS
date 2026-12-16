@@ -9,7 +9,7 @@ export function floor(f,x,z,y,l,w) {
     const xx=x-l/2+(i+.5)*l/n
     f.beam('deck-board',[xx,y-.025,z-w/2],[xx,y-.025,z+w/2],.05,l/n-.006,ash)
   }
-  f.deck('deck',x,y,z,l,w)
+  f.deck('deck',x,y,z,l,w).below=.178
 }
 
 // Equally pitched hips meet at a point on a square footprint, a ridge otherwise.

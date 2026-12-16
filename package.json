@@ -1,7 +1,7 @@
 {
   "name": "konstruktjs",
-  "version": "0.4.0",
-  "description": "Procedural structures for Three.js, from timber frames and woven fences to masonry, bridges, pools and playgrounds.",
+  "version": "0.5.0",
+  "description": "Procedural structures for Three.js with terrain contact, water-aware crossings and walkable collision surfaces.",
   "license": "MIT",
   "author": "maxliebscher",
   "homepage": "https://maxliebscher.github.io/KonstruktJS/",
@@ -18,6 +18,9 @@
     "pergola",
     "masonry",
     "bridges",
+    "terrain",
+    "water",
+    "collision",
     "playground",
     "glb",
     "landscape"
@@ -28,6 +31,10 @@
     ".": {
       "types": "./src/index.d.ts",
       "import": "./src/index.js"
+    },
+    "./webgpu": {
+      "types": "./src/terrain/webgpu.d.ts",
+      "import": "./src/terrain/webgpu.js"
     }
   },
   "files": [
@@ -44,7 +51,8 @@
     "dev": "node tools/server.mjs",
     "build": "node tools/build.mjs",
     "test": "node --test tests/*.test.js && tsc -p tests/tsconfig.json",
-    "qa": "npm run build && node tools/qa.mjs --dist && node tools/trail-qa.mjs --dist",
+    "qa": "npm run build && node tools/qa.mjs --dist && node tools/trail-qa.mjs --dist && node tools/gorge-qa.mjs --dist",
+    "check:gorge": "node tools/gorge-qa.mjs",
     "check:renderers": "node tools/check-renderers.mjs",
     "check:pages": "node tools/check-pages.mjs",
     "check:catalog": "node tools/check-catalog.mjs",

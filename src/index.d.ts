@@ -1,9 +1,49 @@
-import type { Box3, BufferGeometry, ColorRepresentation, Group, Material, Matrix4 } from 'three'
+import type { Box3, BufferGeometry, ColorRepresentation, Group, Material, Matrix4, Object3D } from 'three'
 
 /** Local plan coordinates in metres. Y is elevation. */
 export interface Point { x: number; z: number }
 export interface Position extends Point { y: number }
 export type HeightAt = (x: number, z: number) => number
+/** Absolute water elevation in local metres. Return null for dry ground. */
+export type WaterAt = number | ((x:number, z:number) => number | null)
+export interface CollisionMesh { readonly positions:Float32Array; readonly indices:Uint32Array }
+export interface SurfaceHit { y:number; normal:Position; triangle:number; inside:boolean }
+export interface Clearance { below?:number; above?:number }
+export interface TerrainMesh extends CollisionMesh {
+  hitsAt(x:number,z:number):SurfaceHit[]
+  heightAt(x:number,z:number,ceiling?:number):number|null
+  intersects(points:readonly Position[],options?:Clearance):boolean
+  lift(points:readonly Position[],options?:Clearance):number
+}
+export interface Terrain {
+  heightAt:HeightAt
+  waterAt?:WaterAt
+  meshes?:readonly TerrainMesh[]
+  /** Highest rock surface eligible as ground. All layers are still tested for clearance. */
+  ceiling?:number
+}
+/** Optional fixed rigid transform from a Y-up plot in metres into the host scene. */
+export interface SurveyFrame { localToWorld?:Matrix4 }
+export function createTerrainMesh(source:BufferGeometry|Object3D,options?:SurveyFrame):TerrainMesh
+export interface FloorSample {
+  id:string|null; partId:string|null; role:string; source:'terrain'|'mesh'|'structure'
+  floorY:number; groundY:number; waterY:number|null; depth:number; headroom:number
+  blocked:boolean; mode:'walk'|'wade'|'swim'
+}
+export interface WalkSurface {
+  add(id:string,plan:Plan|SiteData):CollisionMesh
+  remove(id:string):boolean
+  clear():void
+  sample(x:number,z:number,feetY?:number):FloorSample
+}
+export function createWalkSurface(terrain?:HeightAt|Terrain, options?:{
+  stepHeight?:number; bodyHeight?:number; swimDepth?:number
+}):WalkSurface
+export interface Wetness {
+  update(waterAt?:WaterAt):Wetness
+  dispose():void
+}
+export function createWetness(root:Object3D,waterAt:WaterAt,options?:SurveyFrame & {band?:number;strength?:number}):Wetness
 export type Side = 'left' | 'right' | 'both' | 'none'
 interface Seed { seed?: number }
 export type Detail = 'low'|'full'
@@ -13,6 +53,7 @@ interface Rods extends Seeded { diameter?: number; height?: number; spacing?: nu
 interface Masonry extends Size { coping?: boolean }
 interface Bridge extends Seeded {
   width?: number; startY?: number; endY?: number; deckRise?: number
+  freeboard?:number; headroom?:number
   plankWidth?: number; gap?: number; railingHeight?: number; bay?: number
 }
 interface Access extends Size { endY?: number }
@@ -104,7 +145,7 @@ export interface OptionsByKind {
   steppingLogs: Rods & { scatter?: number; sizeVariation?: number; heightVariation?: number }
   ropeRail: Omit<Rods,'spacing'> & { bay?: number; ropeDiameter?: number; sag?: number; rows?: number; infill?: 'net'|'rails' }
   roseArch: Size & { finish?: 'green'|'black'|'ivory' }
-  pavilion: Size & { deckRise?: number; rise?: number; railing?: Side; roof?: Roof }
+  pavilion: Size & { deckRise?: number; freeboard?:number; rise?: number; railing?: Side; roof?: Roof }
   shadeSail: Size & { sag?: number; rise?: number; fabric?: Fabric }
   raisedBed: Bed
   planter: Bed
@@ -130,11 +171,11 @@ export interface OptionsByKind {
   yardFence: Seeded & { style?: 'picket'|'stake'|'board'|'paddock'; rows?: 2|3|4; height?: number; bay?: number; gap?: number; gate?: 'none'|'single'|'double'; gateWidth?: number; gateAt?: number; gateAngle?: number; secondAngle?: number }
   pergola: Lattice & { width?: number; height?: number; spacing?: number; trellis?: Side; plinth?: Side; braces?: 'all' | 'alternate' | 'ends' | 'none' }
   trellis: Lattice & { plinth?: 'left' | 'none' }
-  boardwalk: Railings & { deckRise?: number; plankWidth?: number; plankGap?: number; pattern?: 'across' | 'along' }
+  boardwalk: Railings & { deckRise?: number; freeboard?: number; maxGrade?: number; headroom?:number; plankWidth?: number; plankGap?: number; pattern?: 'across' | 'along' }
   stairs: Railings & { rise?: number; targetRiser?: number }
   wall: Seed & { width?: number; height?: number; courseHeight?: number; blockLength?: number; openingWidth?: number; coping?: boolean }
   paving: Slabs & { gap?: number }
-  stoneStairs: Seed & { width?: number; rise?: number; steps?: number }
+  stoneStairs: Seed & { width?: number; steps?: number } & ({rise?:number;endY?:never}|{rise?:never;endY:number})
   platform: Slabs & { height?: number }
   ramp: Slabs & { rise?: number }
   hillside: Slabs & { targetRiser?: number }
@@ -171,7 +212,7 @@ export interface Part {
 }
 export interface Connector { id:string; position:Position; direction:Position; width:number }
 export interface Footing { id?:string; position:Position; embed:number }
-export interface Surface { id?:string; role:string; points:Position[] }
+export interface Surface { id?:string; role:string; points:Position[]; joint?:boolean; below?:number }
 export interface Guide { id:string; points:Position[]; radius:number }
 export interface WillowGuide extends Guide {
   origin:[number,number,number]; normal:[number,number,number]; path:[number,number][]; depth:number[]
@@ -233,6 +274,11 @@ export interface Plan<K extends Kind = Kind> {
   fasteners?: K extends 'yardFence'|'estateFence'|'gardenPortal' ? Hinge[] : Fastener[]
   wallAnchors?: WallAnchor[]
   surfaces?: Surface[]
+  clearance?:{lift:number;headroom:number;freeboard:number}
+  profile?:{startY:number;endY:number;rise?:number;sag?:number}
+  startY?:number
+  endY?:number
+  deckRise?:number
   planting?: Surface
   waterline?: Position[]
   pool?: PoolPlan
@@ -272,7 +318,7 @@ export interface Structure<K extends Kind = Kind> {
   bounds: Box3
   dispose(): void
 }
-export function buildStructure<K extends Kind>(kind: K, points: readonly Point[], options?: OptionsByKind[K], heightAt?: HeightAt): Structure<K>
+export function buildStructure<K extends Kind>(kind: K, points: readonly Point[], options?: OptionsByKind[K], terrain?: HeightAt|Terrain): Structure<K>
 export function axisLimits(kind:Kind): [number,number] | undefined
 export interface CoverRig {
   group:Group
@@ -322,7 +368,7 @@ export interface Prototype<K extends Kind=Kind> {
   resources(detail?:Detail):{name:string; geometry:BufferGeometry; material:Material; matrix:Matrix4}[]
   dispose():void
 }
-export function prepareStructure<K extends Kind>(kind:K, points:readonly Point[], options?:OptionsByKind[K], sampleGround?:HeightAt):Prototype<K>
+export function prepareStructure<K extends Kind>(kind:K, points:readonly Point[], options?:OptionsByKind[K], terrain?:HeightAt|Terrain):Prototype<K>
 export interface Recipe<K extends Kind> { kind:K; points:Point[]; options:OptionsByKind[K] }
 export function spanBetween<K extends 'archBridge'|'suspensionBridge'>(kind:K,start:Connector,end:Connector,options?:Omit<OptionsByKind[K],'startY'|'endY'>):Recipe<K>
 export function approachTo<K extends 'ladder'|'climbingNet'|'slide'>(kind:K,slot:Connector,run:number,options?:Omit<OptionsByKind[K],'endY'>):Recipe<K>

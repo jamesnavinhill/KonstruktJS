@@ -20,11 +20,11 @@ import { farbeZuTeilen } from '../fences/barrier-compiler.js';
 // durch Laenge plus Drehung. Alle drei bisherigen Verdrehfehler dieses Compilers waren
 // Drehfehler; hier gibt es keine Drehung mehr zu verwechseln.
 import {
-  balken, bohle as bohlenKoerper, tragstuetzenStaerke, verschmelze
+  balken, bohle as bohlenKoerper, verschmelze
 } from './holzbau.js';
 import { baueFachwerkPlan, planeFachwerk } from './fachwerk-planer.js';
 import { RAILING_MODES, buildRailings } from './railing.js';
-import { sampleArc, tangentArc } from './path-layout.js';
+import { createArcTable, sampleArc, tangentArc } from './path-layout.js';
 import { setzeHolzUv } from './uv-weltmass.js';
 import { createBoardwalkConstructionPlan } from './boardwalk-construction-plan.js';
 
@@ -62,14 +62,12 @@ export function compileBoardwalk(THREE, plan) {
   // Spiegel plus Freibord, an Land das Gelaende - in beiden Faellen soll der Belag
   // erkennbar aufgestaendert sein und nicht aufliegen.
   const aufstaenderung = construction.deckRise;
-  const bohlenBreite = construction.plankWidth;
   const bohlenFuge = construction.plankGap;
   const bohlenDicke = construction.plankThickness;
   const laengs = construction.deckPattern === 'laengs';
   const stuetzAbstand = construction.postSpacingTarget;
 
-  const stuetzStaerke = Math.min(tragstuetzenStaerke(), breite * 0.32);
-  const traegerHoehe = Math.max(0.13, Math.min(0.30, Math.max(breite * 0.13, stuetzAbstand / 15)));
+  const { postSize: stuetzStaerke, joistHeight: traegerHoehe, halfSpan, joistGaps, sleeperHeight, bearerHeight } = construction;
   const seed = construction.seed;
   const holz = farbeZuTeilen(plan.settings.color, [0.588, 0.463, 0.302]);
   const streuung = construction.hueVariation;
@@ -95,7 +93,9 @@ export function compileBoardwalk(THREE, plan) {
     if (!gebaut) return null;
     faerbeTeil(THREE, gebaut.geometry, farbe, streuMass * streuung * 3.2, seed + teile.length);
     setzeHolzUv(THREE, gebaut.geometry, ...(gebaut.grain ?? [gebaut.bauteil.von, gebaut.bauteil.bis]));
-    dreiecke += (gebaut.geometry.index ? gebaut.geometry.index.count : gebaut.geometry.attributes.position.count) / 3;
+    gebaut.bauteil.triangleStart = dreiecke;
+    gebaut.bauteil.triangleCount = (gebaut.geometry.index?.count ?? gebaut.geometry.attributes.position.count) / 3;
+    dreiecke += gebaut.bauteil.triangleCount;
     bauteile.push(gebaut.bauteil);
     teile.push(gebaut.geometry);
     return gebaut;
@@ -104,11 +104,12 @@ export function compileBoardwalk(THREE, plan) {
   const stelleHin = (geometry, farbe, streuMass, art, start, end) => {
     faerbeTeil(THREE, geometry, farbe, streuMass * streuung * 3.2, seed + teile.length);
     setzeHolzUv(THREE, geometry, start, end);
-    dreiecke += (geometry.index ? geometry.index.count : geometry.attributes.position.count) / 3;
+    const triangleCount = (geometry.index?.count ?? geometry.attributes.position.count) / 3;
     geometry.computeBoundingBox();
     const box = geometry.boundingBox;
     bauteile.push({
       art, von: start, bis: end, laenge: Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z),
+      triangleStart: dreiecke, triangleCount,
       x: (box.min.x + box.max.x) * 0.5,
       z: (box.min.z + box.max.z) * 0.5,
       untenY: box.min.y,
@@ -116,10 +117,25 @@ export function compileBoardwalk(THREE, plan) {
       spanneX: box.max.x - box.min.x,
       spanneZ: box.max.z - box.min.z
     });
+    dreiecke += triangleCount;
     teile.push(geometry);
   };
 
   const deckOben = construction.deckTopAt;
+  const deckFrame = station => {
+    if (construction.cutAt) {
+      const [l, r] = construction.cutAt(station);
+      const x = r.x - l.x, z = r.z - l.z, length = Math.hypot(x, z);
+      const center = { x: (l.x + r.x) / 2, z: (l.z + r.z) / 2 };
+      const tangent = { x: z / length, z: -x / length };
+      const at = (d, y = l.y) => ({ x: center.x + x * d / breite, y, z: center.z + z * d / breite });
+      return { station, center, tangent, at, top: l.y };
+    }
+    const center = sampleArc(tabelle, station), tangent = tangentArc(tabelle, station);
+    const top = deckOben(center, station);
+    const at = (d, y = top) => ({ x: center.x - tangent.z * d, y, z: center.z + tangent.x * d });
+    return { station, center, tangent, at, top };
+  };
   // Der Grund unter einem Punkt.
   //
   // `grundProfil` ist punktweise an die MITTELLINIE gebunden - fuer alles, was auf ihr
@@ -141,18 +157,8 @@ export function compileBoardwalk(THREE, plan) {
   // innen - genau das war auf den Bildern zu sehen. Jetzt bekommt jede Bohle ihre vier
   // Eckpunkte aus den Querschnitten an ihren beiden Stationen und passt damit von selbst.
   const bohleAus = (vonStation, bisStation, querVon, querBis, dicke, farbe, streuMass) => {
-    const a = sampleArc(tabelle, Math.max(0, Math.min(gesamt, vonStation)));
-    const b = sampleArc(tabelle, Math.max(0, Math.min(gesamt, bisStation)));
-    const ta = tangentArc(tabelle, Math.max(0, Math.min(gesamt, vonStation)));
-    const tb = tangentArc(tabelle, Math.max(0, Math.min(gesamt, bisStation)));
-    const obenA = deckOben(a);
-    const obenB = deckOben(b);
-    const ecken = [
-      { x: a.x - ta.z * querVon, z: a.z + ta.x * querVon, y: obenA },
-      { x: a.x - ta.z * querBis, z: a.z + ta.x * querBis, y: obenA },
-      { x: b.x - tb.z * querBis, z: b.z + tb.x * querBis, y: obenB },
-      { x: b.x - tb.z * querVon, z: b.z + tb.x * querVon, y: obenB }
-    ];
+    const a = deckFrame(vonStation), b = deckFrame(bisStation);
+    const ecken = [a.at(querVon), a.at(querBis), b.at(querBis), b.at(querVon)];
     setze(bohlenKoerper(THREE, { ecken, dicke, art: 'bohle' }), farbe, streuMass);
   };
 
@@ -166,11 +172,11 @@ export function compileBoardwalk(THREE, plan) {
     // Jetzt ist jedes Brett EIN Koerper aus vielen Quads: innen keine Fuge, keine
     // Farbstufe, nur die Kruemmung. Gestossen wird alle paar Meter, und die Stoesse sind
     // von Bahn zu Bahn versetzt - genau daran erkennt man einen verlegten Belag.
-    const bahnen = Math.max(2, Math.round(breite / (bohlenBreite + bohlenFuge)));
+    const bahnen = construction.boardLanes;
     const teilung = breite / bahnen;
     // Brettlaenge wie im Handel: rund 3 m, auf die Strecke gerastert, damit kein
     // Reststueck von 20 cm am Ende liegt.
-    const wunschLaenge = Math.max(1.4, Math.min(4, gesamt));
+    const wunschLaenge = construction.boardRun;
     const schritt = Math.max(0.12, breite * 0.14);
     for (let bahn = 0; bahn < bahnen; bahn += 1) {
       const quer = -breite * 0.5 + teilung * bahn;
@@ -189,20 +195,26 @@ export function compileBoardwalk(THREE, plan) {
         if (sichtbarBis - sichtbarVon > 0.05) {
           // Ein Brett aus vielen Quads: die Kruemmung wird nachgezogen, ohne dass eine
           // sichtbare Fuge entsteht.
-          const stufen = Math.max(1, Math.ceil((sichtbarBis - sichtbarVon) / schritt));
+          // All longitudinal lanes bend at the same grade breaks, including
+          // the staggered end boards. Keep the original dry tessellation.
+          const stations = [sichtbarVon];
+          if (construction.cutAt) {
+            const pitch = construction.pitch;
+            for (let k = Math.ceil((sichtbarVon + 0.001) / pitch); k * pitch < sichtbarBis - 0.001; k++)
+              stations.push(k * pitch);
+          } else {
+            const n = Math.max(1, Math.ceil((sichtbarBis - sichtbarVon) / schritt));
+            for (let k = 1; k < n; k++) stations.push(sichtbarVon + (sichtbarBis - sichtbarVon) * k / n);
+          }
+          stations.push(sichtbarBis);
           const schimmer = 1 + (hash01(seed * 7 + bahn * 31 + stossZaehler * 13) - 0.5) * 0.16 * (0.4 + streuung);
           const farbe = holz.map(teil => teil * schimmer);
           const geometry = bandKoerper(THREE, {
-            tabelle, gesamt, deckOben,
-            von: sichtbarVon, bis: sichtbarBis, stufen,
+            deckFrame, stations,
             querVon, querBis, dicke: bohlenDicke
           });
           if (geometry) {
-            const axisPoint = s => {
-              const point = sampleArc(tabelle, s), t = tangentArc(tabelle, s);
-              const offset = (querVon + querBis) / 2;
-              return { x: point.x - t.z * offset, y: deckOben(point), z: point.z + t.x * offset };
-            };
+            const axisPoint = s => deckFrame(s).at((querVon + querBis) / 2);
             stelleHin(geometry, farbe, 0.04, 'bohle', axisPoint(sichtbarVon), axisPoint(sichtbarBis));
           }
         }
@@ -212,9 +224,8 @@ export function compileBoardwalk(THREE, plan) {
     }
   } else {
     // Querbohlen: die klassische Steg- und Terrassenbauweise.
-    const teilung = bohlenBreite + bohlenFuge;
-    const anzahl = Math.max(2, Math.floor(gesamt / teilung));
-    const gerastert = gesamt / anzahl;
+    const anzahl = construction.surfaces.length;
+    const gerastert = construction.pitch;
     for (let index = 0; index < anzahl; index += 1) {
       const von = index * gerastert + bohlenFuge * 0.5;
       const bis = (index + 1) * gerastert - bohlenFuge * 0.5;
@@ -226,15 +237,10 @@ export function compileBoardwalk(THREE, plan) {
 
   // The actual deck direction determines the substructure. Transverse boards
   // span a grid of joists. Longitudinal boards sit on a row of sleepers.
-  const halfSpan = breite / 2 - stuetzStaerke * 0.7;
-  const joistGaps = laengs ? 1 : Math.max(1, Math.ceil(2 * halfSpan / 0.90));
-  const sleeperHeight = laengs ? Math.max(0.10, breite / 20) : 0;
-  const beamElevation = point => deckOben(point) - bohlenDicke - sleeperHeight;
   const frameAt = station => {
-    const center = sampleArc(tabelle, station);
-    const tangent = tangentArc(tabelle, station);
-    const at = (offset, y) => ({ x: center.x - tangent.z * offset, y, z: center.z + tangent.x * offset });
-    return { station, center, tangent, at, y: beamElevation(center) };
+    const frame = deckFrame(station);
+    frame.y = frame.top - bohlenDicke - sleeperHeight;
+    return frame;
   };
   const beamColor = holz.map(value => value * 0.86);
   const transverse = (frame, half, top, depth, width, art) => setze(balken(THREE, {
@@ -281,14 +287,15 @@ export function compileBoardwalk(THREE, plan) {
   for (const frame of fields.slice(0, plan.closed ? -1 : undefined)) {
     const joch = { station: frame.station };
     const kopfY = frame.y - traegerHoehe + 0.008;
-    if (joistGaps > 1) transverse(frame, halfSpan, kopfY, Math.max(0.14, breite / 20), 0.14, 'jochbalken');
+    if (bearerHeight) transverse(frame, halfSpan, kopfY, bearerHeight, 0.14, 'jochbalken');
     for (const side of [-1, 1]) {
       const p = frame.at(side * halfSpan, kopfY);
-      const fussY = grundUnter(p) - Math.max(0.12, stuetzStaerke);
+      const groundY = grundUnter(p);
+      const fussY = groundY - Math.max(0.12, stuetzStaerke);
       tiefsteStuetze = Math.min(tiefsteStuetze, fussY);
       hoechsteStelze = Math.max(hoechsteStelze, kopfY - fussY);
       joch[side < 0 ? 'links' : 'rechts'] = {
-        x: p.x, z: p.z, fussY, kopfY, gierung: Math.atan2(frame.tangent.x, frame.tangent.z)
+        x: p.x, z: p.z, fussY, kopfY, groundY, gierung: Math.atan2(frame.tangent.x, frame.tangent.z)
       };
     }
     fachwerkJoche.push(joch);
@@ -305,7 +312,8 @@ export function compileBoardwalk(THREE, plan) {
   // bekommen wie der Steg - und eine Verbesserung dort ueberall ankommt.
   const gelaenderTeile = buildRailings(THREE, {
     points: punkte, parts: bauteile, closed: plan.closed,
-    topAt: deckOben,
+    edgeAt: construction.cutAt && ((i, d) => deckFrame(tabelle.lengths[i]).at(d)),
+    topAt: (p, i) => deckOben(p, tabelle.lengths[i]),
     width: breite,
     settings: {
       railingMode: plan.settings.railingMode,
@@ -332,17 +340,19 @@ export function compileBoardwalk(THREE, plan) {
   // Ohne sie kann die Kreuzungsangleichung nicht sagen, wie hoch der Steg an einer
   // Kreuzung liegt, und lehnt jede Kreuzung mit ihm ab. Beim Steg ist sie billig zu haben:
   // `deckOben` kennt sie ohnehin fuer jede Bohle.
+  const supportArc = createArcTable(stuetzpunkte);
   const laufFlaeche = () => ({
     punkte: stuetzpunkte.map(punkt => ({ x: punkt.x, z: punkt.z })),
-    profil: stuetzpunkte.map(punkt => deckOben(punkt))
+    profil: stuetzpunkte.map((punkt, i) => deckOben(punkt, supportArc.lengths[i] * gesamt / supportArc.totalLength))
   });
 
   const geometry = verschmelze(THREE, teile);
-  const anfang = deckOben(punkte[0]);
+  const anfang = deckOben(punkte[0], 0);
   return {
     geometry,
     laufFlaeche,
     compiler: 'boardwalk',
+    surfaces: construction.surfaces,
     surfaceKind: 'boardwalk-deck',
     topY: anfang,
     baseY: Number.isFinite(tiefsteStuetze) ? tiefsteStuetze : anfang,
@@ -361,17 +371,15 @@ export function compileBoardwalk(THREE, plan) {
 
 // Ein durchgehendes Brett entlang des Bogens: EIN Koerper aus vielen Quads, ohne innere
 // Fuge und ohne Farbstufe. Genau das unterscheidet ein Brett von einer Reihe Fliesen.
-function bandKoerper(THREE, { tabelle, gesamt, deckOben, von, bis, stufen, querVon, querBis, dicke }) {
+function bandKoerper(THREE, { deckFrame, stations, querVon, querBis, dicke }) {
   const oben = [];
   const unten = [];
-  for (let stufe = 0; stufe <= stufen; stufe += 1) {
-    const station = Math.max(0, Math.min(gesamt, von + ((bis - von) * stufe) / stufen));
-    const punkt = sampleArc(tabelle, station);
-    const tangente = tangentArc(tabelle, station);
-    const hoehe = deckOben(punkt);
+  const stufen = stations.length - 1;
+  for (const station of stations) {
+    const frame = deckFrame(station);
     for (const quer of [querVon, querBis]) {
-      oben.push({ x: punkt.x - tangente.z * quer, y: hoehe, z: punkt.z + tangente.x * quer });
-      unten.push({ x: punkt.x - tangente.z * quer, y: hoehe - dicke, z: punkt.z + tangente.x * quer });
+      oben.push(frame.at(quer));
+      unten.push(frame.at(quer, frame.top - dicke));
     }
   }
   const positionen = [];

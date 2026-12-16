@@ -309,7 +309,7 @@ function grow(wood, leaves, ground, random, x, z, scale, shape) {
 }
 
 /** Static, seeded woodland. The host owns the lights, frame loop and terrain. */
-export function grove(scene, ground = () => 0, gardenTrees) {
+export function grove(scene, ground = () => 0, gardenTrees, allowTree) {
   const group = new T.Group()
   group.name = 'Grove'
   const bark = barkMap(), foliage = leafMap()
@@ -342,6 +342,7 @@ export function grove(scene, ground = () => 0, gardenTrees) {
         const r = distance + random() * depth
         const x = Math.sign(Math.cos(a)) * Math.max(2.65, Math.abs(r * Math.cos(a))), z = r * Math.sin(a)
         if (Math.abs(x) < 15 && Math.abs(z) < 13) continue
+        if (allowTree && !allowTree(x,z)) continue
         trees.push([x, z, minScale + range * random(), shape])
       }
     }

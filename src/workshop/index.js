@@ -37,7 +37,7 @@ const choices={
   rainBarrel:{style:['oak','steel']}
 }
 export function axisLimits(kind) { return Object.hasOwn(lengths,kind)?[...lengths[kind]]:undefined }
-export function build(kind,points,options,heightAt) {
+export function build(kind,points,options,heightAt,site) {
   for(const [key,allowed] of Object.entries(choices[kind]??{})) {
     if(options[key]!==undefined&&!allowed.includes(options[key]))throw new RangeError('Choose '+key+' from '+allowed.join(', ')+'.')
   }
@@ -46,6 +46,10 @@ export function build(kind,points,options,heightAt) {
   }
   if(options.endY!==undefined&&Math.abs(options.endY)>1e5)throw new RangeError('Use a local endY in metres.')
   const f=workshop(kind,points,options,heightAt)
+  if (kind==='pavilion' && site?.water) f.water=(x,z)=>{
+    const p=f.world([x,0,z])
+    return site.water(p.x,p.z)
+  }
   const [min,max]=axisLimits(kind)
   if(f.L<min-1e-6||f.L>max+1e-6)
     throw new RangeError('Choose an axis between '+min+' and '+max+' m for this structure.')

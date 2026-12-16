@@ -14,6 +14,7 @@ import { build as timber } from './timber/index.js'
 import { build as fences } from './fences/index.js'
 import { build as paths } from './paths/index.js'
 import { build as stone } from './stone/index.js'
+import { readSite } from './terrain/site.js'
 
 const factories = new Map()
 for (const [factory, names] of [
@@ -82,18 +83,16 @@ function settingsFor(kind, options) {
 }
 
 /** Coordinates are local metres, Y up. This entry point owns no scene, canvas or render loop. */
-export function buildStructure(kind, points, options = {}, heightAt) {
+export function buildStructure(kind, points, options = {}, terrain) {
   if (!factories.has(kind)) throw new RangeError('Unknown structure kind. See kinds for the list.')
   if (!options || typeof options !== 'object' || Array.isArray(options))
     throw new TypeError('Expected an options object.')
-  if (heightAt !== undefined && typeof heightAt !== 'function') throw new TypeError('Expected heightAt(x, z).')
   const {path, length} = pathOf(points)
-  const sample = heightAt && ((x,z)=>{
-    const y = heightAt(x,z)
-    if (!Number.isFinite(y) || Math.abs(y)>1e5) throw new RangeError('heightAt must return a finite local elevation.')
-    return y
-  })
-  const {group,plan:raw} = factories.get(kind)(kind, path, settingsFor(kind,options), sample)
+  const site = readSite(terrain)
+  const settings = settingsFor(kind,options)
+  const factory = factories.get(kind)
+  const { group, plan:raw } = factory(kind, path, settings, terrain === undefined ? undefined : site.ground,
+    typeof terrain === 'object' ? site : undefined)
   const plan = {...raw,kind}
   plan.parts = raw.parts.map((part,index) => {
     if (part.id && part.material) return part

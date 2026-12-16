@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://maxliebscher.github.io/KonstruktJS/?catalog">Structure library</a> ·
+  <a href="https://maxliebscher.github.io/KonstruktJS/gorge.html">Sandstone Gorge</a> ·
   <a href="https://maxliebscher.github.io/KonstruktJS/garden.html">Walk the garden</a> ·
   <a href="https://maxliebscher.github.io/KonstruktJS/courtyard.html?site=terrace&amp;view=passage">Elbe terrace</a> ·
   <a href="#quick-start">Quick start</a> ·
@@ -22,7 +23,26 @@
 
 Draw a fence across a slope. The posts stay upright, the rails follow the grade and each gate swings on its own hinges. Raise one play tower and use its new deck position to fit a bridge, a ladder and a slide.
 
-KonstruktJS turns a path, dimensions and a terrain function into a Three.js group and a plan of named parts. A [bench](https://maxliebscher.github.io/KonstruktJS/?kind=bench) takes two points. A [willow fence](https://maxliebscher.github.io/KonstruktJS/?kind=wattle) can follow an entire garden boundary. The same geometry runs in a browser, a worker or Node.js.
+KonstruktJS turns a path, dimensions and terrain samples into a Three.js group and a plan of named parts. A [bench](https://maxliebscher.github.io/KonstruktJS/?kind=bench) takes two points. A [willow fence](https://maxliebscher.github.io/KonstruktJS/?kind=livingWillow) can follow an entire garden boundary. The same geometry runs in a browser, a worker or Node.js.
+
+## Terrain & water · 0.5
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/KonstruktJS/gorge.html"><img src="docs/media/gorge.webp" width="100%" alt="A suspension bridge between sandstone cliffs above a curved timber pier and a copper-roofed river pavilion"></a>
+</p>
+
+[Walk the high crossing](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=bridge) or [enter the river](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=river). The same floor query lets you walk across the bridge, wade at the water’s edge and swim below the span.
+
+[Start under the bridge](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=bridge&layer=under&survey) and choose **On the bridge** to compare both floors at exactly the same map coordinates. **Survey** shows the walkable triangles, fixed rock surfaces and pile contacts.
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge&amp;level=1.71"><img src="docs/media/gorge-flood.webp" width="49%" alt="A flood submerges the original deck and reaches through the cross rails"></a>
+  <a href="https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge&amp;level=1.71&amp;design=1.71"><img src="docs/media/gorge-refit.webp" width="49%" alt="The replacement pier and pavilion stand above the same flood level on longer piles"></a>
+</p>
+
+Try [the flood](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge&amp;level=1.71). Raising the river leaves the original deck 1.08 m underwater. Press **Refit pier** to build for that level. The new boards sit 63 cm above the water and the piles still reach the bed.
+
+[Terrain and game integration](docs/terrain.md) · [Scene recipe](demo/gorge-site.js) · [Procedural Rock & Cliff Lab](https://github.com/maxliebscher/threejs-procedural-rocks-cliffs)
 
 ## In the workshop
 
@@ -67,7 +87,7 @@ console.log(posts.length, model.stats)
 // finishes.dispose()
 ```
 
-Three.js is a peer dependency. The host owns the scene, camera, lighting and render loop. The [API guide](docs/API.md) covers dimensions, terrain callbacks, closed paths, controlled openings and disposal. The [minimal example](demo/minimal.js) runs with [WebGL 2](https://maxliebscher.github.io/KonstruktJS/example.html) or [WebGPU](https://maxliebscher.github.io/KonstruktJS/example.html?backend=gpu) and displays the active backend. The studio and all three gardens use WebGL 2.
+Three.js is a peer dependency. The host owns the scene, camera, lighting and render loop. The [API guide](docs/API.md) covers dimensions, terrain callbacks, closed paths, controlled openings and disposal. The [minimal example](demo/minimal.js) runs with [WebGL 2](https://maxliebscher.github.io/KonstruktJS/example.html) or [WebGPU](https://maxliebscher.github.io/KonstruktJS/example.html?backend=gpu) and displays the active backend. The studio, gardens and gorge use WebGL 2.
 
 ## From the lane to the lookout
 
@@ -275,7 +295,7 @@ Each link opens an editable example. Use the leaf button to hide the garden, **E
 
 Counts cover the selected structure. The studio reports the separate cost of the scene and shadow passes. In a game, use `prepareStructure` to share a model across a row of plots with the same terrain profile. Each material batch needs one draw per pass, even with multiple instances. [Placement, picking and collision boxes](docs/placement.md)
 
-The studio and all three gardens render on demand. Interaction and optional animation are capped at 30 fps. The library itself starts no render loop.
+The studio, gardens and gorge render on demand. Interaction and optional animation are capped at 30 fps. The library itself starts no render loop.
 
 ## Run the studio locally
 
@@ -286,18 +306,19 @@ npm ci
 npm run dev
 ```
 
-Open [the studio](http://127.0.0.1:4878/), [the brook garden](http://127.0.0.1:4878/garden.html), [the rose walk](http://127.0.0.1:4878/courtyard.html), [the Elbe terrace](http://127.0.0.1:4878/courtyard.html?site=terrace) or the [minimal scene](http://127.0.0.1:4878/example.html). If port 4878 is busy, use the local address printed by the server. All demo assets are local. To install your own version in another project, run `npm pack` here and install the resulting tarball alongside Three.js.
+Open [the studio](http://127.0.0.1:4878/), [Sandstone Gorge](http://127.0.0.1:4878/gorge.html), [the brook garden](http://127.0.0.1:4878/garden.html), [the rose walk](http://127.0.0.1:4878/courtyard.html), [the Elbe terrace](http://127.0.0.1:4878/courtyard.html?site=terrace) or the [minimal scene](http://127.0.0.1:4878/example.html). If port 4878 is busy, use the local address printed by the server. All demo assets are local. To install your own version in another project, run `npm pack` here and install the resulting tarball alongside Three.js.
 
 | Command | Result |
 | --- | --- |
 | `npm test` | Tests geometry, joints, terrain contact, hinges, rollers, placement, disposal and TypeScript imports. |
 | `npm run check:catalog` | Sweeps studio controls, slopes and axis limits. Checks coverage in the docs and the gallery. |
-| `npm run build` | Writes the studio, three gardens and minimal scene to `dist/`. |
+| `npm run build` | Writes the studio, three gardens, gorge and minimal scene to `dist/`. |
+| `npm run check:gorge` | Checks bridge and pier traversal, the three movement states, water levels, refitting, LOD, mobile layouts and idle rendering. |
 | `npm run qa` | Runs desktop and mobile checks of editing, navigation, motion and idle rendering. Install Chromium with `npx playwright install chromium` first. |
 | `node tools/qa.mjs --dist --exports` | Compares every exported GLB with its source geometry after a build. |
 | `npm run check:renderers` | Draws all generators in Chrome using WebGLRenderer and WebGPURenderer, checks the silhouettes and reports the active backend. |
 | `npm run check:pages` | Serves the built site under the repository path and checks the published examples locally in Chrome. |
-| `npm run gallery` | Regenerates the studio thumbnails. Add `-- gardenPortal-preset-loschwitz` for one variant or `-- --terrace passage temple` for two garden views. |
+| `npm run gallery` | Regenerates the studio thumbnails. Add `-- gardenPortal-preset-loschwitz` for one variant, `-- --terrace passage temple` for two garden views or `-- --gorge` for the river comparison. |
 | `npm run reel -- --preview` · `npm run reel` | Renders a contact sheet or a 1080p60 film to `test-results/`. Requires Chrome, FFmpeg and ffprobe. Use `--loop` for the README and `--poster` for the cover. After rendering, `npm run reel -- --post` makes a smaller H.264 copy. |
 
 The [Pages workflow](.github/workflows/pages.yml) builds from `main` and also supports a manual run. To suggest a new structure or share a reproducible example, [open an issue](https://github.com/maxliebscher/KonstruktJS/issues/new/choose).

@@ -113,6 +113,11 @@ export function buildStepping(plan, at, ground) {
   plan.embed = Math.min(0.035, plan.height * 0.54);
   plan.parts = samples(plan, at);
   const stones = plan.parts.map(part => survey(part, plan, ground));
+  // Keep the actual radial fans. A convex hull bridges broken corners.
+  plan.surfaces = stones.flatMap(({upper, topPoint}, i) => upper.map((p,j) => ({
+    id: plan.parts[i].id, role: 'stepping-stone',
+    points: [topPoint, p, upper[(j+1) % upper.length]].map(({x,y,z}) => ({x,y,z}))
+  })));
   const vertices = stones.reduce((n, s) => n + s.lower.length * 18, 0);
   const positions = new Float32Array(3 * vertices), colors = new Float32Array(3 * vertices);
   const uv = new Float32Array(2 * vertices);

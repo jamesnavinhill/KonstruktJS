@@ -11,6 +11,7 @@
 // Zierleiste.
 
 import { compileFence } from '../fences/barrier-compiler.js';
+import { createArcTable, sampleArc } from './path-layout.js';
 
 const finite = (wert, ersatz) => (Number.isFinite(Number(wert)) ? Number(wert) : ersatz);
 
@@ -38,6 +39,34 @@ export function offsetPolyline(punkte, versatz, closed = false) {
   });
 }
 
+// A straight rail can cut across open water on an inside bend. Set the bay
+// from its chord error. At minimum spacing move the post line slightly inboard.
+function railLayout(points, edgeAt, side, width, requested, inset) {
+  const guide = () => points.map((_, i) => edgeAt(i, side * (width / 2 - inset)));
+  let spacing = Math.min(requested, 3), line = guide();
+  for (let pass = 0; pass < 5; pass++) {
+    const table = createArcTable(line), length = table.totalLength;
+    const count = Math.max(1, Math.round(length / spacing));
+    let a = line[0], error = 0;
+    for (let i = 0; i < count; i++) {
+      const b = sampleArc(table, (i + 1) * length / count);
+      for (const t of [0.25, 0.5, 0.75]) {
+        const p = sampleArc(table, (i + t) * length / count);
+        error = Math.max(error, Math.hypot(p.x - a.x - t * (b.x - a.x), p.z - a.z - t * (b.z - a.z)));
+      }
+      a = b;
+    }
+    if (error <= inset * 0.85) break;
+    if (spacing === 0.8) {
+      inset = Math.min(width * 0.15, error + 0.02);
+      line = guide();
+      break;
+    }
+    spacing = Math.max(0.8, spacing * 0.9 * Math.sqrt(inset * 0.85 / error));
+  }
+  return { line, spacing };
+}
+
 // Baut die Gelaender eines begehbaren Bauteils.
 //
 //   points   Mittellinie
@@ -47,7 +76,7 @@ export function offsetPolyline(punkte, versatz, closed = false) {
 //            picketGap, picketWidth, seed, color, hueVariationDeg
 //
 // Liefert ein Array von Geometrien - leer, wenn kein Gelaender gewuenscht ist.
-export function buildRailings(THREE, { points, topAt, surfaceAt, width, settings = {}, parts, closed = false }) {
+export function buildRailings(THREE, { points, topAt, surfaceAt, edgeAt, width, settings = {}, parts, closed = false }) {
   const seiten = railingSides(settings.railingMode);
   if (!seiten.length || !Array.isArray(points) || points.length < 2) return [];
 
@@ -59,22 +88,25 @@ export function buildRailings(THREE, { points, topAt, surfaceAt, width, settings
 
   const geometrien = [];
   for (const seite of seiten) {
-    const linie = offsetPolyline(points, seite * versatzBetrag, closed);
+    const requested = Math.max(0.8, Math.min(4, finite(settings.postSpacing, 1.8)));
+    const { line: linie, spacing } = edgeAt
+      ? railLayout(points, edgeAt, seite, belagBreite, requested, pfosten * 0.6)
+      : { line: offsetPolyline(points, seite * versatzBetrag, closed), spacing: requested };
     const teilPlan = {
       closed, adapted: { points: linie },
       compilerReadyPoints: linie,
       // Das Gelaender steht AUF dem Belag. Sein Stuetzprofil ist deshalb dessen
       // Oberkante, nicht das Gelaende - sonst waechst es von unten durch.
-      supportProfile: linie.map(punkt => topAt(punkt)),
+      supportProfile: linie.map((punkt, i) => topAt(punkt, i)),
       // Worauf die Staebe und Pfosten AUFSETZEN. An einer Treppe ist das der Tritt, nicht
       // die geglaettete Steigungslinie darueber - sonst schwebt das Gelaender eine halbe
       // Steigung ueber der Stufe. Ohne eigene Angabe bleibt es die Stuetzlinie.
-      fussProfile: linie.map(punkt => (typeof surfaceAt === 'function' ? surfaceAt(punkt) : topAt(punkt))),
-      startY: topAt(linie[0]),
+      fussProfile: linie.map((punkt, i) => (typeof surfaceAt === 'function' ? surfaceAt(punkt, i) : topAt(punkt, i))),
+      startY: topAt(linie[0], 0),
       settings: {
         height: Math.max(0.4, Math.min(1.4, finite(settings.railingHeight, 0.95))),
         width: pfosten,
-        postSpacing: Math.max(0.8, Math.min(4, finite(settings.postSpacing, 1.8))),
+        postSpacing: spacing,
         railCount: Math.max(0, Math.min(6, Math.round(finite(settings.railCount, 2)))),
         fenceType: settings.fenceType || 'staket',
         picketGap: finite(settings.picketGap, 0.1),

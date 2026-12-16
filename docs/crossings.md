@@ -25,4 +25,6 @@ All four kinds accept `seed` and `detail` (`'full'` or `'low'`). Low detail pres
 
 Both bridges require an open path. The default landing height is the highest terrain sample across each end plus `deckRise`. Set `startY` or `endY` independently to attach that end to a host deck. The host then supplies the foundation at that end. `plan.connectors` gives the start and end IDs, positions at the walking surface, outward horizontal unit directions and full deck widths. `plan.profile` reports the fitted rise or sag after span and terrain limits.
 
+Pass a [terrain object](terrain.md) to check the deck against banks, water and overhangs. Both bridges accept `freeboard` (0.45 m above water) and `headroom` (1.90 m above deck). A free span can rise by `plan.clearance.lift`. A conflicting fixed landing raises a `RangeError`. Give the landing elevation to a rising `stoneStairs` flight as `endY` for a flush approach.
+
 Logs and rope rails also accept closed paths. Each model exposes `plan.footings` with terrain positions and embed depths. `plan.surfaces` contains the plank or log-top polygons for host-side traversal. Each part's triangle range refers to its material batch. The rope and cable geometry represents a static pose.

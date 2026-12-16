@@ -1,4 +1,6 @@
 import {Matrix4} from 'three'
+import {createWetness as wetGPU} from 'konstruktjs/webgpu'
+import {createTerrainMesh,createWalkSurface,createWetness,type Terrain} from 'konstruktjs'
 import {createCoverRig,createGateRig,prepareStructure,describePlacement,spanBetween,approachTo,axisLimits,buildStructure,createFinishes,kinds,type Kind} from 'konstruktjs'
 const path = [{x:0,z:0},{x:8,z:0}] as const
 const model = buildStructure('pergola',path,{trellis:'both', height:2.55},(x,z)=>x*.02+z*.03)
@@ -6,6 +8,27 @@ const finishes = createFinishes({size:256})
 finishes.apply(model.group, {wood:'#a67233'})
 for (const part of model.plan.parts) console.log(part.role,part.bounds?.max.y)
 const all: readonly Kind[]=kinds
+const rock=createTerrainMesh(model.group)
+const localToWorld=new Matrix4().makeRotationZ(Math.PI/2)
+const localRock=createTerrainMesh(model.group,{localToWorld})
+const localGround:number|null=localRock.heightAt(0,0)
+const site:Terrain={heightAt:(x,z)=>-1-z*.05,waterAt:x=>x>1?0:null,meshes:[rock],ceiling:2}
+const jetty=buildStructure('boardwalk',path,{maxGrade:.12,freeboard:.46,headroom:2},site)
+const route=createWalkSurface(site,{stepHeight:.28})
+const data=route.add('jetty',describePlacement(jetty.plan))
+const hit:number|null=rock.heightAt(2,0)
+const step:'walk'|'wade'|'swim'=route.sample(2,0,.47).mode
+const raise:number=rock.lift(jetty.plan.surfaces![0].points,{below:.06,above:1.75})
+const wet=createWetness(jetty.group,site.waterAt!,{strength:.64})
+wet.update(0)
+wet.dispose()
+wetGPU(jetty.group,0,{localToWorld}).update(x=>x>.3?1:null).dispose()
+route.remove('jetty')
+jetty.dispose()
+// @ts-expect-error Water queries return absolute metres or null
+buildStructure('pavilion',path,{}, {heightAt:()=>0,waterAt:()=>false})
+// @ts-expect-error Terrain contact and wetness are not interchangeable
+buildStructure('archBridge',path,{}, {waterAt:0})
 buildStructure('picket',path,{openings:[{widthM:1,leafMode:'open'}]})
 buildStructure('stoneStairs',path,{steps:10})
 // @ts-expect-error Unrecognised structure

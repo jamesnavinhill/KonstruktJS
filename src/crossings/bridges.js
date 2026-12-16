@@ -1,5 +1,6 @@
 import { along, beam, member, strand, up, vec, xyz } from './geometry.js'
 import { wrap } from './ropes.js'
+import { deckClearance } from '../terrain/site.js'
 
 const cedar = 0xc28b52, oak = 0x996238, walnut = 0x713e28
 const brass = 0xb28e50, iron = 0x354244, hemp = 0xc69e67, tarred = 0x68513a
@@ -44,23 +45,36 @@ function bridgeSite(model, site, o, suspended) {
   const stations = (a, b, step) => times(Math.max(1, Math.ceil((b - a) / step)), t => a + (b - a) * t)
   const section = (s, offset, delta) => ({ center: point(s, offset, delta), across: frame(s).across })
   const course = (a, b, offset, delta) => stations(a, b, model.full ? .16 : .35).map(s => section(s, offset, delta))
+  const count = Math.max(2, Math.round((length + o.gap) / (o.plankWidth + o.gap)))
+  // Reserve room for the stringers or the suspended deck's cross-bearers.
+  const below = thick + (suspended ? .18 : Math.min(.255, Math.max(.145, length * .028)) + .035)
+  const pitch = (length + o.gap) / count, half = o.width / 2
+  const boards = Array.from({length:count}, (_,i) => {
+    const a = i * pitch, b = i === count - 1 ? length : (i + 1) * pitch - o.gap
+    const points = [point(a,-half), point(b,-half), point(b,half), point(a,half)].map(xyz)
+    return { a, b, points, below, joint:i>0 }
+  })
+  if (site.terrain) {
+    plan.clearance = deckClearance(site.terrain, boards, o, below, true)
+    const {lift} = plan.clearance
+    for (const landing of landings) {
+      landing.elevation += lift
+      landing.connector.position.y = landing.elevation
+    }
+    for (const board of boards) for (const p of board.points) p.y += lift
+  }
   plan.profile = { startY: landings[0].elevation, endY: landings[1].elevation, ...(suspended ? { sag } : { rise }) }
-  return { ...site, thick, point, course, section, stations, elevation, baseline, weight, landings }
+  return { ...site, thick, point, course, section, stations, elevation, baseline, weight, landings, boards }
 }
 
 function decking(model, site, o) {
-  const { length, thick, section, point } = site
-  const count = Math.max(2, Math.round((length + o.gap) / (o.plankWidth + o.gap)))
-  const pitch = (length + o.gap) / count
-  for (let i = 0; i < count; i++) {
-    const a = i * pitch, b = i === count - 1 ? length : (i + 1) * pitch - o.gap
+  const { thick, section } = site
+  for (const { a, b, points, joint, below } of site.boards) {
     const sections = [section(a, 0, -thick / 2), section(b, 0, -thick / 2)]
     const board = member(model, 'plank', 'wood', cedar, sections, o.width, thick, {
       grainAcross: true, bevel: .004, info: { stationStart: a, stationEnd: b }
     })
-    const half = o.width / 2
-    const corners = [point(a, -half), point(b, -half), point(b, half), point(a, half)]
-    model.plan.surfaces.push({ id: board.id, role: 'deck', points: corners.map(xyz) })
+    model.plan.surfaces.push({ id:board.id, role:'deck', points, joint, below })
   }
 }
 

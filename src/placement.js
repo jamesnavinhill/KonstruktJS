@@ -2,20 +2,10 @@ import { Box3, Group, InstancedMesh, Matrix4, Vector3 } from 'three'
 import { apertures } from './apertures.js'
 import { axisLimits } from './workshop/index.js'
 import { buildStructure } from './structure.js'
+import { checkMatrix } from './rigid.js'
 
 const point = p => ({x:p.x,y:p.y,z:p.z})
 const vector = p => new Vector3(p.x,p.y,p.z)
-function checkMatrix(m){
-  if(!m?.isMatrix4 || !m.elements.every(Number.isFinite))
-    throw new TypeError('Expected a finite Matrix4.')
-  const [x,y,z]=[0,1,2].map(i=>new Vector3().setFromMatrixColumn(m,i))
-  const e=m.elements
-  if(e[3]||e[7]||e[11]||e[15]!==1||Math.abs(x.lengthSq()-1)>1e-5||
-    Math.abs(y.lengthSq()-1)>1e-5||Math.abs(z.lengthSq()-1)>1e-5||
-    Math.max(Math.abs(x.dot(y)),Math.abs(x.dot(z)),Math.abs(y.dot(z)))>1e-5||m.determinant()<0)
-    throw new RangeError('Use a rigid rotation and translation in metres.')
-  return m.clone()
-}
 
 // Boxes deliberately follow the local member bounds. A game can cheaply discard
 // trim and fasteners by role, or use its own exact collision below this broad phase.
@@ -77,6 +67,13 @@ export function prepareStructure(kind, points, options={}, sampleGround) {
   }
   const defaultDetail=opts.detail??'full'
   const first=get(defaultDetail)
+  // An environment can reference a live water gauge or streamed terrain.
+  // Freeze both plans during the same synchronous placement transaction.
+  // Legacy height-only prototypes keep their lazy cache.
+  if (sampleGround && typeof sampleGround==='object') {
+    try { get(defaultDetail==='low'?'full':'low') }
+    catch(error) { first.dispose();throw error }
+  }
   function instantiate(placements,detail=defaultDetail) {
     if(!Array.isArray(placements)||!placements.length)throw new RangeError('Supply at least one placement.')
     const {group:source,plan,stats}=get(detail), ids=new Set()

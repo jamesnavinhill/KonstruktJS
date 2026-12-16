@@ -82,9 +82,10 @@ export function planeFachwerk({ bauart = 'boardwalk', breite = 1.4, joche = [], 
             if (!quelle) continue;
             const hoehe = Number(quelle.kopfY) - Number(quelle.fussY);
             if (!(hoehe > 0.12)) continue;
+            if (hoehe > 30) throw new RangeError('A timber post exceeds 30 m including embedment. Shorten the crossing or use a bridge.');
             const fuss = setzeKnoten(`${id}-${seite}-fuss`, {
                 x: quelle.x, y: quelle.fussY, z: quelle.z
-            }, 'fundament', { joch: index, seite });
+            }, 'fundament', { joch: index, seite, groundY: quelle.groundY });
             const kopf = setzeKnoten(`${id}-${seite}-kopf`, {
                 x: quelle.x, y: quelle.kopfY, z: quelle.z
             }, 'auflager', { joch: index, seite });
@@ -119,22 +120,19 @@ export function planeFachwerk({ bauart = 'boardwalk', breite = 1.4, joche = [], 
                 seiten.links.riegel = links;
                 seiten.rechts.riegel = rechts;
 
-                // Ueber 4,2 m freier Hoehe bekommt das Joch einen zweiten, tieferen
-                // Aussteifungshorizont. Er ist zugleich ein reales Zwischenauflager fuer
-                // die spaeter segmentierte Stielachse; ein 6-m-Pfeiler bleibt so kein
-                // einziges ungebremstes Bauteil.
+                // Tie deep piers across the stream at real intermediate joints.
+                // Use the narrowest shaft section to bound each unsupported run.
                 if (frei > 4.20) {
-                    const sockelY = fussNiveau + (riegelY - fussNiveau) * 0.5;
-                    const sockelLinks = setzeKnoten(`${id}-links-sockel`, {
-                        x: seiten.links.fuss.x, y: sockelY, z: seiten.links.fuss.z
-                    }, 'sockelanschluss', { joch: index, seite: 'links' });
-                    const sockelRechts = setzeKnoten(`${id}-rechts-sockel`, {
-                        x: seiten.rechts.fuss.x, y: sockelY, z: seiten.rechts.fuss.z
-                    }, 'sockelanschluss', { joch: index, seite: 'rechts' });
-                    setzeMitglied(`${id}-sockelriegel`, 'sockelriegel', 'querriegel',
-                        sockelLinks.id, sockelRechts.id, strebenMass(sockelLinks, sockelRechts));
-                    seiten.links.sockel = sockelLinks;
-                    seiten.rechts.sockel = sockelRechts;
+                    const count = Math.max(2, Math.ceil((riegelY - fussNiveau) / (18 * stielOben)));
+                    for (let i = 1; i < count; i++) {
+                        const suffix = i === 1 ? '' : '-' + i;
+                        const y = fussNiveau + (riegelY - fussNiveau) * i / count;
+                        const pin = seite => setzeKnoten(`${id}-${seite}-sockel${suffix}`,
+                            { ...seiten[seite].fuss, y }, 'sockelanschluss', { joch: index, seite });
+                        const l = pin('links'), r = pin('rechts');
+                        setzeMitglied(`${id}-sockelriegel${suffix}`, 'sockelriegel', 'querriegel',
+                            l.id, r.id, strebenMass(l, r));
+                    }
                 }
 
                 // Jedes zweite Joch steift die Querrichtung aus. Hohe Joche werden in
@@ -238,16 +236,28 @@ export function planeFachwerk({ bauart = 'boardwalk', breite = 1.4, joche = [], 
                 return stiel.untenStaerke + (stiel.obenStaerke - stiel.untenStaerke) * anteil;
             };
             for (let segment = 0; segment < anschluesse.length - 1; segment += 1) {
-                const von = anschluesse[segment];
-                const bis = anschluesse[segment + 1];
-                const untenStaerke = staerkeBei(von.y);
-                const obenStaerke = staerkeBei(bis.y);
-                setzeMitglied(`${joch.id}-${seite}-stiel-${segment}`, 'tragstiel', tragArt,
-                    von.id, bis.id, Math.min(untenStaerke, obenStaerke), {
-                        obenStaerke,
-                        untenStaerke,
-                        gierung: stiel.gierung
-                    });
+                const a = anschluesse[segment], b = anschluesse[segment + 1];
+                const id = `${joch.id}-${seite}-stiel-${segment}`;
+                // At a sheer bank only one pile may continue below the last
+                // tie. Join its timber lengths inside a 24 cm splice collar.
+                const count = Math.ceil((b.y - a.y) / (18 * staerkeBei(b.y)));
+                let prev = a;
+                for (let i = 1; i <= count; i++) {
+                    const y = a.y + (b.y - a.y) * i / count;
+                    const joint = `${id}-splice-${i}`;
+                    const next = i === count ? b : setzeKnoten(joint, { ...a, y }, 'splice', { joch: jochIndex, seite });
+                    const obenStaerke = staerkeBei(next.y);
+                    setzeMitglied(i === 1 ? id : id + '-' + i, 'tragstiel', tragArt, prev.id, next.id,
+                        obenStaerke, { obenStaerke, untenStaerke: staerkeBei(prev.y), gierung: stiel.gierung });
+                    if (i < count) {
+                        const collar = Math.min(0.30, obenStaerke + 0.045);
+                        const lo = setzeKnoten(joint + '-lo', { ...a, y: y - 0.12 }, 'splice-end');
+                        const hi = setzeKnoten(joint + '-hi', { ...a, y: y + 0.12 }, 'splice-end');
+                        setzeMitglied(joint + '-collar', 'splice', 'manschette', lo.id, hi.id, collar,
+                            { obenStaerke: collar, untenStaerke: collar, gierung: stiel.gierung });
+                    }
+                    prev = next;
+                }
             }
         }
     }
@@ -317,7 +327,7 @@ export function baueFachwerkPlan(THREE, plan) {
         const von = knoten.get(mitglied.von);
         const bis = knoten.get(mitglied.bis);
         let gebaut = null;
-        if (mitglied.rolle === 'tragstiel') {
+        if (mitglied.rolle === 'tragstiel' || mitglied.rolle === 'splice') {
             gebaut = pfeiler(THREE, {
                 fuss: von,
                 kopf: bis,
@@ -326,6 +336,8 @@ export function baueFachwerkPlan(THREE, plan) {
                 gierung: mitglied.gierung,
                 art: mitglied.art
             });
+            // Only the lowest segment of a braced post owns its footing.
+            if (gebaut && von.rolle === 'fundament') gebaut.bauteil.groundY = von.groundY;
         } else if (['querriegel', 'sockelriegel', 'zwischenriegel', 'laengsriegel'].includes(mitglied.rolle)) {
             gebaut = balken(THREE, {
                 von,

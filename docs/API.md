@@ -3,6 +3,7 @@
 All distances are in metres. The path lies in the XZ plane and Y points up. With a path running toward +X, left is −Z. The library imports Three.js and works without a canvas, renderer, animation loop, network connection or application state.
 
 - [Build a structure](#build-a-structure)
+- [Terrain, water, collision and wet materials](terrain.md)
 - [Read the plan](#read-the-plan)
 - [Wood and stone finishes](#wood-and-stone-finishes)
 - [Timber](#timber)
@@ -20,7 +21,7 @@ All distances are in metres. The path lies in the XZ plane and Y points up. With
 
 ## Rendering
 
-Meshes use Three.js buffer geometry, linear vertex colours and standard materials. The studio and the three gardens use WebGL 2. Open the [WebGPU example](https://maxliebscher.github.io/KonstruktJS/example.html?backend=gpu) for the same pergola in WebGPURenderer. That renderer can fall back to WebGL 2. The label shows the active backend. Studio water and the garden stream are separate WebGL shaders.
+Meshes use Three.js buffer geometry, linear vertex colours and standard materials. The studio, gardens and gorge use WebGL 2. Open the [WebGPU example](https://maxliebscher.github.io/KonstruktJS/example.html?backend=gpu) for the same pergola in WebGPURenderer. That renderer can fall back to WebGL 2. The label shows the active backend. See [wet materials](terrain.md#wet-materials) for both rendering paths.
 
 ## Build a structure
 
@@ -36,7 +37,7 @@ scene.add(walk.group)
 console.table(walk.stats)
 ```
 
-`buildStructure(kind, points, options?, heightAt?)` builds synchronously. `kinds` is the frozen list of supported identifiers. The [TypeScript declarations](../src/index.d.ts) describe the options for each kind. For a TypeScript host, also install the matching `@types/three` release.
+`buildStructure(kind, points, options?, terrain?)` builds synchronously. The fourth argument accepts a height function or a [terrain object](terrain.md) with separate ground, water and mesh data. `kinds` is the frozen list of supported identifiers. The [TypeScript declarations](../src/index.d.ts) describe the options for each kind. For a TypeScript host, also install the matching `@types/three` release.
 
 - Check `axisLimits(kind)` before choosing an input tool. A returned pair gives the minimum and maximum permitted length in metres. These rigid objects use two endpoints. A return value of `undefined` identifies a path-based construction.
 - Pass 2–3,000 finite `{x, z}` points spanning 0.5–100 m of path. Split rails have tighter limits. Adjacent duplicates are ignored. Repeat the first point at the end for a closed run when the family supports it. A generous radius works best for wide decks. Keep positions near a local origin for millimetre detail in Float32 buffers.
@@ -84,7 +85,7 @@ The optional finish set creates its textures lazily from seeded grain, end-grain
 | --- | --- |
 | `pergola` | `width: 2.2`, `height: 2.5` clear, `bay: 2.6`, roof `spacing: 0.70`, `braces: 'all'`, `trellis: 'left'`, `plinth: 'left'`, `trellisHeight: 1`, `lattice: 0.30`, `plinthHeight: 0.5` |
 | `trellis` | `bay: 2.4`, `trellisHeight: 1.35`, `lattice: 0.3`, `plinthHeight: 0.5`. Use `plinth: 'none'` to remove the base. |
-| `boardwalk` | `width: 1.6`, `deckRise: 0.85`, `plankWidth: 0.16`, `plankGap: 0.012`, `pattern: 'across'` or `'along'` |
+| `boardwalk` | `width: 1.6`, `deckRise: 0.85`, `plankWidth: 0.16`, `plankGap: 0.012`, `pattern: 'across'` or `'along'`. For [wet or rocky sites](terrain.md) use `freeboard: 0.45`, `maxGrade: 0.14` and `headroom: 1.9`. |
 | `stairs` | `width: 1.4`, `targetRiser: 0.17`. The signed `rise` is **added to the endpoint terrain difference**. It defaults to 1.8 on nearly flat sites and 0 when the absolute elevation change reaches 0.3. |
 
 The pergola keeps the roof level while changing post lengths. Every frame station receives a transverse roof slat. Use `braces` with `all`, `alternate`, `ends` or `none`. The trellis and plinth sides are independent. Frame widths run from 1.8 to 5 m, clear heights from 2.2 to 3.4 m and target bays from 1.6 to 3.2 m.
@@ -99,7 +100,7 @@ For stairs and decks, choose `railing` from `both`, `left`, `right` or `none`, a
 | `paving` | `width: 1.65`, `slabLength: 0.62`, `rows: 3`, `gap: 0.014`. Each slab follows a local terrain fit. |
 | `stepping` | `width: 1.02`, `spacing: 1.05`, `height: 0.065`, `scatter: 0.42`, `sizeVariation: 0.38`. The last two controls run from 0 to 1. |
 | `edging` | `width: 0.08`, `blockLength: 0.34`, total `height: 0.16`, `gap: 0.012`. The buried portion is included. |
-| `stoneStairs` | `width: 1.8`, signed total `rise` −6 to 6, `steps` 2–40. Without a rise the planner follows an endpoint difference of at least 0.24 m or uses a short visible flight up to 1.25 m. |
+| `stoneStairs` | `width: 1.8`, signed total `rise` −6 to 6, `steps` 2–40. Use `endY` alone to fit an ascending approach to a bridge socket. With neither option, the planner follows an endpoint difference of at least 0.24 m or uses a short visible flight up to 1.25 m. |
 | `ramp` | `width: 1.55`, signed total `rise: 0.45`. The slab clears the highest terrain relative to its grade. |
 | `platform` | `width: 2.6`, `height: 0.24` above the highest sampled point. |
 | `hillside` | `width: 1.55`, `targetRiser: 0.16`. Local grade selects level runs, ramps and flights. |

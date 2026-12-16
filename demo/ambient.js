@@ -3,9 +3,9 @@ import * as T from 'three'
 // A small world-space occupancy field for a static garden. Rasterise hard
 // surfaces once. The normal offset keeps a lone board from occluding itself.
 // Only indirect diffuse light is attenuated. No history or screen-space pass.
-export function bakeAmbient(scene, structures, terrain) {
-  const size=terrain?new T.Vector3(240,46,204):new T.Vector3(240,60,160)
-  const origin=terrain?new T.Vector3(-18,-1,-15.3):new T.Vector3(-12,-1,-8)
+export function bakeAmbient(scene, structures, terrain, region) {
+  const size=region?.size??(terrain?new T.Vector3(240,46,204):new T.Vector3(240,60,160))
+  const origin=region?.origin??(terrain?new T.Vector3(-18,-1,-15.3):new T.Vector3(-12,-1,-8))
   const {x:w,y:h,z:d}=size
   const voxel=terrain?.15:.1, count=w*h*d
   let field=new Float32Array(count), out=new Float32Array(count)

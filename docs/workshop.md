@@ -9,7 +9,7 @@ Call `axisLimits(kind)` to read the accepted length range in metres. It returns 
 | Kind | Axis | Options and output |
 | --- | --- | --- |
 | `roseArch` | 0.5–12 m of passage | `width` 1.6, `height` 2.55, `finish` green, ivory or black. `plan.guides` follows each bent rib. The straight sides have a minimum height of 1.48 m. |
-| `pavilion` | 1.6–12 m | `width` 3.4, `height` 2.35, `deckRise` 0.28, `rise` 1.0, `roof` verdigris, clay or slate. `railing` both, left, right or none. The hip slope is limited by the shorter roof dimension. |
+| `pavilion` | 1.6–12 m | `width` 3.4, `height` 2.35, `deckRise` 0.28, `freeboard` 0.45 above [water](terrain.md), `rise` 1.0, `roof` verdigris, clay or slate. `railing` both, left, right or none. Read the fitted level from `plan.deckY`. |
 | `shadeSail` | 1.5–10 m | `width` 3.7, `height` 2.4, `rise` 0.85 and `sag` 0.23. Four corner sockets identify the high and low ties. |
 | `raisedBed` | 0.5–10 m | `width` 1.28, `height` 0.72. Sides extend to the low point of the plot. |
 | `planter` | 0.5–5 m | `width` 0.62, `height` 0.59. A raised base rests on feet. Both boxes accept `finish` cedar, green or charcoal and `soil` true or false. |

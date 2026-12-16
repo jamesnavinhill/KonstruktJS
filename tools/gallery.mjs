@@ -4,6 +4,7 @@ import {serve} from './server.mjs'
 import {catalog} from '../demo/catalog.js'
 
 const terrace=process.argv.includes('--terrace'),courtyard=terrace||process.argv.includes('--courtyard'),garden=process.argv.includes('--garden')
+const gorge=process.argv.includes('--gorge')
 const {url,close}=await serve()
 const browser=await chromium.launch(process.argv.includes('--chrome')?{channel:'chrome'}:{})
 const width=Number(process.env.WIDTH)||960, height=Number(process.env.HEIGHT)||560
@@ -14,13 +15,26 @@ try {
   page.on('pageerror',e=>console.error(e.stack))
   page.on('console',m=>{if(['warning','error'].includes(m.type()))console.log(m.text().slice(0,600))})
   page.on('response',r=>{if(r.status()>=400)console.error(r.status(),r.url())})
-  await page.goto(url+(garden?'garden.html?plate':terrace?'courtyard.html?plate&site=terrace':courtyard?'courtyard.html?plate':'?plate'))
+  await page.goto(url+(gorge?'gorge.html?plate':garden?'garden.html?plate':terrace?'courtyard.html?plate&site=terrace':courtyard?'courtyard.html?plate':'?plate'))
   await page.waitForFunction(()=>Number(document.body.dataset.frames)>0,null,{timeout:45000})
+  if(gorge)await page.waitForSelector('body[data-quality=fine]',{timeout:45000})
   const shots=process.argv.slice(2).filter(s=>!s.startsWith('--'))
+  if(gorge&&!shots.length)shots.push('gorge','gorge-flood','gorge-refit')
   for(const shot of shots.length?shots:garden?['brook','roses','brush','play','kitchen','gate','gateOpen','robin','butterfly','meadow']:terrace?['walk','lane','passage','temple','cloister','lookout','site']:courtyard?['walk','arbor','arch','joint','site']:catalog.map(c=>c.kind)) {
+    if(gorge)await page.setViewportSize({width:shot==='gorge'?Number(process.env.WIDTH)||1664:944,height:shot==='gorge'?Number(process.env.HEIGHT)||936:531})
     const [kind,mode='design',style='natural']=shot.split('-view-')
     const old=await page.evaluate(async ({kind,mode,style})=>{
       const n=Number(document.body.dataset.frames)
+      if(document.getElementById('refit')) {
+        document.getElementById('reset').click()
+        if(kind!=='gorge') {
+          const slider=document.getElementById('stage')
+          slider.value='1.71'
+          slider.dispatchEvent(new Event('input'))
+          if(kind==='gorge-refit')document.getElementById('refit').click()
+        }
+        return n
+      }
       if(window.shot){window.shot(kind);return n}
       if(kind==='prunings'){
         window.select('deadHedge')
@@ -51,7 +65,7 @@ try {
     },png.toString('base64'))
     await writeFile(path+'.webp',Buffer.from(result[0],'base64'))
     if(process.env.PNG)await writeFile(path+'.png',png)
-    if(courtyard||garden){console.log(shot);continue}
+    if(courtyard||garden||gorge){console.log(shot);continue}
     const {triangles,sceneTriangles,calls,buildMs}=result[1]
     console.log(shot,triangles,sceneTriangles,calls,Math.round(buildMs)+'ms')
   }

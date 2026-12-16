@@ -1,5 +1,6 @@
 import { clamp, signs, stations, xyz, walnut, cedar, ash, moss, granite, iron, brass, canvas } from './frame.js'
 import { floor, header, roof } from './roof.js'
+import { distance } from '../terrain/site.js'
 
 export function roseArch(f,o) {
   const {L}=f, R=clamp(o.width??1.6,.8,4)/2
@@ -42,7 +43,16 @@ export function roseArch(f,o) {
 
 export function pavilion(f,o) {
   const {L}=f,w=clamp(o.width??3.4,1.6,7), h=clamp(o.height??2.35,1.95,3.8)
-  const y=f.levels(L,w).base+clamp(o.deckRise??.28,.21,1.5)
+  const freeboard=distance(o.freeboard??.45,'freeboard')
+  let y=f.levels(L,w).base+clamp(o.deckRise??.28,.21,1.5)
+  if (f.water) {
+    for(const x of stations(-L/2,L/2,Math.ceil(L/.24)))
+      for(const z of stations(-w/2,w/2,Math.ceil(w/.24))){
+        const water=f.water(x,z)
+        if(water!==null)y=Math.max(y,water+freeboard)
+      }
+  }
+  f.plan.deckY=y
   const top=y+h+.16,l=L-.24,d=w-.24
   floor(f,0,0,y,L,w)
   const stationsX=stations(-l/2,l/2,Math.ceil(l/2.95)),stationsZ=stations(-d/2,d/2,d>3.5?3:1)

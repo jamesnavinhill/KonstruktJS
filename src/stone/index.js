@@ -33,6 +33,16 @@ function block(site, role, start, end, left, right, bed, crown, bevel, fields) {
     }
   }
   addStone(site.plan, role, corners, bevel, details);
+  if (role === 'tread' || role === 'slab' || role === 'ramp-slab' || role === 'landing') {
+    const surfaces = site.plan.surfaces ??= [];
+    const id = site.plan.parts.at(-1).name;
+    const surface = points => surfaces.push({ id, role, points: points.map(({x,y,z}) => ({x,y,z})) });
+    if (details.middle) {
+      const m = details.middle;
+      surface([corners[2],m[1],m[3],corners[6]]);
+      surface([m[1],corners[3],corners[7],m[3]]);
+    } else surface([corners[2],corners[3],corners[7],corners[6]]);
+  }
 }
 
 function survey(site, start, end, halfWidth) {
@@ -254,19 +264,34 @@ function planStairs(site, options) {
   const half = plan.width / 2;
   const grade = site.ground(site.at(start + length)) - site.ground(site.at(start));
   const fallback = (grade < 0 ? -1 : 1) * Math.min(length * 0.38, 1.25);
-  const rise = section ? section.endY - section.startY : option(options.rise, Math.abs(grade) >= 0.24 ? grade : fallback, -6, 6);
+  const endY = section ? undefined : options.endY;
+  const fit = endY !== undefined;
+  if (fit && (Math.abs(endY) > 1e5 || options.rise !== undefined))
+    throw new RangeError('Choose an absolute upper endY or a relative rise for the flight.');
+  let rise = section ? section.endY - section.startY : fit ? endY - site.ground(site.at(start)) - .022
+    : option(options.rise, Math.abs(grade) >= 0.24 ? grade : fallback, -6, 6);
   const steps = section?.steps ?? Math.round(option(options.steps, stairCount(rise, length), 2, 40));
-  const riser = Math.abs(rise) / steps, going = length / steps;
+  const going = length / steps;
   if (going < 0.06) throw new RangeError('The steps are too shallow. Reduce the count or extend the run.');
-  const treadDepth = clamp(riser * 0.79, 0.065, 0.15);
-  const course = clamp(riser, 0.10, 0.26);
   const ranges = Array.from({ length: steps }, (_, i) => {
     const a = start + i * going, b = start + (i + 1) * going;
-    return { a, b, ...survey(site, a, b, half), offset: (rise >= 0 ? i + 1 : i) * rise / steps };
+    return { a, b, ...survey(site, a, b, half) };
   });
+  if (fit) {
+    // Work back from the socket. Each surveyed tread limits how far we can
+    // descend before it is buried. The lowest bed still sets the foundation.
+    for (let i=0; i<steps-1; i++)
+      rise = Math.min(rise, (endY-ranges[i].high-.022)*steps/(steps-i-1));
+    if (rise < .02*steps || rise > 6 || ranges.at(-1).high > endY-.022+1e-8)
+      throw new RangeError('The upper socket cannot clear this stair flight. Raise endY or change the approach.');
+  }
+  const riser = Math.abs(rise) / steps;
+  const treadDepth = clamp(riser * 0.79, 0.065, 0.15);
+  const course = clamp(riser, 0.10, 0.26);
+  ranges.forEach((range,i)=>{ range.offset=(rise >= 0 ? i + 1 : i) * rise / steps; });
   // The lower landing is one riser below its tread, at either end of the run.
   // Including both landings keeps a descending flight symmetric on level soil.
-  const origin = section?.startY ?? Math.max(site.ground(site.at(0)), site.ground(site.at(length)) - rise,
+  const origin = fit ? endY-rise : section?.startY ?? Math.max(site.ground(site.at(0)), site.ground(site.at(length)) - rise,
     ...ranges.map(r => r.high - r.offset)) + 0.022;
   if (!section) Object.assign(plan, { rise, steps, riser, going, startY: origin, endY: origin + rise });
   const bodies = new Map();

@@ -3,6 +3,7 @@ import { Assembly, up, vec } from './geometry.js'
 import { bridge } from './bridges.js'
 import { ropeRail } from './ropes.js'
 import { steppingLogs } from './logs.js'
+import { distance } from '../terrain/site.js'
 
 const bridgeSettings = {
   width: [1.55, .8, 3], deckRise: [.28, .12, 1.6], plankWidth: [.18, .10, .32],
@@ -31,6 +32,8 @@ function settings(kind, input) {
     options[key] = Math.min(max, Math.max(min, value))
   }
   if (kind === 'archBridge') options.railing = choice('railing', ['both', 'left', 'right', 'none'])
+  if (options.width) for (const key of ['freeboard','headroom'])
+    if (input[key] !== undefined) options[key] = distance(input[key],key)
   if (kind === 'ropeRail') {
     options.infill = choice('infill', ['net', 'rails'])
     options.rows = Math.round(options.rows)
@@ -45,7 +48,7 @@ function settings(kind, input) {
   return options
 }
 
-export function build(kind, points, options = {}, heightAt = () => 0) {
+export function build(kind, points, options = {}, heightAt = () => 0, terrain) {
   if (!Object.hasOwn(controls, kind)) throw new RangeError('Unknown crossing kind.')
   const o = settings(kind, options)
   const width = o.width ?? o.diameter
@@ -64,7 +67,7 @@ export function build(kind, points, options = {}, heightAt = () => 0) {
     const across = vec(q.x - center.x, 0, q.z - center.z).normalize()
     return { center, across, forward: up.clone().cross(across) }
   }
-  const site = { ...path, ground, frame }
+  const site = { ...path, ground, frame, terrain }
   if (kind === 'ropeRail') ropeRail(model, site, o)
   else if (kind === 'steppingLogs') steppingLogs(model, site, o)
   else bridge(model, site, o)

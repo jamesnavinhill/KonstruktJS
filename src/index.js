@@ -1,5 +1,8 @@
 export { buildStructure, kinds } from './structure.js'
 export { createFinishes } from './finishes.js'
+export { createTerrainMesh } from './terrain/mesh.js'
+export { createWalkSurface } from './terrain/walk.js'
+export { createWetness } from './terrain/wetness.js'
 export { createCoverRig } from './coverRig.js'
 export { createGateRig } from './homestead/rig.js'
 export { axisLimits } from './workshop/index.js'

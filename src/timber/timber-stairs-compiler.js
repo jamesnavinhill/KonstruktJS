@@ -22,6 +22,7 @@ import { balken, bohle, verschmelze } from './holzbau.js';
 import { baueFachwerkPlan, planeFachwerk } from './fachwerk-planer.js';
 import { buildRailings } from './railing.js';
 import { planTimberStairsConstruction } from './timber-stairs-construction-plan.js';
+import { section, walkPlate } from './walkways.js';
 
 const finite = (wert, ersatz) => (Number.isFinite(Number(wert)) ? Number(wert) : ersatz);
 const clamp = (wert, min, max) => Math.max(min, Math.min(max, wert));
@@ -103,7 +104,9 @@ export function compileTimberStairs(THREE, plan) {
         if (!gebaut) return;
         faerbeTeil(THREE, gebaut.geometry, farbe, streuMass * streuung * 3.2, seed + teile.length);
         setzeHolzUv(THREE, gebaut.geometry, ...(gebaut.grain ?? [gebaut.bauteil.von, gebaut.bauteil.bis]));
-        dreiecke += (gebaut.geometry.index ? gebaut.geometry.index.count : gebaut.geometry.attributes.position.count) / 3;
+        gebaut.bauteil.triangleStart = dreiecke;
+        gebaut.bauteil.triangleCount = (gebaut.geometry.index?.count ?? gebaut.geometry.attributes.position.count) / 3;
+        dreiecke += gebaut.bauteil.triangleCount;
         bauteile.push(gebaut.bauteil);
         teile.push(gebaut.geometry);
     };
@@ -169,8 +172,15 @@ export function compileTimberStairs(THREE, plan) {
         }
     }
 
+    const surfaces = [];
+    const tread = (from, to, topY, id) => surfaces.push(walkPlate('tread', id,
+        section(tabelle, breite, from, topY), section(tabelle, breite, to, topY)));
     for (const { index: stufe, front: vorn, back: hinten, topY } of konstruktionsPlan.treadFields) {
         const stufenObenY = topY + hebung;
+        // The next nosing hides the back of this step. Give the overlap to
+        // the higher tread, even when the authored path runs downhill.
+        const next = konstruktionsPlan.treadFields[stufe + 1];
+        const back = next?.front ?? (podestLaenge > 0.01 ? stufenLaenge : gesamt);
         const halbBreit = breite * 0.5;
         const baueTrittbohle = (von, bis, index) => {
             const linksVorn = querPunkt(von, -halbBreit);
@@ -192,6 +202,8 @@ export function compileTimberStairs(THREE, plan) {
 
         const fuge = Math.min(0.012, (hinten - vorn) * 0.045);
         const mitte = (vorn + hinten) * 0.5;
+        tread(vorn, mitte, stufenObenY, 'tread-' + bauteile.length);
+        tread(mitte, back, stufenObenY, 'tread-' + (bauteile.length + 1));
         baueTrittbohle(vorn, mitte - fuge * 0.5, 0);
         baueTrittbohle(mitte + fuge * 0.5, hinten, 1);
 
@@ -222,7 +234,10 @@ export function compileTimberStairs(THREE, plan) {
     // denselben Wangen. Die Bohlen liegen quer wie beim Steg - dieselbe Bauweise, damit
     // Treppe und Steg als ein Bauwerk zusammengehen.
     if (podestLaenge > 0.01) {
+        const pitch = podestLaenge / konstruktionsPlan.landingBoards.length;
         for (const { index, from: von, to: bis } of konstruktionsPlan.landingBoards) {
+            tread(stufenLaenge + index * pitch, stufenLaenge + (index + 1) * pitch, obenY + hebung,
+                'board-' + bauteile.length);
             const linksVorn = querPunkt(von, -breite / 2);
             const rechtsVorn = querPunkt(von, breite / 2);
             const rechtsHinten = querPunkt(bis, breite / 2);
@@ -254,10 +269,11 @@ export function compileTimberStairs(THREE, plan) {
         const frame = { station };
         for (const side of [-1, 1]) {
             const p = querPunkt(station, side * wangenVersatz);
-            const fussY = grundBei({ ...p, station }) - Math.max(0.12, stielStaerke);
+            const groundY = grundBei({ ...p, station });
+            const fussY = groundY - Math.max(0.12, stielStaerke);
             if (kopfY <= fussY) continue;
             frame[side < 0 ? 'links' : 'rechts'] = {
-                x: p.x, z: p.z, fussY, kopfY, gierung: Math.atan2(p.tangente.x, p.tangente.z)
+                x: p.x, z: p.z, fussY, kopfY, groundY, gierung: Math.atan2(p.tangente.x, p.tangente.z)
             };
         }
         fachwerkJoche.push(frame);
@@ -271,20 +287,19 @@ export function compileTimberStairs(THREE, plan) {
     const geometry = verschmelze(THREE, teile);
     if (!geometry) return null;
 
+    // Both the offset rails and the centreline profile use the same station
+    // as the exposed walking tread, including its projecting nose.
+    const treadY = (_, i) => {
+        const index = Math.min(stufen - 1, Math.floor((tabelle.lengths[i] + nase) / auftritt));
+        return startY + steigung * (index + 1) + hebung;
+    };
+
     // --- Gelaender: dasselbe Modul wie Steg, Rampe und Massivtreppe ------------------
     const gelaender = buildRailings(THREE, {
         points: punkte, parts: bauteile,
         // Der Handlauf folgt der Nasenlinie, die Staebe setzen auf den Trittstufen auf.
-        topAt: punkt => {
-            const station = stationVon(tabelle, punkte, punkt, gesamt);
-            return nasenY(station);
-        },
-        surfaceAt: punkt => {
-            const station = stationVon(tabelle, punkte, punkt, gesamt);
-            if (station >= stufenLaenge) return obenY + hebung;
-            const stufe = Math.min(stufen - 1, Math.floor(station / auftritt));
-            return startY + steigung * (stufe + 1) + hebung;
-        },
+        topAt: (_, i) => nasenY(tabelle.lengths[i]),
+        surfaceAt: treadY,
         width: breite,
         settings: {
             railingMode: plan.settings.railingMode,
@@ -308,14 +323,10 @@ export function compileTimberStairs(THREE, plan) {
         // Holztreppe ab, weil sie deren Hoehe nicht kennt.
         laufFlaeche: () => ({
             punkte: punkte.map(punkt => ({ x: punkt.x, z: punkt.z })),
-            profil: punkte.map(punkt => {
-                const station = stationVon(tabelle, punkte, punkt, gesamt);
-                if (station >= stufenLaenge) return obenY + hebung;
-                const stufe = Math.min(stufen - 1, Math.floor(station / auftritt));
-                return startY + steigung * (stufe + 1) + hebung;
-            })
+            profil: punkte.map(treadY)
         }),
         compiler: 'timber-stairs',
+        surfaces,
         surfaceKind: 'stairs',
         bauteile,
         fachwerkPlan,
@@ -327,17 +338,4 @@ export function compileTimberStairs(THREE, plan) {
         triangles: dreiecke,
         sampleCount: punkte.length
     };
-}
-
-// Die Bogenstation, die einem Punkt am naechsten liegt. Bewusst ueber die Stuetzpunkte
-// gesucht und nicht ueber den Bogenanteil: bei einer Kurve sind das zwei verschiedene
-// Parametrisierungen derselben Linie, und wer sie verwechselt, greift woanders hin.
-function stationVon(tabelle, punkte, punkt, gesamt) {
-    let bester = 0;
-    let besteDistanz = Infinity;
-    for (let index = 0; index < punkte.length; index += 1) {
-        const distanz = (punkte[index].x - punkt.x) ** 2 + (punkte[index].z - punkt.z) ** 2;
-        if (distanz < besteDistanz) { besteDistanz = distanz; bester = index; }
-    }
-    return gesamt * (bester / Math.max(1, punkte.length - 1));
 }

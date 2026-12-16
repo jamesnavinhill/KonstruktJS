@@ -31,7 +31,7 @@ row.dispose()
 kit.dispose()
 ```
 
-- `prepareStructure(kind, points, options?, sampleGround?)` compiles the chosen detail once, on the CPU. It returns `plan`, `bounds` and `stats` without creating a scene, renderer or animation loop. The other level is compiled on first use. Supply the same immutable terrain profile for both. Rebuild the prototype when the path, options or terrain change.
+- `prepareStructure(kind, points, options?, terrain?)` returns `plan`, `bounds` and `stats` without creating a scene, renderer or animation loop. For a height function, the second detail level is compiled on first use. Keep the function stable for both. Passing a [terrain object](terrain.md) captures both levels immediately, so a change in water level or the displayed cliff after construction cannot move a footing. Rebuild the prototype to change the design.
 - `kit.resources(detail?)` exposes borrowed `{name, geometry, material, matrix}` entries for your own renderer. The matrix includes any internal origin shift. Keep the vertex colours if replacing a material. For example, a host with separate sandstone and plaster shaders can route the courtyard wall's `stone` and `plaster` batches accordingly.
 - `kit.instantiate(placements, detail?)` creates one Three.js instanced mesh per source batch. Each placement needs a unique string ID and a finite rigid `Matrix4`. Yaw, pitch and roll are supported. Scaling, shear, reflection and perspective would change the physical frame and are rejected. The input matrices are copied.
 - Use one batch per spatial cell and detail level. The host chooses distances, culling and transitions. Use `'full'` and `'low'` for Wildwood, Stonecraft, Crossings and detailed fixtures. Simple boxes and the classic generators retain their original mesh at either setting. A second level can omit small members, so use a consistent plan for gameplay.
@@ -62,6 +62,8 @@ function localGround(localToWorld, radialSurface) {
 ```
 
 This example assumes the sphere is centred at world zero and the plot is small relative to its radius. Use your terrain's own intersection query for cliffs, overhangs or discontinuities. Keep the matrix outside the generator and apply it once. Snap connected modules in this shared local frame before projecting the group.
+
+Pass the same `localToWorld` matrix to [terrain meshes and wet materials](terrain.md#tilted-plots-and-spherical-worlds) to keep the river, rock contacts and walking surfaces in that frame.
 
 ## Picking, openings and collision
 

@@ -18,7 +18,8 @@ try {
   const report=await page.evaluate(async()=>{
     const T=await import('three')
     const {WebGPURenderer}=await import('three/webgpu')
-    const {createFinishes,buildStructure,kinds}=await import('konstruktjs')
+    const {createFinishes,buildStructure,kinds,createWetness}=await import('konstruktjs')
+    const {createWetness:wetNodes}=await import('../src/terrain/webgpu.js')
     const {example,terrain}=await import('./demo/catalog.js')
     const w=260,h=164,columns=7
     const renderers=[new T.WebGLRenderer({antialias:true}),new WebGPURenderer({antialias:true})]
@@ -72,9 +73,58 @@ try {
       model.dispose()
       await new Promise(resolve=>setTimeout(resolve,35))
     }
+    // Sample a single long face on either side of the waterline and a mask.
+    // With no shadows, environment or UVs the shader must still compile.
+    const post=new T.Mesh(new T.BoxGeometry(1.95,1.95,.05),new T.MeshStandardMaterial({color:0xc2a276}))
+    const lab=new T.Scene(),front=new T.OrthographicCamera(-1,1,1,-1,.01,30)
+    front.position.z=4
+    lab.add(post,new T.AmbientLight(0xffffff,2))
+    const pixels=[],swatch=document.createElement('canvas')
+    swatch.width=w;swatch.height=h
+    const sample=swatch.getContext('2d',{willReadFrequently:true})
+    for (const [i,r] of renderers.entries()) {
+      function probe(){
+        r.render(lab,front)
+        sample.drawImage(r.domElement,0,0)
+        return [[.2,.72],[.2,.28],[.8,.72],[.8,.28]].map(([x,y])=>sample.getImageData(x*w,y*h,1,1).data[0])
+      }
+      const clean=probe(), wet=(i?wetNodes:createWetness)(post,0)
+      const fixed=probe()
+      wet.update(x=>x<0?.85:null)
+      const field=probe()
+      wet.update(-2)
+      const dry=probe()
+      wet.dispose()
+      if (clean[0]-fixed[0]<10 || fixed[1]!==clean[1] || clean[1]-field[1]<10 || field[2]!==clean[2] ||
+        String(dry)!==String(clean) || String(probe())!==String(clean))throw Error('Wetness failed on renderer '+i)
+      // On the side of a planet the left and right halves are above and
+      // below the gauge. The local X mask now splits the face vertically.
+      const factor=1/32
+      post.position.set(6e6,-2e6,1.5e6)
+      post.scale.setScalar(factor)
+      front.position.copy(post.position).z+=4
+      front.zoom=1/factor
+      front.updateProjectionMatrix()
+      const origin=post.position.clone().add(new T.Vector3(.15,.15,2).multiplyScalar(factor))
+      const localToWorld=new T.Matrix4().makeRotationZ(Math.PI/2).setPosition(origin)
+      const tilted=(i?wetNodes:createWetness)(post,0,{localToWorld,band:.005})
+      const local=probe()
+      tilted.update(x=>x<0?.95*factor:null)
+      const mask=probe()
+      tilted.dispose()
+      if (String(local)!==String([clean[0],clean[1],fixed[2],fixed[2]]) || String(mask)!==String(fixed) ||
+        String(probe())!==String(clean))throw Error('Local gauge failed on renderer '+i+' '+JSON.stringify({clean,fixed,local,mask}))
+      pixels.push({clean,fixed,field,local,mask})
+      post.position.set(0,0,0)
+      post.scale.setScalar(1)
+      front.position.set(0,0,4)
+      front.zoom=1
+      front.updateProjectionMatrix()
+    }
+    post.geometry.dispose(); post.material.dispose()
     finishes.dispose()
     for(const r of renderers)r.dispose()
-    return {backend,models:kinds.length,minimum,worst,largestError,image:sheet.toDataURL('image/webp',.94).split(',')[1]}
+    return {backend,models:kinds.length,minimum,worst,largestError,pixels,image:sheet.toDataURL('image/webp',.94).split(',')[1]}
   })
   const {image,...stats}=report
   await writeFile('test-results/renderer-gallery.webp',Buffer.from(image,'base64'))
