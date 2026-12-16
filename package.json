@@ -1,0 +1,63 @@
+{
+  "name": "konstruktjs",
+  "version": "0.3.0",
+  "description": "Procedural structures for Three.js, from timber frames and woven fences to masonry, bridges, pools and playgrounds.",
+  "license": "MIT",
+  "author": "maxliebscher",
+  "homepage": "https://maxliebscher.github.io/KonstruktJS/",
+  "repository": { "type": "git", "url": "git+https://github.com/maxliebscher/KonstruktJS.git" },
+  "bugs": { "url": "https://github.com/maxliebscher/KonstruktJS/issues" },
+  "type": "module",
+  "sideEffects": false,
+  "keywords": [
+    "threejs",
+    "webgl2",
+    "pools",
+    "procedural",
+    "fences",
+    "pergola",
+    "masonry",
+    "bridges",
+    "playground",
+    "glb",
+    "landscape"
+  ],
+  "main": "./src/index.js",
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    }
+  },
+  "files": [
+    "src",
+    "docs/*.md",
+    "docs/SPLIT-RAIL-LICENSE.txt",
+    "THIRD_PARTY.md",
+    "demo/minimal.js",
+    "demo/playground.js",
+    "demo/pool-water.js"
+  ],
+  "scripts": {
+    "dev": "node tools/server.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/*.test.js && tsc -p tests/tsconfig.json",
+    "qa": "npm run build && node tools/qa.mjs --dist && node tools/trail-qa.mjs --dist",
+    "check:renderers": "node tools/check-renderers.mjs",
+    "check:pages": "node tools/check-pages.mjs",
+    "check:catalog": "node tools/check-catalog.mjs",
+    "gallery": "node tools/gallery.mjs",
+    "reel": "node tools/reel.mjs"
+  },
+  "peerDependencies": {
+    "three": ">=0.185.1 <0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.185.0",
+    "esbuild": "0.25.12",
+    "playwright": "1.60.0",
+    "three": "0.185.1",
+    "typescript": "5.9.3"
+  }
+}

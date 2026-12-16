@@ -1,0 +1,86 @@
+// Exercise the public API without the display garden or its WebGL water.
+import {mkdir, writeFile} from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import {chromium} from 'playwright'
+import {serve} from './server.mjs'
+
+const server=await serve()
+let browser
+try {
+  await mkdir('test-results',{recursive:true})
+  browser=await chromium.launch({channel:'chrome', args:['--enable-gpu']})
+  const page=await browser.newPage()
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+  await page.goto(server.url+'example.html')
+  await page.waitForSelector('canvas[data-ready]')
+  const report=await page.evaluate(async()=>{
+    const T=await import('three')
+    const {WebGPURenderer}=await import('three/webgpu')
+    const {createFinishes,buildStructure,kinds}=await import('konstruktjs')
+    const {example,terrain}=await import('./demo/catalog.js')
+    const w=260,h=164,columns=7
+    const renderers=[new T.WebGLRenderer({antialias:true}),new WebGPURenderer({antialias:true})]
+    await renderers[1].init()
+    const backend=renderers[1].backend.isWebGPUBackend?'WebGPU':'WebGL 2 fallback'
+    for(const r of renderers)r.setSize(w,h)
+    const scene=new T.Scene(),camera=new T.PerspectiveCamera(29,w/h,.008,200)
+    scene.background=new T.Color(0xfaf8f1)
+    const light=new T.DirectionalLight(0xffeed9,3.1)
+    light.position.set(-5,7,3)
+    scene.add(light,new T.HemisphereLight(0xe4efff,0xebd2a4,1.63))
+    const sheet=document.createElement('canvas')
+    sheet.width=columns*w
+    sheet.height=Math.ceil(kinds.length/columns)*(h+22)
+    const ctx=sheet.getContext('2d',{alpha:false,willReadFrequently:true})
+    ctx.fillStyle='#faf8f1'
+    ctx.fillRect(0,0,sheet.width,sheet.height)
+    const finishes=createFinishes({size:256})
+    let worst=1,minimum=Infinity,largestError=0
+    for(const [i,kind] of kinds.entries()){
+      const e=example(kind)
+      const model=buildStructure(kind,e.points,e.options,terrain(e.slope,kind))
+      const c=model.bounds.getCenter(new T.Vector3())
+      const radius=model.bounds.getSize(new T.Vector3()).length()*.5
+      camera.position.set(.66,.62,1).setLength(radius*4.2).add(c)
+      camera.lookAt(c)
+      scene.add(finishes.apply(model.group))
+      const x=(i%columns)*w,y=Math.floor(i/columns)*(h+22)
+      const [a,b]=renderers.map(renderer=>{
+        renderer.render(scene,camera)
+        ctx.drawImage(renderer.domElement,x,y)
+        return ctx.getImageData(x,y,w,h).data
+      })
+      let union=0,both=0,luma=0
+      for(let j=0;j<a.length;j+=4){
+        const hit=a[j]+a[j+1]+a[j+2]<700, found=b[j]+b[j+1]+b[j+2]<700
+        if(hit||found)union++
+        if(hit&&found)both++
+        luma+=Math.abs(a[j]-b[j])+Math.abs(a[j+1]-b[j+1])+Math.abs(a[j+2]-b[j+2])
+      }
+      const ratio=both/Math.max(union,1)
+      if(both<65||ratio<.65)throw Error(kind+' coverage '+both+' agreement '+ratio.toFixed(3))
+      minimum=Math.min(minimum,both)
+      worst=Math.min(worst,ratio)
+      largestError=Math.max(largestError,luma/(w*h*3))
+      ctx.fillStyle='#203a29'
+      ctx.fillRect(x,y+h,w,22)
+      ctx.fillStyle='#f6f7ed'
+      ctx.font='13px monospace'
+      ctx.fillText(kind,x+8,y+h+16)
+      model.dispose()
+      await new Promise(resolve=>setTimeout(resolve,35))
+    }
+    finishes.dispose()
+    for(const r of renderers)r.dispose()
+    return {backend,models:kinds.length,minimum,worst,largestError,image:sheet.toDataURL('image/webp',.94).split(',')[1]}
+  })
+  const {image,...stats}=report
+  await writeFile('test-results/renderer-gallery.webp',Buffer.from(image,'base64'))
+  console.log(stats)
+  assert.deepEqual(errors,[])
+} finally {
+  await browser?.close()
+  server.close()
+}

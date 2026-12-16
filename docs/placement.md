@@ -1,0 +1,80 @@
+# Games and repeated structures
+
+KonstruktJS uses metres, a right-handed coordinate system and local +Y up. Keep small features near the origin. For a village on a curved surface, choose a local tangent frame for each plot. A distant world origin is fine for placement, but building tiny hinges or twigs at coordinates of tens of kilometres can lose detail in Float32 buffers.
+
+## One survey, many placements
+
+```js
+import { Matrix4 } from 'three'
+import { prepareStructure } from 'konstruktjs'
+
+const run = [{ x: -3, z: 0 }, { x: 3, z: 0 }]
+const sampleGround = (x, z) => .04 * x - .012 * z
+const kit = prepareStructure('yardFence', run, {
+  style: 'stake', gate: 'double', gateWidth: 2.8,
+  gateAngle: 85, secondAngle: 68, seed: 56
+}, sampleGround)
+
+const placements = Array.from({ length: 10 }, (_, i) => ({
+  id: 'garden-' + i,
+  matrix: new Matrix4().makeRotationY(.2).setPosition(7 * i, 0, 0)
+}))
+const row = kit.instantiate(placements)
+scene.add(row.group)
+console.log(row.stats)
+const first = row.describe(0, p => p.role === 'post' || p.parent != null)
+console.log(first.id, first.openings, first.colliders)
+
+// When this row leaves the world
+row.dispose()
+// After the last row using this kit
+kit.dispose()
+```
+
+- `prepareStructure(kind, points, options?, sampleGround?)` compiles the chosen detail once, on the CPU. It returns `plan`, `bounds` and `stats` without creating a scene, renderer or animation loop. The other level is compiled on first use. Supply the same immutable terrain profile for both. Rebuild the prototype when the path, options or terrain change.
+- `kit.resources(detail?)` exposes borrowed `{name, geometry, material, matrix}` entries for your own renderer. The matrix includes any internal origin shift. Keep the vertex colours if replacing a material. For example, a host with separate sandstone and plaster shaders can route the courtyard wall's `stone` and `plaster` batches accordingly.
+- `kit.instantiate(placements, detail?)` creates one Three.js instanced mesh per source batch. Each placement needs a unique string ID and a finite rigid `Matrix4`. Yaw, pitch and roll are supported. Scaling, shear, reflection and perspective would change the physical frame and are rejected. The input matrices are copied.
+- Use one batch per spatial cell and detail level. The host chooses distances, culling and transitions. Use `'full'` and `'low'` for Wildwood, Stonecraft, Crossings and detailed fixtures. Simple boxes and the classic generators retain their original mesh at either setting. A second level can omit small members, so use a consistent plan for gameplay.
+- If a player can move the gates independently, add a [separate gate rig](yardFence.md) for each interactive fence. Instance static rows with the same pose.
+- A batch shares the template's geometry and materials. Applying finishes to one such batch also affects its siblings at that detail. `row.dispose()` detaches the row and releases its instance buffers. `kit.dispose()` also releases remaining batches and the cached geometries and materials. The host retains its own textures and material replacements.
+
+## Keep the survey local
+
+The callback is `sampleGround(x,z) → y` in the same frame used by the control points. Survey the centre **and** offset supports. The placement matrix maps local coordinates into the host. A rotation about the origin cannot conform one foundation to several different height fields. Generate a separate prototype for each distinct site profile.
+
+On a sphere with a radial surface function returning a world point, start with a local basis whose Y axis is the radial up vector. Use a short fixed-point solve to intersect the local vertical with the surface.
+
+```js
+import { Vector3 } from 'three'
+
+function localGround(localToWorld, radialSurface) {
+  const inverse = localToWorld.clone().invert()
+  const v = new Vector3()
+  return (x, z) => {
+    let y = 0
+    for (let i = 0; i < 4; i++) {
+      const direction = v.set(x, y, z).applyMatrix4(localToWorld).normalize()
+      y = radialSurface(direction).clone().applyMatrix4(inverse).y
+    }
+    return y
+  }
+}
+```
+
+This example assumes the sphere is centred at world zero and the plot is small relative to its radius. Use your terrain's own intersection query for cliffs, overhangs or discontinuities. Keep the matrix outside the generator and apply it once. Snap connected modules in this shared local frame before projecting the group.
+
+## Picking, openings and collision
+
+For an `InstancedMesh` raycast, use `row.ids[hit.instanceId]` for the plot ID. Call `row.describe(hit.instanceId, include?)` on demand. A standalone structure uses `describePlacement(model.plan, matrix?, include?)`. If it is already attached, update its world matrix before passing `model.group.matrixWorld`. For a batch, the supplied placements define the reporting frame. An extra parent transform belongs to the host.
+
+| Output | Meaning |
+| --- | --- |
+| `colliders` | One conservative member box per included solid. Its matrix maps a centred unit cube into the placement frame. `center` is placed, `size` uses local axes. Thin, zero-volume faces are skipped. The optional predicate receives each part. |
+| `openings` | Gate or arch thresholds with placed `position` and unit `direction`. Arches add placed `spring` and `crown`. Dimensions, station distances and scalar Y fields remain local. Yard gates include placed leaf hinges and tips, opening width and measured clearance. |
+| `connectors` | Placement positions, outward directions, widths and IDs of compatible attachments. |
+| `fasteners`, `wallAnchors` | Positions and directions of bolts, gate pins and guide eyes. The `mountPoint` of a wire fastener is also transformed. |
+| `guides` | Ordered climbing, vine or clothesline points, radius and ID. Local training-plane details stay on the original plan. |
+| `cover` | When fitted, the static pool cover's drum centre, leading edge and travel direction in the placement frame. Use [the moving rig](pool.md) for a live pose. |
+| `footings`, `surfaces`, `passages`, `waterline` | Ground contacts, polygons by role, open portals and the pool boundary. Surface roles include `deck`, `planting`, `clearance`, `slide` and `climb`. |
+
+Only applicable arrays have entries. These queries are for broad-phase selection, navigation and placement. A diagonal rail's box also contains empty space. Use the actual opening, tread polygons or your own collision mesh for precise movement. Geometry, controls and saved input recipes remain local. See [the playable example assembly](../demo/playground.js) for cross-module joins.

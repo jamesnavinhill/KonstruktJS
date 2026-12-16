@@ -1,0 +1,6 @@
+export { buildStructure, kinds } from './structure.js'
+export { createFinishes } from './finishes.js'
+export { createCoverRig } from './coverRig.js'
+export { createGateRig } from './homestead/rig.js'
+export { axisLimits } from './workshop/index.js'
+export { prepareStructure, describePlacement, spanBetween, approachTo } from './placement.js'

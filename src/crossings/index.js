@@ -1,0 +1,72 @@
+import { preparePath } from '../stone/path.js'
+import { Assembly, up, vec } from './geometry.js'
+import { bridge } from './bridges.js'
+import { ropeRail } from './ropes.js'
+import { steppingLogs } from './logs.js'
+
+const bridgeSettings = {
+  width: [1.55, .8, 3], deckRise: [.28, .12, 1.6], plankWidth: [.18, .10, .32],
+  gap: [.012, .006, .06], bay: [1.2, .75, 2.4], railingHeight: [.95, .65, 1.30]
+}
+const controls = {
+  archBridge: { ...bridgeSettings, rise: [.88, .08, 1.65] },
+  suspensionBridge: { ...bridgeSettings, width: [1.25, .8, 3], deckRise: [1.15, .55, 2.5],
+    gap: [.032, .006, .06], bay: [.7, .4, 2.4], sag: [.48, .02, 1.4], towerHeight: [2.45, 1.8, 3.6] },
+  steppingLogs: { diameter: [.38, .20, .75], spacing: [.56, .28, 1.2], height: [.27, .08, .85],
+    heightVariation: [.09, 0, .35], scatter: [.48, 0, 1], sizeVariation: [.42, 0, 1] },
+  ropeRail: { height: [1.05, .55, 1.65], diameter: [.16, .12, .32], bay: [1.6, .75, 2.4],
+    sag: [.10, .02, .32], ropeDiameter: [.032, .018, .05], rows: [2, 2, 4] }
+}
+
+function settings(kind, input) {
+  function choice(key, values) {
+    const value = input[key] === undefined ? values[0] : input[key]
+    if (!values.includes(value)) throw new RangeError('Choose ' + key + ' from ' + values.join(', ') + '.')
+    return value
+  }
+  const options = { detail: choice('detail', ['full', 'low']), seed: input.seed ?? 7 }
+  for (const [key, [initial, min, max]] of Object.entries(controls[kind])) {
+    const value = input[key] === undefined ? initial : input[key]
+    if (!Number.isFinite(value)) throw new TypeError('Expected a finite value for ' + key + '.')
+    options[key] = Math.min(max, Math.max(min, value))
+  }
+  if (kind === 'archBridge') options.railing = choice('railing', ['both', 'left', 'right', 'none'])
+  if (kind === 'ropeRail') {
+    options.infill = choice('infill', ['net', 'rails'])
+    options.rows = Math.round(options.rows)
+  }
+  if (options.width) for (const key of ['startY', 'endY']) {
+    if (input[key] === undefined) continue
+    if (!Number.isFinite(input[key]) || Math.abs(input[key]) > 1e5) {
+      throw new TypeError('Expected an absolute local elevation for ' + key + '.')
+    }
+    options[key] = input[key]
+  }
+  return options
+}
+
+export function build(kind, points, options = {}, heightAt = () => 0) {
+  if (!Object.hasOwn(controls, kind)) throw new RangeError('Unknown crossing kind.')
+  const o = settings(kind, options)
+  const width = o.width ?? o.diameter
+  const path = preparePath(points, width)
+  const { anchors, closed, length } = path
+  const plan = { kind, width, length, anchors, closed, detail: o.detail, seed: o.seed,
+    parts: [], connectors: [], surfaces: [], footings: [] }
+  const model = new Assembly(plan)
+  function ground({ x, z }) {
+    const y = heightAt(x, z)
+    if (!Number.isFinite(y)) throw new TypeError('heightAt must return a finite height in metres.')
+    return y
+  }
+  function frame(s) {
+    const center = path.at(s), q = path.at(s, 1)
+    const across = vec(q.x - center.x, 0, q.z - center.z).normalize()
+    return { center, across, forward: up.clone().cross(across) }
+  }
+  const site = { ...path, ground, frame }
+  if (kind === 'ropeRail') ropeRail(model, site, o)
+  else if (kind === 'steppingLogs') steppingLogs(model, site, o)
+  else bridge(model, site, o)
+  return model.compile()
+}

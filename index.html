@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KonstruktJS · Structure studio</title>
+<meta name="description" content="Draw a path across a slope, assemble a timber frame, weave a fence or shape a pool. Explore 65 editable structures for Three.js and export a GLB.">
+<meta property="og:title" content="KonstruktJS · 65 procedural structures for Three.js">
+<meta property="og:description" content="Draw the path, adjust the build and take the JavaScript or GLB into your scene.">
+<meta property="og:image" content="https://maxliebscher.github.io/KonstruktJS/docs/media/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./demo/mark.svg">
+<link rel="stylesheet" href="./demo/style.css">
+<link rel="stylesheet" href="./demo/studio.css">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script>if(new URLSearchParams(location.search).has('plate'))document.documentElement.className='plate'</script>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="./demo/mark.svg" alt="">Konstrukt<span>JS</span><a class="walk" href="./garden.html">Walk the garden ↗</a></div>
+  <nav class="tabs" aria-label="Workspace">
+    <button id="orbit" aria-label="Orbit" aria-pressed="true" data-icon="cube">Orbit</button>
+    <button id="edit" aria-label="Edit path" aria-pressed="false" data-icon="path">Edit path</button>
+  </nav>
+  <div class="actions">
+    <button id="code" data-icon="code" title="View code">Code</button>
+    <button id="export" aria-label="Export GLB" data-icon="download" class="primary">Export GLB</button>
+  </div>
+</header>
+<main>
+  <section id="stage" aria-label="Structure preview">
+    <canvas id="view" aria-label="3D preview. Drag to orbit, scroll to zoom, right drag to pan."></canvas>
+    <div id="tools">
+      <button id="fit" title="Fit model" aria-label="Fit model" data-icon="fit"></button>
+      <button id="top" title="View from above" aria-label="View from above" data-icon="top"></button>
+      <button id="detail" title="Detail view" aria-label="Detail view" data-icon="zoom"></button>
+      <button id="garden" title="Garden planting" aria-label="Garden planting" aria-pressed="true" data-icon="leaf"></button>
+    </div>
+    <button id="sequence" data-icon="play" hidden><span>Assemble</span></button>
+    <div id="draft" hidden>
+      <svg id="plan" role="img" aria-label="Top view of the construction path"></svg>
+      <div id="editTools">
+        <button id="draw" data-icon="pencil">Draw new</button>
+        <button id="erase" data-icon="delete" title="Delete selected point" aria-label="Delete selected point"></button>
+        <button id="undo" data-icon="undo">Undo</button>
+        <button id="cancel">Cancel</button>
+        <button id="apply" class="primary">Apply</button>
+      </div>
+      <div id="hint"></div>
+    </div>
+    <div id="status" role="status">Building the garden…</div>
+    <button id="stats" title="View parts and build statistics" aria-expanded="false" aria-controls="metrics"></button>
+    <section id="metrics" hidden aria-label="Parts and build statistics"><h3>Parts by role</h3><div id="parts"></div><div id="report"></div></section>
+  </section>
+  <aside>
+    <div class="eyebrow"><span id="family"></span><button id="reset" title="Reset example" aria-label="Reset example" data-icon="reset"></button></div>
+    <h1 id="name"></h1>
+    <div id="summary" hidden></div>
+    <div id="settings"></div>
+  </aside>
+</main>
+<footer>
+  <button id="browse" data-icon="grid">Library <small></small></button>
+  <div id="strip"></div>
+  <div id="scroll"><button data-icon="back" aria-label="Previous examples" id="prev"></button><button data-icon="next" aria-label="Next examples" id="next"></button></div>
+</footer>
+<dialog id="library">
+  <div class="dialogtitle"><h2>Structure library</h2><button data-close data-icon="close" aria-label="Close"></button></div>
+  <div class="catalogtools">
+    <input id="find" type="search" aria-label="Find a design" placeholder="Find a design…" autocomplete="off">
+    <a class="walk" href="./garden.html">Brook garden ↗</a><a class="walk" href="./courtyard.html">Rose walk ↗</a>
+  </div>
+  <div id="filters"></div><p id="empty" hidden>No matches. Try a different family or search term.</p><div id="cards"></div>
+</dialog>
+<dialog id="source">
+  <div class="dialogtitle"><h2>Use in Three.js</h2><button data-close data-icon="close" aria-label="Close"></button></div>
+  <p>This recipe recreates the structure in your scene. The display garden stays here.</p>
+  <pre><code id="snippet"></code></pre>
+  <div class="actions"><a href="./example.html" target="_blank" rel="noopener">Minimal scene ↗</a><button id="copyLink" data-icon="link">Copy link</button><button class="primary" id="copy" data-icon="copy">Copy JS</button></div>
+</dialog>
+<script type="module" src="./demo/studio.js"></script>
+</body></html>

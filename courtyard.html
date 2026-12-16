@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rose walk · KonstruktJS</title>
+<link rel="icon" href="./demo/mark.svg">
+<style>
+body{margin:0;background:#e8e8d9;color:#243c2b;font:14px system-ui}
+canvas{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab}
+nav,a{display:flex;position:fixed;gap:3px;border-radius:28px;padding:5px;background:#fffcf0ea;box-shadow:0 3px 20px #0001}
+nav{bottom:22px;left:50%;transform:translateX(-50%);white-space:nowrap;max-width:95vw;overflow:auto}
+a{left:18px;top:18px;font:600 19px Georgia;letter-spacing:-.7px;padding:11px 18px;text-decoration:none;color:inherit}
+button{color:inherit;border:0;background:transparent;padding:10px 16px;border-radius:22px;cursor:pointer;font:inherit}
+button[aria-pressed=true],button:hover{background:#234735;color:white}
+output{position:absolute;inset:48% 0 auto;text-align:center;font-size:18px}
+@media(max-width:600px){button{padding:10px 11px;font-size:12px}}
+</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<canvas aria-label="Rose walk garden. Drag to orbit and scroll to zoom."></canvas>
+<output>Planting the rose walk…</output>
+<a href="./">← KonstruktJS</a>
+<nav aria-label="Views"></nav>
+<script type="module" src="./demo/courtyard.js"></script>
+</body></html>

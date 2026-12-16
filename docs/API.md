@@ -1,0 +1,158 @@
+# KonstruktJS API
+
+All distances are in metres. The path lies in the XZ plane and Y points up. With a path running toward +X, left is −Z. The library imports Three.js and works without a canvas, renderer, animation loop, network connection or application state.
+
+- [Build a structure](#build-a-structure)
+- [Read the plan](#read-the-plan)
+- [Wood and stone finishes](#wood-and-stone-finishes)
+- [Timber](#timber)
+- [Walls, paths and grade changes](#walls-paths-and-grade-changes)
+- [Fences and planting](#fences-and-planting)
+- [Wildwood and living willow](wildwood.md)
+- [Crossings, landings and rope rails](crossings.md)
+- [Stonecraft and courtyard walls](stonecraft.md)
+- [Hillside gates](yardFence.md) and [vineyard supports](vines.md)
+- [Swimming pools and rolling covers](pool.md)
+- [Garden structures, furniture, play and household fixtures](workshop.md)
+- [Game placement, repeated geometry and collision boxes](placement.md)
+- [Editing and export](#editing-and-export)
+
+## Rendering
+
+Meshes use Three.js buffer geometry, linear vertex colours and standard materials. The studio and the two gardens use WebGL 2. Open the [WebGPU example](https://maxliebscher.github.io/KonstruktJS/example.html?backend=gpu) for the same pergola in WebGPURenderer. That renderer can fall back to WebGL 2. The label shows the active backend. Studio water and the garden stream are separate WebGL shaders.
+
+## Build a structure
+
+```js
+import { buildStructure, createFinishes, kinds } from 'konstruktjs'
+
+const points = [{ x: -4, z: 0 }, { x: 0, z: -0.8 }, { x: 4, z: 0 }]
+const heightAt = (x, z) => 0.045 * x + 0.018 * z
+const walk = buildStructure('boardwalk', points, {
+  width: 1.65, deckRise: 0.7, railing: 'both', railStyle: 'cross'
+}, heightAt)
+scene.add(walk.group)
+console.table(walk.stats)
+```
+
+`buildStructure(kind, points, options?, heightAt?)` builds synchronously. `kinds` is the frozen list of supported identifiers. The [TypeScript declarations](../src/index.d.ts) describe the options for each kind. For a TypeScript host, also install the matching `@types/three` release.
+
+- Check `axisLimits(kind)` before choosing an input tool. A returned pair gives the minimum and maximum permitted length in metres. These rigid objects use two endpoints. A return value of `undefined` identifies a path-based construction.
+- Pass 2–3,000 finite `{x, z}` points spanning 0.5–100 m of path. Split rails have tighter limits. Adjacent duplicates are ignored. Repeat the first point at the end for a closed run when the family supports it. A generous radius works best for wide decks. Keep positions near a local origin for millimetre detail in Float32 buffers.
+- Use a pure synchronous `heightAt(x, z)` function. It must return finite elevations even alongside or beyond the centreline. A flat site at Y = 0 is the default. Split rails sample a 0.32 m grid with a 3 m margin. Provide enough heightfield coverage. A terrain callback never modifies your terrain.
+- The planners simplify dense strokes, form construction stations and sample supports. They can reject folds, crossings, impossible spans or gates without enough room. A requested size may be fitted to the available span or clamped to the supported interval. Inspect the returned plan for resolved dimensions.
+- Supply the same path, options, terrain and library version to reproduce a model. Use an unsigned 32-bit integer for `seed`. Its effect depends on the family. For example, stepping stones vary their outlines while a regular frame keeps its bay layout.
+
+## Read the plan
+
+| Result | Meaning |
+| --- | --- |
+| `group` | A new `THREE.Group` containing material batches. Add to your scene or parent it under a local transform. |
+| `plan.kind`, `plan.closed` | The requested identifier and resolved closure. |
+| `plan.anchors` | Sparse authored anchors after path preparation. |
+| `plan.parts` | Members with a unique ID within the build, role, material and local `bounds.min/max`. IDs can change when a bay is added. |
+| `bounds` | A `THREE.Box3` for the newly built assembly, including buried parts. Recompute after transforming the group. |
+| `stats` | `members`, `vertices`, `triangles`, mesh `batches` and input polyline `pathLength`. Screen draw calls also depend on shadows and extra passes. |
+| `dispose()` | Detach the group and release its original materials and geometry. Safe to call twice. Shared finish textures and host replacements remain yours. |
+
+A member may be one of hundreds in a batch. For placement and quantities, use the plan. Looping over `group.children` only visits the batches.
+
+```js
+const posts = walk.plan.parts.filter(part => part.role === 'pile')
+const heights = posts.map(({ bounds }) => bounds.max.y - bounds.min.y)
+```
+
+Timber parts with an axis expose `from` and `to`. Stone blocks carry `triangleStart` and `triangleCount` in the stone batch. The stone compiler may translate a mesh to keep its vertices near zero. Apply its matrix before comparing raw positions with plan coordinates. Additional family-specific diagnostics and legacy field names are implementation details. Save your input recipe to rebuild after an upgrade.
+
+## Wood and stone finishes
+
+```js
+const finishes = createFinishes({ size: 512, seed: 7 })
+finishes.apply(walk.group, { wood: 0xc0ad99, stone: 0xf0dfbb, relief: 1 })
+// Once the model is no longer needed
+walk.dispose()
+// After the last model sharing these maps
+finishes.dispose()
+```
+
+The optional finish set creates its textures lazily from seeded grain, end-grain and stone fields. It uses metre-scaled UVs, mipmaps, roughness and bump relief. Choose 128, 256, 512 or 1024 texels per edge. Each map is RGBA8 before mipmaps. Share a set across builds. Reapplying a tint uses the original material colour so the model does not darken on each edit. Keep vertex colours enabled on replacement materials.
+
+## Timber
+
+| Kind | Main controls and defaults |
+| --- | --- |
+| `pergola` | `width: 2.2`, `height: 2.5` clear, `bay: 2.6`, roof `spacing: 0.70`, `braces: 'all'`, `trellis: 'left'`, `plinth: 'left'`, `trellisHeight: 1`, `lattice: 0.30`, `plinthHeight: 0.5` |
+| `trellis` | `bay: 2.4`, `trellisHeight: 1.35`, `lattice: 0.3`, `plinthHeight: 0.5`. Use `plinth: 'none'` to remove the base. |
+| `boardwalk` | `width: 1.6`, `deckRise: 0.85`, `plankWidth: 0.16`, `plankGap: 0.012`, `pattern: 'across'` or `'along'` |
+| `stairs` | `width: 1.4`, `targetRiser: 0.17`. The signed `rise` is **added to the endpoint terrain difference**. It defaults to 1.8 on nearly flat sites and 0 when the absolute elevation change reaches 0.3. |
+
+The pergola keeps the roof level while changing post lengths. Every frame station receives a transverse roof slat. Use `braces` with `all`, `alternate`, `ends` or `none`. The trellis and plinth sides are independent. Frame widths run from 1.8 to 5 m, clear heights from 2.2 to 3.4 m and target bays from 1.6 to 3.2 m.
+
+For stairs and decks, choose `railing` from `both`, `left`, `right` or `none`, and `railStyle` from `rail`, `cross`, `rope`, `picket` or `horizontal`. The default rail bay is 1.8 m. A stair needs two distinct landings. The library does not build the connecting floor or modify the hillside.
+
+## Walls, paths and grade changes
+
+| Kind | Controls |
+| --- | --- |
+| `wall` | `width` 0.16–1.2, `height` 0.35–4, `courseHeight` 0.1–0.4, `blockLength` 0.3–1.2, `coping` boolean. Set `openingWidth` above zero to request a central round arch. |
+| `paving` | `width: 1.65`, `slabLength: 0.62`, `rows: 3`, `gap: 0.014`. Each slab follows a local terrain fit. |
+| `stepping` | `width: 1.02`, `spacing: 1.05`, `height: 0.065`, `scatter: 0.42`, `sizeVariation: 0.38`. The last two controls run from 0 to 1. |
+| `edging` | `width: 0.08`, `blockLength: 0.34`, total `height: 0.16`, `gap: 0.012`. The buried portion is included. |
+| `stoneStairs` | `width: 1.8`, signed total `rise` −6 to 6, `steps` 2–40. Without a rise the planner follows an endpoint difference of at least 0.24 m or uses a short visible flight up to 1.25 m. |
+| `ramp` | `width: 1.55`, signed total `rise: 0.45`. The slab clears the highest terrain relative to its grade. |
+| `platform` | `width: 2.6`, `height: 0.24` above the highest sampled point. |
+| `hillside` | `width: 1.55`, `targetRiser: 0.16`. Local grade selects level runs, ramps and flights. |
+
+For a wall, try `{height: 2.6, openingWidth: 1.5, courseHeight: 0.2}` on a 7 m run. The opening adjusts to the height and available length. Check `plan.opening` for the effective span and crown. It is absent when there is too little space. The wall steps in whole courses. Keep a margin at the edges of a terrain mesh for buried foundations.
+
+Ramps, platforms and hillside approaches accept `rows` from 1 to 8 and `slabLength` from 0.24 to 1.4. The planner limits row count to maintain a usable slab width. The masonry compiler limits an assembly to 6,400 pieces. The following example changes from ramp to stairs and back.
+
+```js
+const trail = buildStructure('hillside', [{x:-4.5,z:0},{x:4.5,z:0}],
+  { width: 1.55, targetRiser: 0.16 },
+  x => 0.075 * x + Math.min(1.3, Math.max(0, (x + 1.4) * 0.43)))
+console.table(trail.plan.sections)
+```
+
+## Fences and planting
+
+| Kind | Construction |
+| --- | --- |
+| `worm`, `stake` | Alternating zigzag rails, with extra riders for `stake`. Choose 3–8 `layers` and 0.45–0.85 `spread`. |
+| `post-rail` | Split rails between posts. Set `height` 1–1.5, `rows` 2–4 and `bay` 2–3. |
+| `skigard` | Inclined rails between paired stakes. Set `height` 1–1.5, `spacing` 0.7–1, `density` 1–3 and `direction` 1 or −1. |
+| `hybrid` | A zigzag run changes to Skigard at `transition`, a percentage from 20 to 80. |
+| `chestnut` | Split vertical pales, `height: 1.05`, `gap: 0.05`, `bay: 1.8`, `binding` of `wire`, `rope` or `wood`. |
+| `palisade` | `style` of `border`, `retaining`, `pointed`, `roll` or `split`. Set `diameter` 0.04–0.3, exposed `height` 0.2–2.4 and optional `foundation`. |
+| `picket`, `pointed` | Vertical boards or pointed pales with adjustable `gap` and `picketWidth`. |
+| `ranch`, `rope`, `cross`, `horizontal`, `privacy` | Post-and-panel runs with rails, hanging rope, diagonal braces, closely spaced bars or solid boards. |
+| `hedge` | `species` of `hornbeam`, `boxwood`, `yew` or `cherry-laurel`. Set `width` 0.2–1.6, `height` 0.25–3 and `trim` and `growth` from 0 to 1. |
+
+The first five split-rail kinds accept `section` of `split`, `round`, `half` or `square` where applicable. Use 2.3–65 m paths. They accept a closed farm gate with `gate: true` and `gateWidth` 0.9–2.6. A gate needs at least 2.3 m on each side plus its clear width and 1.1 m of fittings (1.64 m on a rider fence). The hybrid transition needs at least 2.3 m on either side of a 0.9 m transfer. A hybrid or gate requires an open path. Start with a gentle 10–12 m line. Contact checks can take appreciably longer than building a panel fence.
+
+The seven panel kinds share `height`, `bay`, `postWidth` and optional gates. Set `rows` where the infill uses rails. For a single gate use `{gate:true, gateWidth:1.25, gateAngle:45}`. For multiple openings, distances run from the first point along the path. Explicit openings take precedence. Angles describe a static pose.
+
+```js
+const fence = buildStructure('picket', [{x:0,z:0},{x:10,z:0}], {
+  openings: [
+    { atM: 2, widthM: 1.2, leafMode: 'open', swingDeg: 65 },
+    { atM: 7, widthM: 1.8, leafMode: 'none' }
+  ]
+})
+```
+
+## Connect structures
+
+Use `spanBetween(kind, start, end, options?)` to fit a bridge between two aligned sockets. Use `approachTo(kind, slot, run, options?)` to fit a ladder, climbing net or slide to one of them. Both return a reusable `{ kind, points, options }` recipe in the local frame. [Assembly example and dimension limits](workshop.md#play)
+
+Call `createGateRig(model)` on a single or double `yardFence` gate to drive its hinge groups without rebuilding. [Gate controls and ownership](yardFence.md)
+
+For repeated placement, `prepareStructure(kind, points, options?, sampleGround?)` creates a reusable prototype. Its `instantiate(placements, detail?)` method accepts an array of `{ id, matrix }` records and builds a group of instanced meshes. A standalone plan can be queried with `describePlacement(plan, matrix?, include?)`. [Placement API and local terrain projection](placement.md)
+
+## Editing and export
+
+Build a replacement before disposing the previous structure. A failed edit then leaves the last valid model intact. For long split-rail runs, debounce input or rebuild on pointer release. Use the same height callback for every edit.
+
+In the studio, **Edit path** opens a metric drawing grid. For rigid objects, use the length slider or drag the two handles. For a path, drag handles, tap a segment to add a handle, or draw a new stroke. Release near the start to close it. **Undo** restores the last draft. **Apply** replaces the path. **Cancel** restores the previous model. **Code** provides a snippet and a share link. The shape, terrain settings and finish are encoded in the URL. Orbit gestures are local to the current view.
+
+**Export GLB** writes the selected assembly with UVs, vertex colours and base-colour maps. It omits the surrounding garden, shadow setup, bump relief, procedural history and plan. Wireframe is a viewport aid. Retain the recipe if you want to edit the result later. Use the geometry for visualisation and prototypes. Check real projects separately for structural loads, drainage, collisions and applicable building requirements.

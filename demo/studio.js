@@ -1,0 +1,357 @@
+import {axisLimits} from '../src/index.js'
+import {attachIcons} from './icons.js'
+import {makeViewer} from './viewer.js'
+import {catalog,example,visible} from './catalog.js'
+import {pathEditor} from './editor.js'
+import {exportGlb} from './export.js'
+
+attachIcons()
+const $=id=>document.getElementById(id)
+const params=new URLSearchParams(location.search)
+const plate=params.has('plate')
+const selected=kind=>catalog.find(c=>c.kind===kind)??catalog[0]
+const title=s=>s[0].toUpperCase()+s.slice(1).replaceAll('-',' ')
+const status=(text,error=false)=>{
+  $('status').classList.toggle('error',error)
+  $('status').textContent=text
+}
+const comma=n=>n.toLocaleString('en-US')
+function listParts(plan) {
+  const counts=new Map()
+  for(const p of plan.parts)counts.set(p.role,(counts.get(p.role)??0)+1)
+  const rows=[]
+  for(const [role,count] of counts) {
+    const term=document.createElement('span')
+    const value=document.createElement('b')
+    term.textContent=title(role)
+    value.textContent=comma(count)
+    rows.push(term,value)
+  }
+  $('parts').replaceChildren(...rows)
+}
+function metrics(m) {
+  $('stats').textContent=m.pathLength.toFixed(2)+' m  ·  '+comma(m.members)+(m.members===1?' part':' parts')+'  ·  '+comma(m.triangles)+' tris'
+  $('report').textContent=[
+    'Structure · '+m.batches+(m.batches===1?' batch':' batches'),
+    comma(m.vertices)+' vertices · '+m.buildMs.toFixed(1)+' ms CPU build',
+    'Last frame · '+m.calls+' scene draws',
+    comma(m.sceneTriangles)+' scene triangles',
+    'Frame '+m.frames+' · '+m.frameMs.toFixed(1)+' ms CPU submit',
+    'WebGL 2 · 30 fps limit · idle on rest'
+  ].join('\n')
+  if(plate)window.metrics=m
+  document.body.dataset.frames=m.frames
+}
+
+const finishes={natural:'Natural',honey:'Honey',smoked:'Smoked',wire:'Wireframe'}
+const slopeField={key:'slope',label:'Terrain slope',min:-14,max:18,step:.5,unit:'%'}
+function recover() {
+  const state=example(params.get('kind'))
+  if(!params.has('recipe'))return state
+  const data=JSON.parse(params.get('recipe'))
+  if(!Array.isArray(data.points)||data.points.length>1200||data.points.length<2)
+    throw new Error('Invalid path.')
+  state.points=data.points.map(p=>{
+    if(!Number.isFinite(p.x)||!Number.isFinite(p.z))throw new Error('Invalid path point.')
+    return {x:p.x,z:p.z}
+  })
+  for(const field of [...selected(state.kind).fields,slopeField]) {
+    const key=field.key,value=key==='slope'?data.slope:data.options?.[key]
+    if(value===undefined)continue
+    if(field.values?!field.values.includes(value):field.min!==undefined?
+      !Number.isFinite(value)||value<field.min||value>field.max:typeof value!=='boolean')throw new Error('Invalid '+field.label)
+    if(key==='slope')state.slope=value
+    else state.options[key]=value
+  }
+  return state
+}
+function asLink(recipe,viewer) {
+  const url=new URL(location.pathname,location.href)
+  url.searchParams.set('kind',recipe.kind)
+  if(JSON.stringify(recipe)!==JSON.stringify(example(recipe.kind)))url.searchParams.set('recipe',JSON.stringify(recipe))
+  if(viewer.style!=='natural')url.searchParams.set('style',viewer.style)
+  if(!viewer.garden)url.searchParams.set('garden','off')
+  return url.href
+}
+function snippet({kind,points,options,slope},style) {
+  const tint=style==='smoked'?'0x836452, stone: 0x9ca5b3':style==='honey'?'0xffd69a, stone: 0xffdfa8':
+    ['stairs','boardwalk'].includes(kind)?'0xc0ad99':'0xffffff'
+  return `import { buildStructure, createFinishes } from 'konstruktjs'
+
+const points = [
+  ${points.map(p=>'{ x: '+p.x+', z: '+p.z+' }').join(',\n  ')}
+]
+const options = ${JSON.stringify(options,null,2)}
+const heightAt = (x, z) => ${slope?'x * '+slope+' / 100':'0'}${kind==='courtWall'?' + z * 0.25':kind==='hillside'?' + Math.min(1.3, Math.max(0, (x + 1.4) * .43))':''}
+const model = buildStructure('${kind}', points, options, heightAt)
+const finishes = createFinishes()
+finishes.apply(model.group, { wood: ${tint} })
+scene.add(model.group)
+
+// On removal: model.dispose()
+// After the last model: finishes.dispose()`
+}
+
+async function start() {
+  const viewer=await makeViewer($('view'),metrics)
+  $('view').addEventListener('status',e=>status(e.detail))
+  let recipe,timeout,started=false
+  function syncLink() {
+    if(started && !plate)history.replaceState(null,'',asLink(recipe,viewer))
+  }
+  function commit(next,refit=false) {
+    clearTimeout(timeout)
+    try {
+      const model=viewer.build(next,refit)
+      const {plan}=model
+      if(!plate)listParts(plan)
+      let summary=''
+      if(plan.pool)summary=plan.pool.volume.toFixed(1)+' m³ · '+plan.pool.area.toFixed(1)+' m² water surface'
+      if(next.kind==='yardFence'&&plan.gates[0])summary='Clear opening '+plan.gates[0].clearWidth.toFixed(2)+' m'
+      if(next.kind==='courtWall')summary=plan.sections.length+(plan.sections.length===1?' panel':' panels')+' · two ground profiles'
+      if(next.kind==='wireTrellis'&&next.options.mount==='wall')summary='The display wall is excluded from the GLB.'
+      if(next.kind==='hillside')summary=plan.sections.map(s=>s.profileId==='stairs'?s.steps+' steps':title(s.profileId)).join(' → ')
+      if(next.kind==='wall'&&next.options.openingWidth>0&&!plan.opening)summary='The wall is too low or too short for an arch.'
+      if(plan.opening && Math.abs(plan.opening.width-next.options.openingWidth)>.001)summary='Arch fitted to '+plan.opening.width.toFixed(2)+' m.'
+      if(plan.rows && next.options.rows>plan.rows)summary='Fitted '+plan.rows+' rows across the available width.'
+      $('summary').hidden=!summary
+      $('summary').textContent=summary
+      recipe=structuredClone(next)
+      status('')
+      document.body.dataset.kind=recipe.kind
+      syncLink()
+      return true
+    } catch(error) {
+      status(error.message,true)
+      return false
+    }
+  }
+  function select(kind,mode='design') {
+    if(!commit(example(kind),true))return false
+    if(mode!=='design')viewer.frame(mode)
+    if(!plate)show()
+    return true
+  }
+  if(plate) {
+    window.viewer=viewer
+    window.select=(kind,mode)=>{if(!select(kind,mode))throw new Error($('status').textContent)}
+    window.select(params.get('kind'),params.get('view')??'design')
+    return
+  }
+  const toggleGarden=()=>{
+    viewer.setGarden(!viewer.garden)
+    $('garden').setAttribute('aria-pressed',String(viewer.garden))
+    syncLink()
+  }
+  const aliases={
+    deadHedge:'brush fence brushwood benjeshecke totholz reisig prunings',wattle:'flechtzaun willow woven',
+    livingWillow:'weiden weide willow living',hurdle:'hazel haselnuss',fascine:'faschine brush bundle',
+    yardFence:'picket garden gate zaun hoftor gartenpforte lattenzaun staketenzaun',picket:'garden gate garden fence',
+    courtWall:'mauer plaster sandstone retaining',dryStone:'trockenmauer drystone',boulders:'rock stones felsen',
+    ropeRail:'geländer railing net',archBridge:'brücke bridge holzbrücke',suspensionBridge:'hängebrücke rope bridge',
+    playTower:'spielplatz tower playground',slide:'rutsche playground',ladder:'leiter playground',climbingNet:'netz playground',
+    roseArch:'rosenbogen',vineArbor:'laubengang weinreben',wireTrellis:'spalier rankhilfe',raisedBed:'hochbeet',
+    bench:'bank garden seat',lounge:'sofa couch',parasol:'umbrella sonnenschirm',shadeSail:'sonnensegel',
+    rainBarrel:'regentonne water butt',clothesline:'wäscheleine',compostBin:'kompost',poolCoping:'pool edge beckenrand',
+    pool:'schwimmbecken schwimmbad pool wasser lamellen abdeckung roll cover swimming stairs'
+  }
+  function cards(target,filter,query='') {
+    target.replaceChildren()
+    for(const entry of catalog) {
+      if(filter&&entry.family!==filter)continue
+      const haystack=[entry.name,entry.kind,entry.family,aliases[entry.kind]??''].join(' ').toLowerCase()
+      if(!query.trim().toLowerCase().split(/\s+/).every(word=>haystack.includes(word)))continue
+      const btn=document.createElement('button')
+      btn.className='card'
+      btn.dataset.kind=entry.kind
+      btn.setAttribute('aria-pressed',String(entry.kind===recipe.kind))
+      const img=new Image()
+      img.alt=''
+      img.src='./docs/media/'+entry.kind+'.webp'
+      btn.append(img,entry.name)
+      btn.onclick=()=>{
+        if(select(entry.kind))$('library').close()
+      }
+      target.append(btn)
+    }
+    if(target===$('cards'))$('empty').hidden=target.childElementCount>0
+  }
+  function show() {
+    const entry=selected(recipe.kind)
+    $('name').textContent=entry.name
+    $('family').textContent=entry.family
+    document.title=entry.name+' · KonstruktJS'
+    document.querySelectorAll('.card').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.kind===entry.kind)))
+    const active=$('strip').querySelector('[aria-pressed=true]')
+    active?.scrollIntoView({block:'nearest',inline:'center'})
+    document.querySelector('aside').scrollTop=0
+    settings(false)
+  }
+  function settings(advanced) {
+    const fields=[...selected(recipe.kind).fields]
+    const axis=axisLimits(recipe.kind)
+    if(axis)fields.unshift({key:'axis',label:['parasol','rainBarrel'].includes(recipe.kind)?'Diameter':'Length',min:axis[0],max:axis[1],step:.01,unit:'m'})
+    const box=$('settings')
+    const details=document.createElement('details')
+    details.open=advanced
+    details.innerHTML='<summary>Construction details</summary>'
+    box.replaceChildren()
+    const draft=structuredClone(recipe)
+    function add(field,target) {
+      const {key,label,values,min,max,step,unit}=field
+      const [a,b]=draft.points
+      const length=Math.hypot(b.x-a.x,b.z-a.z)
+      const valuesFor=key==='axis'?{axis:length}:key==='slope'?draft:draft.options
+      const row=document.createElement('label')
+      row.className='row'
+      row.append(label)
+      target.append(row)
+      row.dataset.key=key
+      const input=document.createElement(values?'select':'input')
+      input.setAttribute('aria-label',label)
+      const update=(value,final)=>{
+        valuesFor[key]=value
+        if(key==='axis'){
+          draft.points=[-1,1].map(s=>({x:(a.x+b.x+(b.x-a.x)*s*value/length)/2,z:(a.z+b.z+(b.z-a.z)*s*value/length)/2}))
+        }
+        clearTimeout(timeout)
+        const rebuild=()=>{
+          if(!commit(draft,key==='axis'||key==='width')) {
+            if(final)settings(details.open)
+          } else {
+            for(const f of fields)box.querySelector('[data-key="'+f.key+'"]').hidden=!visible(f,draft.options)
+          }
+        }
+        // The narrowest split-rail contacts need an expensive terrain solve.
+        if(final)rebuild()
+        else timeout=setTimeout(rebuild,selected(recipe.kind).family==='Split rail'?200:75)
+      }
+      if(values) {
+        for(const v of values)input.add(new Option(key==='plinth'&&recipe.kind==='trellis'&&v==='left'?'On':title(v),v))
+        input.value=valuesFor[key]
+        input.onchange=()=>update(input.value,true)
+      } else if(min!==undefined) {
+        row.classList.add('slider')
+        const out=document.createElement('output')
+        row.append(out)
+        input.type='range'
+        Object.assign(input,{min,max,step,value:valuesFor[key]})
+        const write=()=>{
+          const v=input.valueAsNumber
+          out.value=key==='progress'?Math.round(v*100)+'%':v.toFixed(step===1?0:step===.5?1:step<.01||step===.025?3:2)+(unit?' '+unit:'')
+          input.style.setProperty('--progress',((v-min)/(max-min)*100)+'%')
+        }
+        write()
+        input.oninput=()=>{write();update(input.valueAsNumber,false)}
+        input.onchange=()=>{write();update(input.valueAsNumber,true)}
+      } else {
+        input.type='checkbox'
+        input.checked=valuesFor[key]
+        input.onchange=()=>update(input.checked,true)
+      }
+      row.hidden=!visible(field,draft.options)
+      row.append(input)
+    }
+    fields.forEach((f,i)=>add(f,i<6?box:details))
+    const row=document.createElement('label')
+    row.className='row'
+    const finish=document.createElement('select')
+    for(const [key,name] of Object.entries(finishes))finish.add(new Option(name,key))
+    finish.value=viewer.style
+    finish.onchange=()=>{viewer.setStyle(finish.value);syncLink()}
+    row.append('Finish',finish)
+    box.append(row)
+    add(slopeField,box)
+    if(fields.length>6)box.append(details)
+  }
+  try {
+    if(!commit(recover(),true))throw new Error('Could not build that link.')
+  } catch {
+    if(!commit(example(params.get('kind')),true))throw new Error($('status').textContent)
+    status('Invalid recipe. Showing the original example.',true)
+  }
+  if(params.get('garden')==='off')toggleGarden()
+  if(Object.hasOwn(finishes,params.get('style')))viewer.setStyle(params.get('style'))
+  if(['detail','top','side','end','far'].includes(params.get('view')))viewer.frame(params.get('view'))
+  started=true
+  cards($('strip'))
+  show()
+  $('browse').querySelector('small').textContent=catalog.length+' designs'
+  $('browse').onclick=()=>{
+    $('filters').replaceChildren()
+    $('find').value=''
+    let family
+    const refresh=()=>cards($('cards'),family,$('find').value)
+    $('find').oninput=refresh
+    for(const filter of ['All',...new Set(catalog.map(c=>c.family))]){
+      const btn=document.createElement('button')
+      btn.textContent=filter
+      btn.onclick=()=>{
+        for(const other of $('filters').children)other.setAttribute('aria-pressed',String(btn===other))
+        family=filter==='All'?null:filter
+        refresh()
+      }
+      $('filters').append(btn)
+    }
+    $('filters').firstChild.click()
+    $('library').showModal()
+    $('library').scrollTop=0
+  }
+  if(params.has('catalog'))$('browse').click()
+  for(const btn of document.querySelectorAll('[data-close]'))btn.onclick=()=>btn.closest('dialog').close()
+  for(const dialog of document.querySelectorAll('dialog'))dialog.onclick=e=>{
+    if(e.target===dialog&&!dialog.matches(':hover'))dialog.close()
+  }
+  const scroll=direction=>$('strip').scrollBy({left:direction*$('strip').clientWidth*.8,behavior:'smooth'})
+  $('next').onclick=()=>scroll(1)
+  $('prev').onclick=()=>scroll(-1)
+  $('garden').onclick=toggleGarden
+  $('stats').onclick=()=>{
+    $('metrics').hidden=!$('metrics').hidden
+    $('stats').setAttribute('aria-expanded',String(!$('metrics').hidden))
+  }
+  $('fit').onclick=()=>viewer.frame()
+  $('top').onclick=()=>viewer.frame('top')
+  $('detail').onclick=()=>viewer.frame('detail')
+  $('reset').onclick=()=>{
+    viewer.setStyle('natural')
+    select(recipe.kind)
+    if(!viewer.garden)toggleGarden()
+  }
+  const edit=pathEditor(points=>{
+    const ok=commit({...recipe,points},true)
+    if(ok)show()
+    return ok
+  },status,points=>{
+    try {
+      viewer.build(points?{...recipe,points}:recipe,true)
+      status('')
+    } catch (e) {status(e.message,true)}
+  })
+  $('edit').onclick=()=>{clearTimeout(timeout);viewer.stop();edit(recipe)}
+  $('code').onclick=()=>{
+    viewer.stop();viewer.invalidate(true)
+    $('snippet').textContent=snippet(recipe,viewer.style)
+    $('source').showModal()
+  }
+  async function copy(btn,text) {
+    const original=btn.lastChild.textContent
+    try {
+      await navigator.clipboard.writeText(text)
+      btn.lastChild.textContent='Copied'
+      btn.disabled=true
+      setTimeout(()=>{btn.lastChild.textContent=original;btn.disabled=false},1300)
+    } catch {window.prompt('Copy the text below',text)}
+  }
+  $('copy').onclick=()=>copy($('copy'),$('snippet').textContent)
+  $('copyLink').onclick=()=>copy($('copyLink'),asLink(recipe,viewer))
+  $('export').onclick=async()=>{
+    viewer.stop();viewer.invalidate(true)
+    $('export').disabled=true
+    status('Preparing the model…')
+    try {await exportGlb(viewer.current);status('')}
+    catch(e){status(e.message,true)}
+    finally{$('export').disabled=false}
+  }
+}
+start().catch(e=>{status(e.message,true);console.error(e)})

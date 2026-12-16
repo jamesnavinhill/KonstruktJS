@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Brook garden · KonstruktJS</title>
+  <meta name="description" content="Walk across a timber bridge, past climbing roses, a dead hedge, a pair of play towers and vegetable beds. A Three.js garden built with KonstruktJS, WeedsJS and animaJS.">
+  <link rel="icon" href="./demo/mark.svg">
+  <link rel="stylesheet" href="./demo/trail.css">
+  <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/","konstruktjs":"./src/index.js"}}</script>
+</head>
+<body>
+  <canvas tabindex="0" aria-label="Brook garden. Drag to look around. Walk with WASD, arrow keys or the on-screen joystick."></canvas>
+  <header>
+    <a class="brand" href="./" title="Return to the studio">
+      <svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+      <img src="./demo/mark.svg" alt="">Konstrukt<span>JS</span>
+    </a>
+    <div class="tools">
+      <button id="motion" aria-pressed="false" title="Animate water and wildlife">
+        <svg viewBox="0 0 24 24" class="play"><path d="M7 4v16l13-8Z"/></svg>
+        <svg viewBox="0 0 24 24" class="pause"><path d="M8 5v14M16 5v14"/></svg>
+        <span>Play</span>
+      </button>
+      <button id="expand" aria-label="Toggle fullscreen" title="Fullscreen">
+        <svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 0v5h-5"/></svg>
+      </button>
+    </div>
+  </header>
+  <button id="gate" hidden>Open gate · E</button>
+  <main>
+    <div class="caption"><div id="number"></div><h1 id="spot"></h1><a id="make" href="./"></a></div>
+    <div id="move" role="group" aria-label="Drag to walk"><span></span></div>
+    <nav aria-label="Garden views">
+      <button id="prev" aria-label="Previous view"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+      <div id="stops"></div>
+      <button id="next" aria-label="Next view"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+    </nav>
+    <div id="help"><span>W A S D</span> Walk <i></i> Drag to look</div>
+  </main>
+  <output>Planting the brook garden…</output>
+  <script type="module" src="./demo/trail.js"></script>
+</body>
+</html>

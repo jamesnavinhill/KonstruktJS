@@ -1,0 +1,14 @@
+node_modules/
+dist/
+test-results/
+*.tgz
+*.log
+*.mp4
+*.zip
+.cache/
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

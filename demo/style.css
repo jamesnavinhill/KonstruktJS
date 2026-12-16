@@ -1,0 +1,5 @@
+body{height:100dvh;margin:0;background:radial-gradient(ellipse at 42% 34%,#f8f6ea,#e2e6d9);color:#22392c;font:14px system-ui}
+#view{display:block;width:100%;height:100%;touch-action:none}
+.plate #stage{position:fixed;inset:0}
+.plate header,.plate aside,.plate footer,.plate #stage>:not(canvas){display:none}
+[hidden]{display:none!important}
