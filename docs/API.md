@@ -44,7 +44,7 @@ console.table(walk.stats)
 
 - Check `axisLimits(kind)` before choosing an input tool. A returned pair gives the minimum and maximum permitted length in metres. These rigid objects use two endpoints. A return value of `undefined` identifies a path-based construction.
 - Pass 2–3,000 finite `{x, z}` points spanning 0.5–100 m of path. Split rails have tighter limits. Adjacent duplicates are ignored. Repeat the first point at the end for a closed run when the family supports it. A generous radius works best for wide decks. Keep positions near a local origin for millimetre detail in Float32 buffers.
-- Use a pure synchronous `heightAt(x, z)` function. It must return finite elevations even alongside or beyond the centreline. A flat site at Y = 0 is the default. Split rails sample a 0.32 m grid with a 3 m margin. Provide enough heightfield coverage. A terrain callback never modifies your terrain.
+- Use a pure synchronous `heightAt(x, z)` function. It must return finite elevations even alongside or beyond the centreline. A flat site at Y = 0 is the default. Split rails sample a 0.32 m grid with a 3 m margin. A measured gate can extend that margin up to 4 m for its swing. Provide enough heightfield coverage. A terrain callback never modifies your terrain.
 - The planners simplify dense strokes, form construction stations and sample supports. They can reject folds, crossings, impossible spans or gates without enough room. A requested size may be fitted to the available span or clamped to the supported interval. Inspect the returned plan for resolved dimensions.
 - Supply the same path, options, terrain and library version to reproduce a model. Use an unsigned 32-bit integer for `seed`. Its effect depends on the family. For example, stepping stones vary their outlines while a regular frame keeps its bay layout.
 
@@ -208,7 +208,9 @@ const fence = buildStructure('picket', [{x:0,z:0},{x:10,z:0}], {
 
 Use `spanBetween(kind, start, end, options?)` to fit a bridge between two aligned sockets. Use `approachTo(kind, slot, run, options?)` to fit a ladder, climbing net or slide to one of them. Both return a reusable `{ kind, points, options }` recipe in the local frame. [Assembly example and dimension limits](workshop.md#play)
 
-Call `createGateRig(model)` on a single or double `yardFence`, `estateFence` or `gardenPortal` gate to drive its hinge groups without rebuilding. [Gate controls and ownership](yardFence.md)
+Call `createGateRig(model)` on a single or double `yardFence`, `estateFence` or `gardenPortal` gate, or a [measured post-and-rail gate](measured.md#moving-the-leaf), to drive the hinges without rebuilding. [Gate controls and ownership](yardFence.md)
+
+Use [`createRainBarrelRig(model)`](workshop.md#rainwater) to adjust a rain barrel's water level and read its live surface. The tap and downpipe expose separate stream origins and clear diameters.
 
 For repeated placement, `prepareStructure(kind, points, options?, sampleGround?)` creates a reusable prototype. Its `instantiate(placements, detail?)` method accepts an array of `{ id, matrix }` records and builds a group of instanced meshes. A standalone plan can be queried with `describePlacement(plan, matrix?, include?)`. [Placement API and local terrain projection](placement.md)
 

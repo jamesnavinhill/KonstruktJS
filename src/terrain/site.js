@@ -56,7 +56,7 @@ export function* panels(surfaces) {
 // A fixed-width walking prism keeps a route under a high overhang when it
 // fits. If it hits a ledge, shift the whole grade and recheck other layers.
 // The solver moves planned stations, never a finished mesh or a foundation.
-export function deckClearance(site, surfaces, { headroom = 1.9, freeboard = .45, startY, endY }, below, bridge = false) {
+export function deckClearance(site, surfaces, { headroom = 1.9, freeboard = .45, startY, endY }, below, bridge = false, groundReserve = below) {
   distance(headroom,'headroom')
   distance(freeboard,'freeboard')
   let lift = 0
@@ -78,7 +78,9 @@ export function deckClearance(site, surfaces, { headroom = 1.9, freeboard = .45,
         // has to clear the entire underside, including transverse bearers.
         const station=start+(end-start)*u
         const run=Math.min(station,length-station)
-        const reserve=Math.min(below,.06+run*.65)
+        // A surveyed road can own the wearing course and embed the core.
+        // Rock meshes below still test the complete structural depth.
+        const reserve=Math.min(groundReserve,.06+run*.65)
         lift=Math.max(lift,site.soil(x,z)+reserve-y)
       }
     }

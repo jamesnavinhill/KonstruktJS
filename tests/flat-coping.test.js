@@ -163,6 +163,48 @@ test('flat coping bevels stay closed and outward on curved paths and very short 
   }
 });
 
+test('surveyed curved slabs remain closed single members, including an uncut ring and a wrapped bearing', () => {
+  const loop = Array.from({ length: 65 }, (_, i) => {
+    const t = i * Math.PI / 32;
+    return { x: 2 - 2 * Math.cos(t), z: 2 * Math.sin(t) };
+  });
+  const options = { height: .66, width: .46, coping: 'flat', courseHeight: .24 };
+  for (const detail of ['low', 'full']) {
+    const ring = buildStructure('dryStone', loop, { ...options, detail, capStations: [] });
+    assert.ok(ring.plan.closed);
+    assert.equal(ring.plan.crowns.length, 1);
+    verifyClosedCapParts(ring);
+    const { length } = ring.plan;
+    const stations = [.6, length / 2, length - .5];
+    const slope = buildStructure('dryStone', loop, { ...options, detail, capStations: stations }, x => .10 * x);
+    const wrapped = slope.plan.sections.at(-1);
+    assert.ok(wrapped.to > length);
+    const cuts = slope.plan.capStations;
+    for (const s of [...stations, ...slope.plan.sections.map(run => run.from)]) {
+      assert.equal(cuts.filter(c => Math.abs(c - s) < 1e-6).length, 1);
+    }
+    assert.equal(slope.plan.crowns.length, cuts.length + 1);
+    verifyClosedCapParts(slope);
+    const arc = buildStructure('dryStone', loop.slice(0, 33), { ...options, detail, capLength: 8 });
+    assert.equal(arc.plan.crowns.length, 1);
+    assert.ok(arc.plan.parts.at(-1).bounds.max.z > 2.2, 'the slab cut across the curve');
+    verifyClosedCapParts(arc);
+    ring.dispose(); slope.dispose(); arc.dispose();
+  }
+});
+
+test('wide cap overhangs keep outward bevels on a tight return and consecutive reverse bends', () => {
+  const paths = [
+    [{ x: 0, z: 0 }, { x: 1.9, z: 0 }, { x: 1.2, z: 2 }],
+    [{ x: 0, z: 0 }, { x: 1, z: 0 }, { x: 1, z: 1 }, { x: 2, z: 1 }, { x: 2, z: 2 }],
+  ];
+  for (const path of paths) for (const detail of ['full', 'low']) {
+    const model = buildStructure('dryStone', path, { width: .82, height: .59, detail,
+      coping: 'flat', capLength: .66, capOverhang: .0605 });
+    try { verifyClosedCapParts(model); } finally { model.dispose(); }
+  }
+});
+
 test('flat coping rejects dimensions that create invalid slabs or consume the wall', () => {
   const build = options => buildStructure('dryStone', line, { height: .66, width: .46, coping: 'flat', ...options });
   assert.throws(() => build({ capThickness: .03 }), /thickness/);
@@ -172,6 +214,9 @@ test('flat coping rejects dimensions that create invalid slabs or consume the wa
   assert.throws(() => build({ height: .45, capThickness: .21 }), /45%/);
   assert.throws(() => build({ capThickness: NaN }), /capThickness/);
   assert.throws(() => build({ capThickness: null }), /finite cap thickness/);
+  const tight = [{ x: -.55, z: 0 }, { x: 0, z: 0 }, { x: 0, z: .55 }];
+  assert.throws(() => buildStructure('dryStone', tight, { width: .82, coping: 'flat',
+    capOverhang: .16, capLength: .65 }), /coping folds/);
 });
 
 test('boolean coping defaults still produce upright or no caps as before', () => {

@@ -9,13 +9,19 @@ export function gatePlan(left, right, settings) {
   if (width < .85 - 1e-9 || width > 3.8 + 1e-9)
     throw Error('Gate requires 0.85–3.8 m clear width between posts.');
   const parts = [], contacts = [], slope = settings.slope, height = settings.height || 1.25;
-  const pos = (x, z = 0) => ({ x: left.x + f.t.x * x + f.n.x * z, z: left.z + f.t.z * x + f.n.z * z });
+  // Survey small fittings close to the origin. At map-scale coordinates
+  // rounding at a shared strap face can otherwise look like a crossing.
+  const origin=settings.measured?left:{x:0,z:0};
+  const pos = (x, z = 0) => ({ x: (left.x-origin.x) + f.t.x * x + f.n.x * z, z: (left.z-origin.z) + f.t.z * x + f.n.z * z });
+  const placed=p=>({...p,x:p.x+origin.x,z:p.z+origin.z});
+  const grid=settings.terrain;
+  const local=settings.measured&&grid ? {...settings,terrain:{...grid,x:grid.x-origin.x,z:grid.z-origin.z}} : settings;
   const addBox = (id, kind, x0, x1, z0, z1, y0, y1, buried = false) => {
     const p = { id, kind, buried, surface: box(pos(x0, (z0 + z1) / 2), pos(x1, (z0 + z1) / 2), z1 - z0, y0, y1) };
     parts.push(p);
     return p;
   };
-  const terrain = terrainSampler(settings);
+  const terrain = terrainSampler(local);
   const lp = inset - .08;
   const rp = f.l - lp;
   const base = Math.max(...terrain.surface(bounds(box(pos(lp), pos(rp), .3, 0, 1))).flatMap(t => t.points.map(p => p.y))) + .16;
@@ -54,15 +60,16 @@ export function gatePlan(left, right, settings) {
   }
   parts.push({ id: 'gate-diagonal', 'kind': 'wood', surface: w.finish() });
   // Low-cost strap hardware on the back, leaving the front brace collision-free.
+  const pivotX=lp+.095,strapBack=-.010,keeperX=rp-.095;
   for (const [i, y] of [base + .045, base + height - .045].entries()) {
-    addBox(`hinge-fixed-${i}`, 'metal', lp - .05, lp + .095, -.095, -.08, y - .024, y + .024);
-    addBox(`hinge-neck-${i}`, 'metal', lp + .08, lp + .095, -.08, .005, y - .024, y + .024);
-    addBox(`hinge-strap-${i}`, 'metal', lp + .095, x0 + .38, -.010, .005, y - .024, y + .024);
+    addBox(`hinge-fixed-${i}`, 'metal', lp - .05, pivotX, -.095, -.08, y - .024, y + .024);
+    addBox(`hinge-neck-${i}`, 'metal', lp + .08, pivotX, -.08, z0, y - .024, y + .024);
+    addBox(`hinge-strap-${i}`, 'metal', pivotX, x0 + .38, strapBack, z0, y - .024, y + .024);
   }
   const latchY = base + height * .55;
-  addBox('gate-latch', 'metal', x1 - .12, rp - .095, -.010, .005, latchY, latchY + .04);
-  addBox('gate-keeper-neck', 'metal', rp - .095, rp - .08, -.08, .005, latchY, latchY + .04);
-  addBox('gate-keeper', 'metal', rp - .095, rp + .03, -.095, -.08, latchY, latchY + .04);
+  addBox('gate-latch', 'metal', x1 - .12, keeperX, strapBack, z0, latchY, latchY + .04);
+  addBox('gate-keeper-neck', 'metal', keeperX, rp - .08, -.08, z0, latchY, latchY + .04);
+  addBox('gate-keeper', 'metal', keeperX, rp + .03, -.095, -.08, latchY, latchY + .04);
   // The latch's keeper sits behind the post; the latch stops at its near side.
   // No decorative fastener shafts intersect the timber.
   const joints = [];
@@ -77,21 +84,54 @@ export function gatePlan(left, right, settings) {
       member, support, ...touchDistance(parts.find(p => p.id === member).surface, parts.find(p => p.id === support).surface)
     });
   const result = {
-    parts, contacts, points: [pos(lp), pos(rp)], diagnostics: auditParts(parts, contacts, settings), construction: { gateClearWidth: width, gate: 'closed' }
+    parts, contacts, points: [placed(pos(lp)), placed(pos(rp))], diagnostics: auditParts(parts, contacts, local), construction: { gateClearWidth: width, gate: 'closed' }
   };
   if (settings.measured) {
+    // New surface arrays keep the local bounds cache separate.
+    for (const part of parts) part.surface=part.surface.map(t=>({...t,points:t.points.map(placed)}));
+    result.contacts=contacts.map(placed);
     const fitting = (id, support, x, at, y) => ({
-      id, support, position: { ...pos(x, -.0025), y }, mountPoint: { ...pos(at, -.08), y }
+      id, support, position: { ...placed(pos(x, -.0025)), y }, mountPoint: { ...placed(pos(at, -.08)), y }
     });
     // The hinges and latch meet the moving leaf at the neck/strap seam.
     // Reserve the entire strap and keeper zones on the rear board face.
     result.fittings = {
       hinges: [base + .045, base + height - .045].map((y,i) =>
-        fitting('hinge-neck-' + i, 'gate-post-L', lp + .095, lp + .0225, y)),
-      latch: fitting('gate-latch', 'gate-post-R', rp - .095, rp - .0325, latchY + .02),
-      infill: { from: { ...pos(x0 + .382, z0), y:base }, to: { ...pos(x1 - .122, z0), y:base },
+        fitting('hinge-neck-' + i, 'gate-post-L', pivotX, lp + .0225, y)),
+      latch: fitting('gate-latch', 'gate-post-R', keeperX, rp - .0325, latchY + .02),
+      infill: { from: { ...placed(pos(x0 + .382, z0)), y:base }, to: { ...placed(pos(x1 - .122, z0)), y:base },
         height, normal: { x:-f.n.x, y:0, z:-f.n.z } }
     };
+    // Pivot about the rear edge of the strap, not the middle of its
+    // mating face. The latter would cut the fixed neck on the first turn.
+    const hinge={...placed(pos(pivotX,strapBack)),y:base},tip={...placed(pos(x1,strapBack)),y:base};
+    const direction={x:-f.n.x,y:0,z:-f.n.z},leafWidth=x1-pivotX;
+    const moving=parts.filter(p=>/^gate-(stile|rail|diagonal|latch)|^hinge-strap-/.test(p.id));
+    for (const p of moving) p.parent='leaf-0';
+    const span=keeperX-pivotX,depth=z1+.04-strapBack;
+    const maxAngle=terrain.grid ? swingLimit(terrain.height,pos,pivotX,strapBack,base,leafWidth,depth) : 90;
+    result.fittings.swing={hinge,direction,maxAngle,span,depth,strapDepth:z0-strapBack};
+    const middle=pos(f.l/2),groundY=terrain.height(middle.x,middle.z);
+    result.gates=[{id:'gate-0',mode:'single',at:f.l/2,width,position:{...placed(middle),y:groundY},direction,
+      lift:base-groundY,clearance:result.diagnostics.minimumGroundGapM,clearWidth:0,maxAngle,
+      leaves:[{id:'leaf-0',width:leafWidth,hinge,tip,angle:0,partIds:moving.map(p=>p.id)}]}];
   }
   return result;
+}
+
+// Use the same height snapshot as the static joinery. Include the rear
+// face of 24 mm boards and the front edge of the applied diagonal.
+function swingLimit(ground,pos,x,z,base,length,depth){
+  const along=Math.ceil(length/.08);
+  for(let degree=1;degree<=90;degree++){
+    const a=degree*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+    for(let i=0;i<=along;i++){
+      const u=length*i/along;
+      for(const d of [-.009,.055,depth]){
+        const q=pos(x+u*c+d*s,z-u*s+d*c);
+        if(ground(q.x,q.z)>base-.01)return degree-1;
+      }
+    }
+  }
+  return 90;
 }

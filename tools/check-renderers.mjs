@@ -26,7 +26,8 @@ try {
     // scenery. Include the instanced fittings after an in-place edit.
     const measured=[
       ['canal','stone'],['canal','balusters'],['terrace','iron',1],
-      ['verge',12.5],['caps','Flat slabs'],['gates','Boards',1],['wires',5.12],
+      ['verge',12.5],['caps','Flat slabs'],['caps','Nine slabs'],['gates','Boards',1],['wires',5.12],['rain',64],
+      ['canal','Road'],
       ...studies.find(s=>s[0]==='vines')[5][1].map(value=>['vines',value])
     ]
     const w=260,h=164,columns=7
@@ -55,7 +56,8 @@ try {
       }else{
         const [id,value,k=0]=measured[i-kinds.length]
         host=buildStudy(studies.find(s=>s[0]===id),value,'full')
-        host.update?.(4.18)
+        if(id==='wires')host.update(4.18)
+        if(id==='rain')host.update(78)
         model=host.models[k]
         kind=id+' / '+value
       }

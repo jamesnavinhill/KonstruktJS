@@ -218,7 +218,7 @@ try {
   await page.goto(url+'demo/fits.html?case=canal')
   await visible('body[data-frames] #cases [aria-current]')
   await page.click('#survey')
-  for(const name of ['canal','terrace','verge','caps','gates','wires','vines']){
+  for(const name of ['canal','terrace','verge','caps','gates','wires','vines','rain']){
     await page.click('#cases [data-id='+name+']')
     assert.equal(new URL(page.url()).searchParams.get('case'),name)
     if(await page.locator('select#setting').count()){
@@ -239,10 +239,29 @@ try {
     await page.click('#reverse')
     await page.fill('#progress','1000')
     await page.click('#home')
+    if(name==='gates'){
+      const open=page.getByRole('button',{name:'Open',exact:true})
+      const closeGate=page.getByRole('button',{name:'Close',exact:true})
+      await open.click()
+      await page.waitForFunction(()=>document.querySelector('#motion button').disabled)
+      await idle()
+      await closeGate.click()
+      await page.fill('#progress','500')
+      await page.fill('#progress','1000')
+      assert.ok(await open.isEnabled()&&await closeGate.isDisabled())
+    }
     assert.ok(await page.locator('#error').isHidden())
     assert.match(await page.textContent('#metrics'),/triangles/)
   }
   await page.setViewportSize({width:390,height:844})
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  await page.fill('#setting','37')
+  await page.getByRole('button',{name:'Fill',exact:true}).click()
+  await page.waitForFunction(()=>+document.getElementById('setting').value>=40)
+  await page.getByRole('button',{name:'Drain',exact:true}).click()
+  await page.waitForFunction(()=>+document.getElementById('setting').value<39)
+  await page.getByRole('button',{name:'Drain',exact:true}).click()
+  await idle()
   await page.click('#cases [data-id=wires]')
   await page.fill('#setting','4.27')
   await page.click('#low')

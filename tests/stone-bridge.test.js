@@ -181,6 +181,32 @@ test('masonry arch fits the measured canal with matching full and low walk surfa
   low.dispose()
 })
 
+test('both canal banks stay behind the abutments and the water covers the recess during assembly', () => {
+  for (const detail of ['full', 'low']) for (const layout of ['balusters', 'Road']) {
+    const crossing = buildStudy(studies.find(s => s[0] === 'canal'), layout, detail)
+    try {
+      crossing.group.updateMatrixWorld(true)
+      const { group, plan } = crossing.models[0]
+      const banks = crossing.context.children.filter(o => !o.isReflector && !o.isInstancedMesh)
+      const edge = plan.width / 2 - .02
+      for (const side of [-1, 1]) for (const z of [-edge, 0, edge]) for (const dy of [.013, .033, .062]) {
+        const ray = new Raycaster(new Vector3(0, crossing.water.position.y + dy, z), new Vector3(side, 0, 0))
+        const face = ray.intersectObject(group)[0], bank = ray.intersectObjects(banks)[0]
+        near(face.distance, plan.arch.clearSpan / 2)
+        assert.ok(bank.distance > face.distance + .01, 'coincident bank and masonry faces')
+        assert.ok(crossing.water.geometry.parameters.width / 2 > bank.distance, 'visible shoreline gap')
+      }
+      if (layout === 'Road') {
+        for (const z of [-edge, 0, edge]) {
+          const ray = new Raycaster(new Vector3(.35, 1, z), new Vector3(0, -1, 0))
+          near(ray.intersectObjects(banks)[0].point.y, .09)
+          near(ray.intersectObject(group)[0].point.y, .01)
+        }
+      }
+    } finally { crossing.dispose() }
+  }
+})
+
 test('both paved approaches meet the deck at either LOD, including the staggered slab seams', () => {
   for (const detail of ['full', 'low']) {
     const crossing = buildStudy(studies.find(s => s[0] === 'canal'), 'stone', detail)

@@ -35,7 +35,7 @@ function overlap2(subject, clip) {
   return output
 }
 const ray = new Raycaster()
-function exposed(a,b,meshes) {
+function exposed(a,b,meshes,context) {
   const normal=a.n
   if(normal.dot(b.n)<NORMAL_DOT || !a.box.intersectsBox(b.box))return false
   const d=normal.dot(a.v[0])
@@ -47,12 +47,46 @@ function exposed(a,b,meshes) {
   center.splice(drop,0,0)
   const p=new Vector3(...center)
   p.setComponent(drop,(d-normal.dot(p))/normal.getComponent(drop))
+  // A second bank metres away cannot hide a local overlap from a
+  // camera inside the channel. Test the immediate recess in that case.
+  ray.far=context ? .02 : Infinity
   ray.set(p.addScaledVector(normal,.0001),normal)
   return !ray.intersectObjects(meshes,false).length
 }
 
-function members(models) {
+function members(models,context) {
   const rows=[],meshes=[]
+  function add(row,mesh,start,count,instance) {
+    const {attributes:{position},index}=mesh.geometry
+    const world=mesh.matrixWorld.clone()
+    if(mesh.isInstancedMesh){
+      const local=new Matrix4()
+      mesh.getMatrixAt(instance,local);world.multiply(local)
+      start=0;count=index.count/3
+    }
+    if(!Number.isInteger(start)||!Number.isInteger(count))throw new Error('Invalid range on '+row.id)
+    const point=k=>new Vector3().fromBufferAttribute(position,index?index.getX(k):k).applyMatrix4(world)
+    for(let j=start*3;j<(start+count)*3;j+=3){
+      const v=[point(j),point(j+1),point(j+2)]
+      const n=v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).normalize()
+      const box=new Box3().setFromPoints(v).expandByScalar(EPS/2)
+      row.box.union(box)
+      row.triangles.push({v,n,box})
+    }
+  }
+  // Include host solids in field studies. The part list alone misses
+  // overlaps with cut banks, existing roads and masonry supports.
+  if(context){
+    context.updateWorldMatrix(true,true)
+    for(const [i,o] of context.children.entries()){
+      if(!o.isMesh||o.isInstancedMesh||o.geometry.type!=='BoxGeometry')continue
+      const row={id:'host/'+i,role:'host',triangles:[],box:new Box3(),host:true}
+      add(row,o,0,o.geometry.index.count/3)
+      rows.push(row)
+      meshes.push(o)
+    }
+  }
+  const hostCount=meshes.length
   for(const [i,m] of models.entries()){
     if(m.plan.kind==='hedge')continue
     m.group.updateMatrixWorld(true)
@@ -62,46 +96,29 @@ function members(models) {
       const o=byName.get(p.material)??(byName.size===1?m.group.children[0]:null)
       if(!o)throw new Error('Missing material for '+p.id)
       const row={id:i+'/'+p.id,role:p.role,triangles:[],box:new Box3()}
-      function add(mesh,start,count) {
-        const {attributes:{position},index}=mesh.geometry
-        const world=mesh.matrixWorld.clone()
-        if(mesh.isInstancedMesh){
-          const local=new Matrix4()
-          mesh.getMatrixAt(p.instanceIndex,local);world.multiply(local)
-          start=0;count=index.count/3
-        }
-        if(!Number.isInteger(start)||!Number.isInteger(count))throw new Error('Invalid range on '+row.id)
-        const point=k=>new Vector3().fromBufferAttribute(position,index?index.getX(k):k).applyMatrix4(world)
-        for(let j=start*3;j<(start+count)*3;j+=3){
-          const v=[point(j),point(j+1),point(j+2)]
-          const n=v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).normalize()
-          const box=new Box3().setFromPoints(v).expandByScalar(EPS/2)
-          row.box.union(box)
-          row.triangles.push({v,n,box})
-        }
-      }
-      add(o,p.triangleStart,p.triangleCount)
-      if(p.cutCount)add(byName.get('endgrain'),p.cutStart,p.cutCount)
+      add(row,o,p.triangleStart,p.triangleCount,p.instanceIndex)
+      if(p.cutCount)add(row,byName.get('endgrain'),p.cutStart,p.cutCount,p.instanceIndex)
       rows.push(row)
     }
   }
-  return {rows:rows.sort((a,b)=>a.box.min.x-b.box.min.x),meshes}
+  return {rows:rows.sort((a,b)=>a.box.min.x-b.box.min.x),meshes,standalone:meshes.slice(hostCount)}
 }
 
 const failures=new Map()
 let tested=0
-function check(name,models){
+function check(name,models,context){
   tested++
-  const {rows,meshes}=members(models)
+  const {rows,meshes,standalone}=members(models,context)
   for(const [i,a] of rows.entries())for(let j=i+1;j<rows.length;j++){
     const b=rows[j]
     if(b.box.min.x>a.box.max.x)break
     if(!a.box.intersectsBox(b.box))continue
     const key=name+' / '+[a.role,b.role].sort().join(' × ')
     if(failures.has(key))continue
+    const host=a.host||b.host
     for(const x of a.triangles){
       if(!x.box.intersectsBox(b.box))continue
-      if(b.triangles.some(y=>exposed(x,y,meshes))){
+      if(b.triangles.some(y=>exposed(x,y,host?meshes:standalone,host))){
         failures.set(key,[a.id,b.id])
         break
       }
@@ -127,11 +144,17 @@ if(wants('gorge')){
   const gorge=crossing([],0)
   try{check('gorge',[gorge.bridge])}finally{gorge.dispose()}
 }
+if(wants('archBridge'))for(const detail of ['full','low'])for(const paving of [true,false]){
+  const m=buildStructure('archBridge',[{x:-4.3,z:0},{x:4.3,z:0}],
+    {profile:'masonry',width:5.373,clearSpan:3.78,clearRise:1.621,startY:.09,endY:.09,
+      springYStart:-4.17,springYEnd:-4.17,paving,detail})
+  try{check(['road-arch',paving?'paved':'host',detail].join('/'),[m])}finally{m.dispose()}
+}
 for(const study of studies)if(wants(study[0])){
   const option=study[5][1],values=Array.isArray(option)?option:[option]
   for(const value of values)for(const detail of ['full','low']){
     const s=buildStudy(study,value,detail)
-    try{check([study[0],value,detail].join('/'),s.models)}finally{s.dispose()}
+    try{check([study[0],value,detail].join('/'),s.models,s.context)}finally{s.dispose()}
   }
 }
 if(!tested)throw new RangeError('Choose a generator or field study ID.')

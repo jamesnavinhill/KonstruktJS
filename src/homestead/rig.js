@@ -7,18 +7,25 @@ function checkAngle(angle) {
 }
 
 const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)
+const corners = g => g.index?.count ?? g.attributes.position.count
 
 // Validate all ownership and index ranges before allocating any GPU resources.
 // Batch 0 holds the fence and the fixed halves of the hinges.
 function splitPlan(model) {
   const {plan, group} = model ?? {}
-  if (!['yardFence', 'estateFence', 'gardenPortal'].includes(plan?.kind)
+  const measured=plan?.kind==='post-rail'&&plan.joinery?.layout==='gate'
+  if ((!measured&&!['yardFence', 'estateFence', 'gardenPortal'].includes(plan?.kind))
     || !group?.isGroup || !Array.isArray(plan.parts) || plan.gates?.length !== 1)
-    throw new TypeError('Use a yardFence, estateFence or gardenPortal with a single or double gate.')
+    throw new TypeError('Use a yardFence, estateFence, gardenPortal or a measured post-rail gate.')
   const [gate] = plan.gates
   if (!Number.isFinite(gate?.width) || gate.width <= 0 || !Array.isArray(gate.leaves)
     || ![1, 2].includes(gate.leaves.length)) throw new TypeError('Invalid gate layout.')
   const maxAngle = gate.maxAngle ?? 105
+  const swing=measured?plan.joinery.swing:null
+  if(measured&&(!swing||!point(swing.hinge)||!point(plan.joinery.tangent)||
+    ![swing.span,swing.depth,swing.strapDepth].every(x=>Number.isFinite(x)&&x>0)||
+    gate.leaves.length!==1||maxAngle>90||gate.leaves[0]?.angle!==0))
+    throw new TypeError('Invalid measured gate layout.')
   if (!Number.isFinite(maxAngle) || maxAngle < 0 || maxAngle > 105) throw new RangeError('Invalid gate swing.')
   const moving = new Map()
   for (const [i, leaf] of gate.leaves.entries()) {
@@ -32,29 +39,35 @@ function splitPlan(model) {
       moving.set(id, i + 1)
     }
   }
+  if(measured && !moving.has('gate-latch')) throw new TypeError('Missing measured gate latch.')
   const batches = new Map()
   for (const mesh of group.children) {
-    if (!mesh.isMesh || !mesh.geometry?.index || !mesh.material?.isMaterial || batches.has(mesh.name))
-      throw new TypeError('Expected the original indexed gate batches.')
+    if (!mesh.isMesh || !mesh.geometry?.attributes.position || (!measured&&!mesh.geometry.index)
+      || !mesh.material?.isMaterial || batches.has(mesh.name))
+      throw new TypeError('Expected the original gate batches.')
     const sections = Array.from({length: 1 + gate.leaves.length}, () => [])
     batches.set(mesh.name, {mesh, sections, count: 0})
   }
-  for (const part of plan.parts) {
-    const batch = batches.get(part.material)
-    if (!batch || batch.count !== part.triangleStart || !Number.isInteger(part.triangleCount) || part.triangleCount < 1)
+  const add=(name,slot,part)=>{
+    const batch=batches.get(name)
+    if (!batch || batch.count!==part.triangleStart || !Number.isInteger(part.triangleCount) || part.triangleCount<1)
       throw new TypeError('Invalid gate triangle range.')
+    batch.sections[slot].push(part)
+    batch.count+=part.triangleCount
+  }
+  for (const part of plan.parts) {
     const slot = moving.get(part.id) ?? 0
     if (slot ? gate.leaves[slot - 1].id !== part.parent : gate.leaves.some(leaf => leaf.id === part.parent))
       throw new TypeError('Invalid gate part ownership.')
-    batch.sections[slot].push(part)
-    batch.count += part.triangleCount
+    add(part.material,slot,part)
+    if(part.cutCount)add('endgrain',slot,{triangleStart:part.cutStart,triangleCount:part.cutCount})
     moving.delete(part.id)
   }
   if (moving.size) throw new TypeError('Missing gate parts.')
   for (const {mesh, count} of batches.values()) {
-    if (count * 3 !== mesh.geometry.index.count) throw new TypeError('Incomplete gate triangle ranges.')
+    if (count * 3 !== corners(mesh.geometry)) throw new TypeError('Incomplete gate triangle ranges.')
   }
-  return {gate, batches, maxAngle}
+  return {gate, batches, maxAngle, swing}
 }
 
 // Each section gets compact, owned buffers. Sharing a source attribute here
@@ -65,7 +78,7 @@ function sectionMesh(source, parts, pivot) {
   if (pivot) mesh.position.sub(pivot)
   // A stone wall or an unshared timber leaf already fills its own batch.
   // Keep the index order and copy its typed buffers directly.
-  if (parts.reduce((n, p) => n + p.triangleCount, 0) * 3 === input.index.count) {
+  if (parts.reduce((n, p) => n + p.triangleCount, 0) * 3 === corners(input)) {
     mesh.geometry = input.clone()
     return mesh
   }
@@ -75,7 +88,7 @@ function sectionMesh(source, parts, pivot) {
   for (const part of parts) {
     const end = (part.triangleStart + part.triangleCount) * 3
     for (let i = part.triangleStart * 3; i < end; i++) {
-      const index = input.index.array[i]
+      const index = input.index?.array[i] ?? i
       if (!vertices.has(index)) vertices.set(index, vertices.size)
       indices.push(vertices.get(index))
     }
@@ -95,7 +108,7 @@ function sectionMesh(source, parts, pivot) {
 
 /** A local-space view of a built gate. The source owns all materials. */
 export function createGateRig(model) {
-  const {gate, batches, maxAngle} = splitPlan(model)
+  const {gate, batches, maxAngle, swing} = splitPlan(model)
   const group = model.group.clone(false)
   const leaves = gate.leaves.map(({id, angle, hinge, tip}) => {
     const pivot = new Group()
@@ -105,11 +118,20 @@ export function createGateRig(model) {
     return {id, group: pivot, angle, hinge: {...hinge}, tip: {...tip}}
   })
   const buffers = []
+  let latch,closedLatch
   for (const {mesh, sections} of batches.values()) {
     for (const [slot, parts] of sections.entries()) {
       if (!parts.length) continue
       const leaf = leaves[slot - 1]
-      const child = sectionMesh(mesh, parts, leaf?.hinge)
+      const bolt=swing&&leaf&&parts.find(p=>p.id==='gate-latch')
+      if(bolt){
+        latch=sectionMesh(mesh,[bolt],leaf.hinge)
+        latch.name=bolt.id
+        closedLatch=latch.position.clone()
+        buffers.push(latch.geometry)
+        leaf.group.add(latch)
+      }
+      const child = sectionMesh(mesh, bolt?parts.filter(p=>p!==bolt):parts, leaf?.hinge)
       buffers.push(child.geometry)
       const owner = leaf?.group ?? group
       owner.add(child)
@@ -119,28 +141,37 @@ export function createGateRig(model) {
   // Never accumulate floating point error by integrating frame deltas.
   const rest = leaves.map(({angle, hinge, tip}) => ({angle, x: tip.x - hinge.x, z: tip.z - hinge.z}))
   const width = gate.width, leafWidth = gate.leaves[0].width
-  let clearWidth = gateClearWidth(width, leafWidth, leaves)
+  let clearWidth = swing?0:gateClearWidth(width, leafWidth, leaves)
   let disposed = false
   function rotate(i, angle) {
     const leaf = leaves[i], base = rest[i]
     if (leaf.angle === angle) return
-    const yaw = (i === 0 ? -1 : 1) * (angle - base.angle) * Math.PI / 180
+    const yaw = (i === 0 && !swing ? -1 : 1) * (angle - base.angle) * Math.PI / 180
     leaf.angle = angle
     leaf.group.rotation.y = yaw
     const c = Math.cos(yaw), s = Math.sin(yaw)
     leaf.tip.x = leaf.hinge.x + c * base.x + s * base.z
     leaf.tip.z = leaf.hinge.z + c * base.z - s * base.x
+    if(swing){
+      // Take up 1 mm of the 2 mm board-side allowance as the latch
+      // releases. Its far corner would otherwise scrape the keeper.
+      const slide=.001*Math.min(1,angle/2)
+      latch.position.copy(closedLatch).addScaledVector(model.plan.joinery.tangent,-slide)
+      const bolt=(swing.span-slide)*c+swing.strapDepth*s
+      const brace=leafWidth*c+swing.depth*s
+      clearWidth=Math.max(0,swing.span-Math.max(bolt,brace))
+    }
   }
   function setAngles(first, second = first) {
     if (disposed) throw new Error('The gate rig has been disposed.')
     checkAngle(first)
     checkAngle(second)
-    if (Math.abs(first) > maxAngle || Math.abs(second) > maxAngle)
+    if ((swing&&(first<0||second<0))||Math.abs(first) > maxAngle || Math.abs(second) > maxAngle)
       throw new RangeError('Gate angle exceeds the available swing.')
     if (leaves[0].angle === first && (leaves.length === 1 || leaves[1].angle === second)) return
     rotate(0, first)
     if (leaves.length === 2) rotate(1, second)
-    clearWidth = gateClearWidth(width, leafWidth, leaves)
+    if(!swing)clearWidth = gateClearWidth(width, leafWidth, leaves)
   }
   function dispose() {
     if (disposed) return

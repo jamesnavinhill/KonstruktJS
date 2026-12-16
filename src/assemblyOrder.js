@@ -13,7 +13,7 @@ const lattice = ['post','block','coping crossbeam','beam','brace','panel-frame',
 const training = ['stone-pad wall-plate pier-plate','post-shoe shoe-bolt wall-bolt pier-anchor','upright bracket-gusset wall-ledger','post-pin lintel wall-knee-brace','carrier post-cap eaves-ledger','knee-brace wall-rafter',
   'stand-off wire-eye washer','training-wire','tension-sleeve']
 const bed = ['corner-stile base','plank end-plank','rim rim-end bolt','soil']
-const stoneSpan = ['abutment','arch-voussoir','keystone','spandrel','deck-core','paving','cornice','parapet','baluster','coping-cap']
+const stoneSpan = ['abutment','abutment-stone','arch-voussoir','keystone','spandrel','spandrel-stone','deck-core','paving','cornice','parapet','baluster','coping-cap']
 const walls = ['packing wall-stone niche-backing buttress niche-sill jamb impost voussoir spandrel keystone arch-moulding',
   'coping buttress-cap','plinth pier-step pilaster','baluster recessed-panel','handrail pier-cap','lining-bead hinge-lining transom',
   'fan-rim fan-ray fan-arc fan-boss', ...rail]

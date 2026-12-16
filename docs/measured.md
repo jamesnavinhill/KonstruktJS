@@ -25,7 +25,7 @@ scene.add(rails.group)
 
 - **Posts.** Keep `'both'` (default), `'start'`, `'end'` or `'none'`. An external support remains in `bearings` for alignment and contact checks. It contributes no mesh or footing. The host must provide equivalent bearing faces and mortises. The reported diagnostics describe those assumed contacts.
 - **Bay.** Use 1.2–3 m between axes and 2–4 rails. Height is 0.65–1.5 m, with enough separation for the requested row count. The default square section has a flat side for vertical boards. Each mortise gives the centre, width, height and depth along the rail. Subtract half its height to get the tenon seat.
-- **Gate.** Use 1.01–3.96 m between axes. The two 160 mm posts leave a clear width of 0.85–3.8 m. The leaf has a fixed diagonal and three rails. Each hinge and the latch expose the joint `position` and the bearing `mountPoint`. Choose a separate [swinging gate](yardFence.md) when the host needs an animated leaf.
+- **Gate.** Use 1.01–3.96 m between axes. The two 160 mm posts leave a clear width of 0.85–3.8 m. The leaf has a fixed diagonal and three rails. Each hinge and the latch expose the joint `position` and the bearing `mountPoint`. The swing axis runs through `swing.hinge` at the rear edge of the straps.
 - **Boards.** A square bay or gate provides `infill.from`, `to`, `height` and an outward `normal`. Start boards on that face and extrude along the normal. The gate reserves space for the straps and keeper. Preserve the opposite face for the diagonal.
 
 ```js
@@ -38,6 +38,37 @@ console.log(wicket.clearWidth, carriage.clearWidth) // 1.10, 3.08
 ```
 
 Use [prepareStructure](placement.md) to instance a section. A batch's `describe(i).joinery` gives the transformed bearings, contacts and board face.
+
+### Moving the leaf
+
+```js
+import { buildStructure, createGateRig } from 'konstruktjs'
+
+const wicket = buildStructure('post-rail', [{x: 0, z: 0}, {x: 1.26, z: 0}],
+  {layout: 'gate', posts: 'none'})
+const rig = createGateRig(wicket)
+scene.add(rig.group)
+// Attach host boards in their closed world positions before opening.
+// for (const board of boards) rig.leaves[0].group.attach(board)
+rig.setAngles(wicket.plan.joinery.swing.maxAngle)
+console.log(rig.clearWidth) // 0.94 m fully open on level ground
+```
+
+The hinge is on the first bearing. Positive angles open toward the board face.
+The latch retracts by 1 mm in the first two degrees. Use boards up to 24 mm
+thick within the supplied infill rectangle. Their full thickness belongs
+on the indicated side. The braces, straps, timber and end grain turn together.
+The keeper and hinge mounts stay on the posts. `joinery.clearWidth` measures
+between the bare piers. `rig.clearWidth` accounts for the moving leaf and fittings.
+
+Use angles from zero through `joinery.swing.maxAngle` (up to 90°). A terrain
+snapshot limits the swing at the first whole degree with less than 10 mm of
+sampled ground clearance. This uses the section's 32 cm ground grid. Check
+smaller obstacles, external masonry and traffic in the host. A larger wall or
+an overhanging pier cap can further restrict the opening.
+
+Detach your boards when switching back to the static section and dispose of
+the rig before the source. [Open both gates](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=gates&setting=Boards).
 
 ## Roadside parapet
 

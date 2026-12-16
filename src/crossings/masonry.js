@@ -1,5 +1,5 @@
 import { deckClearance } from '../terrain/site.js'
-import { beam, member, up, vec, xyz } from './geometry.js'
+import { beam, member, random, up, vec, xyz } from './geometry.js'
 
 const stone = 0xa69b85
 const voussoirStone = 0x9b927f
@@ -229,10 +229,71 @@ function pavers(model, site, options, elevation, surfaces) {
   }
 }
 
+// Trim a bonded course to the surveyed wall. Split where a bed crosses the
+// arch or the grade, so the two sides of the opening never share a block.
+function dressFace(model, site, sections, face, side, from, to, role, pitch, datum) {
+  const top = Math.max(...sections.map(p => p.top)), bottom = Math.min(...sections.map(p => p.bottom))
+  // A deep ground sample on just one bank must not create unbounded work.
+  pitch = Math.max(pitch, (top - bottom) / 26)
+  const rows = Math.ceil((datum - bottom) / pitch)
+  const count = Math.max(1, Math.round((to - from) / (pitch * 2.15)))
+  const width = (to - from) / count, gap = .004
+  const palette = [0xafa38d, 0xa5957d, 0xad9d87, 0x9f907c, 0xb7aa95, 0xaca18d]
+  for (let row = Math.floor((datum - top) / pitch); row < rows; row++) {
+    const high = datum - row * pitch - gap, low = high - pitch + 2 * gap
+    const shift = (row & 1) && count > 1 ? .5 : 0
+    for (let j = 0; j < count + shift; j++) {
+      const start = Math.max(from, from + (j - shift) * width) + gap
+      const end = Math.min(to, from + (j + 1 - shift) * width) - gap
+      const key = model.plan.seed + side * 251 + row * 53 + Math.round(start * 1000)
+      const tint = palette[Math.floor(random(key) * palette.length)]
+      const depth = .014 + random(key + 19) * .004
+      const offset = side * (face + depth / 2)
+      let cut = []
+      function lay() {
+        if (cut.length > 1 && cut.at(-1).s - cut[0].s > .035) {
+          const a = cut[0], b = cut.at(-1)
+          const info = { side, course: rows - 1 - row, stationStart: a.s, stationEnd: b.s }
+          if (site.anchors.length === 2 && cut.every(p => p.top === a.top && p.bottom === a.bottom)) {
+            const frames = profileCourse(site, [a.s, b.s], () => (a.top + a.bottom) / 2, offset)
+            member(model, role, 'stone', tint, frames, depth, a.top - a.bottom, { bevel: .003, info })
+          } else strip(model, role, tint, site, cut, offset, depth, info)
+        }
+        cut = []
+      }
+      for (let i = 1; i < sections.length; i++) {
+        const a = sections[i - 1], b = sections[i]
+        if (a.s >= end) break
+        if (b.s <= start || b.s <= a.s) continue
+        const ds = b.s - a.s, l = Math.max(0, (start - a.s) / ds), r = Math.min(1, (end - a.s) / ds)
+        const stops = [l, r]
+        // Keep a minimum 25 mm bed at the cut instead of a zero-area tip.
+        for (const [k, y] of [['top', high], ['top', low + .025], ['bottom', low], ['bottom', high - .025]]) {
+          const t = (y - a[k]) / (b[k] - a[k])
+          if (t > l && t < r) stops.push(t)
+        }
+        for (const t of stops.sort((x, y) => x - y)) {
+          const s = a.s + ds * t
+          const top = Math.min(high, a.top + (b.top - a.top) * t)
+          const bottom = Math.max(low, a.bottom + (b.bottom - a.bottom) * t)
+          if (top - bottom < .025 - 1e-8) lay()
+          else if (!cut.length || s - cut.at(-1).s > .0001) cut.push({ s, bottom, top })
+        }
+      }
+      lay()
+    }
+  }
+}
+
 function supportWalls(model, site, options, arch, elevation, startFoot, endFoot, voussoirs, railKnots, water) {
   const { length } = site
   const { start, end, point, thetaAt, radius } = arch
   const deckBottom = s => elevation(s) - .202
+  const datum = Math.max(deckBottom(0), deckBottom(length))
+  const depth = datum - Math.min(options.springYStart ?? datum, options.springYEnd ?? datum)
+  const dress = model.full && depth > .85
+  const setback = dress ? .018 : 0
+  const pitch = Math.max(.31, (depth + .38) / 26, length / 145)
   for (const [side, from, to, foot] of [
     [-1, 0, start, startFoot], [1, end, length, endFoot]
   ]) {
@@ -241,15 +302,22 @@ function supportWalls(model, site, options, arch, elevation, startFoot, endFoot,
       top: deckBottom(s) + .001,
       bottom: Math.min(...[-.5, 0, .5].map(t => site.ground(site.at(s, t * options.width)))) - .36
     }))
-    const baseY = Math.min(...samples.map(x => x.bottom))
+    // A height callback may describe the existing road several metres
+    // above the bed. The abutment must support its own measured spring.
+    const spring = side < 0 ? options.springYStart : options.springYEnd
+    const bearing = spring === undefined ? Infinity : spring - .02
+    const baseY = Math.min(bearing - .36, ...samples.map(x => x.bottom))
     const sections = samples.map(x => ({ ...x, bottom: baseY }))
-    const id = strip(model, 'abutment', stone, site, sections, 0, options.width + .18,
+    const width = options.width + .18 - 2 * setback
+    const id = strip(model, 'abutment', dress ? 0x776b5a : stone, site, sections, 0, width,
       { bank: side < 0 ? 'start' : 'end', stationStart: from, stationEnd: to },
       side < 0 ? .015 : 0, side > 0 ? .015 : 0)
+    if (dress) for (const sign of signs)
+      dressFace(model, site, sections, width / 2, sign, from, to, 'abutment-stone', pitch, datum)
     const contactStation = foot
     for (const t of [-.42, 0, .42]) {
       const p = site.at(contactStation, t * options.width)
-      const y = site.ground(p)
+      const y = Math.min(site.ground(p), bearing)
       if (water && water(p.x, p.z) !== null)
         throw new RangeError('Masonry abutment footings must meet dry ground.')
       model.plan.footings.push({ id: id.id, position: { x: p.x, y, z: p.z }, embed: .36 })
@@ -261,16 +329,18 @@ function supportWalls(model, site, options, arch, elevation, startFoot, endFoot,
     return { s: outer.s, bottom: outer.y - .005, top: deckBottom(outer.s) + .008 }
   })
   for (const side of signs) {
-    const wall = .14, offset = side * (options.width / 2 - .09)
-    strip(model, 'spandrel', model.full ? voussoirStone : stone, site, sections, offset, wall,
+    const wall = .14 - setback, offset = side * (options.width / 2 - .09 - setback / 2)
+    strip(model, 'spandrel', dress ? 0x776b5a : model.full ? voussoirStone : stone, site, sections, offset, wall,
       { side, stationStart: start, stationEnd: end })
+    if (dress) dressFace(model, site, sections, Math.abs(offset) + wall / 2, side, start, end,
+      'spandrel-stone', pitch, datum)
   }
 }
 
 function parapets(model, site, options, elevation, railKnots) {
   const { width, railing, parapet, parapetHeight } = options
   for (const side of signs) {
-    const offset = side * (width / 2 + .02)
+    const offset = side * (width / 2 + (options.paving ? .02 : .115))
     function course(role, base, height, depth, extra, bevel, info, row = 0) {
       const frames = profileCourse(site, railKnots, s => elevation(s) + base + height / 2, offset, extra)
       const count = model.full ? Math.max(1, Math.round(site.length / (role === 'parapet' ? .55 : .74))) : 1
@@ -281,7 +351,10 @@ function parapets(model, site, options, elevation, railKnots) {
     }
     // Each course shares its bearing with the next. Sinking them into
     // each other would leave duplicate end faces at coincident joints.
-    course('cornice', 0, .07, .22, .02, .009, { corniceKind: 'edge' })
+    // With host paving the entire measured width stays clear. Bring
+    // the kerb down to the core instead of leaving it on missing slabs.
+    const bed = options.paving ? 0 : -.08
+    course('cornice', bed, .07 - bed, .22, .02, .009, { corniceKind: 'edge' })
     if (parapet === 'none' || railing === 'none' ||
       (railing !== 'both' && railing !== (side < 0 ? 'left' : 'right'))) continue
 
@@ -335,9 +408,12 @@ export function masonryBridge(model, site, options) {
   })
   // Springers bear at the dry bank edge. Read the dry side of each water
   // boundary so a rounded wet sample cannot lower the arch into the channel bed.
-  const springStart = levels(site, bankStart, options.width) + .02
-  const springEnd = levels(site, bankEnd, options.width) + .02
+  const springStart = options.springYStart ?? levels(site, bankStart, options.width) + .02
+  const springEnd = options.springYEnd ?? levels(site, bankEnd, options.width) + .02
+  const surveyed = options.springYStart !== undefined || options.springYEnd !== undefined
   const arch = archFrame(site, span.start, span.end, springStart, springEnd, options.clearRise)
+  if (surveyed && [arch.thetaStart, arch.thetaEnd].some(t => arch.point(t, arch.radius).radialY <= 0))
+    throw new RangeError('The spring heights fold the arch over a bank. Reduce the rise or the height difference.')
   arch.start = span.start
   arch.end = span.end
   arch.ring = .16
@@ -402,7 +478,8 @@ export function masonryBridge(model, site, options) {
   let lift = 0
   if (site.terrain) {
     const terrain = water ? { ...site.terrain, water } : site.terrain
-    model.plan.clearance = deckClearance(terrain, surfaces, options, below, true)
+    model.plan.clearance = deckClearance(terrain, surfaces, options, below, true,
+      surveyed || !options.paving ? 0 : below)
     lift = model.plan.clearance.lift
   }
   for (const connector of model.plan.connectors) connector.position.y += lift
@@ -432,9 +509,9 @@ export function masonryBridge(model, site, options) {
 
   const uniformStations = [0, ...surfaces.map(s => s.b)]
   const landingSections = profileCourse(site, uniformStations, s => elevation(s) - .141)
-  member(model, 'deck-core', 'stone', stone, landingSections, options.width + .04, .122,
+  member(model, 'deck-core', 'stone', stone, landingSections, options.width + (options.paving ? .04 : .24), .122,
     { bevel: model.full ? .006 : 0 })
-  pavers(model, site, options, elevation, surfaces)
+  if (options.paving) pavers(model, site, options, elevation, surfaces)
 
   supportWalls(model, site, options, arch, elevation, bankStart, bankEnd, voussoirs, uniformStations, water)
   parapets(model, site, options, elevation, uniformStations)
@@ -463,7 +540,8 @@ export function masonryBridge(model, site, options) {
     ]
   })
   model.plan.arch = {
-    profile: 'masonry', clearSpan: span.span, clearRise: options.clearRise,
+    profile: 'masonry', clearSpan: span.span, clearRise: options.clearRise, paving: options.paving,
+    ...(!options.paving ? { deckLine: uniformStations.map(s => ({ ...site.at(s), y: elevation(s) })) } : {}),
     springY: (springStart + springEnd) / 2, springYStart: springStart, springYEnd: springEnd,
     crownY: arch.point(Math.PI / 2, arch.radius).y,
     springStart: springStartPoint, springEnd: springEndPoint,

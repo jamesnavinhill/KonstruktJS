@@ -1,6 +1,7 @@
 import { clamp, signs, stations, cedar, walnut, ash, iron, brass, moss, granite, xyz } from './frame.js'
 import { preparePath } from '../stone/path.js'
 import { workshop } from './frame.js'
+import { barrelWater } from './barrel.js'
 
 export function rainBarrel(f,o) {
   const d=f.L, r=d/2, h=clamp(o.height??.98,.52,1.55)
@@ -13,18 +14,24 @@ export function rainBarrel(f,o) {
     for(const k of signs)f.post('block',k*r*.6,z,y-.04,.104,walnut,.035)
     f.box('runner',[0,y-.045,z],[d,.094,.132],walnut)
   }
-  const rings=stations(0,1,staves&&!f.low?8:3)
+  const rings=stations(0,1,staves&&!f.low?8:3),wall=.024
   for(let i=0;i<n;i++){
     const a=2*Math.PI*i/n, b=2*Math.PI*(i+1)/n,faces=[]
     for(let k=1;k<rings.length;k++){
       const lo=rings[k-1],hi=rings[k]
       faces.push([pt(lo,a),pt(hi,a),pt(hi,b),pt(lo,b)])
+      faces.push([pt(lo,a,-wall),pt(lo,b,-wall),pt(hi,b,-wall),pt(hi,a,-wall)])
+      faces.push([pt(lo,a),pt(lo,a,-wall),pt(hi,a,-wall),pt(hi,a)])
+      faces.push([pt(lo,b),pt(hi,b),pt(hi,b,-wall),pt(lo,b,-wall)])
     }
-    faces.push([pt(1,a),pt(1,a,-.024),pt(1,b,-.024),pt(1,b)])
-    f.sheet(staves?'stave':'drum',faces,staves?cedar:moss,staves?'wood':'paint')
+    faces.push([pt(1,a),pt(1,a,-wall),pt(1,b,-wall),pt(1,b)])
+    faces.push([pt(0,a),pt(0,b),pt(0,b,-wall),pt(0,a,-wall)])
+    f.sheet(staves?'stave':'drum',faces,staves?cedar:moss,staves?'wood':'paint',false)
     if(!f.low&&staves)f.tube('groove',rings.map(t=>pt(t,a)),.0029,walnut,'wood',4)
   }
-  f.tube('bottom',[[0,y,0],[0,y+.024,0]],profile(0),walnut,'wood',n)
+  // The floor seats in the staves and bears on the runners below them.
+  const bottomRadius=profile(0)-.007
+  f.tube('bottom',[[0,y-.003,0],[0,y+.024,0]],bottomRadius,walnut,'wood',n,bottomRadius,[1,0,0])
   for(const t of [.045,.26,.745,.956]){
     const band=[]
     for(let i=0;i<n;i++){
@@ -36,20 +43,24 @@ export function rainBarrel(f,o) {
   }
   // The downpipe centre and tap outlet can be joined directly to the host's plumbing.
   const inlet=[0,y+h+(o.pipe===false?.04:.53),-r-.14]
+  let pipe
   if(o.pipe!==false) {
     const end=[0,y+h+.036,-r*.51]
-    f.tube('downpipe',[inlet,[0,y+h+.26,-r-.14],[0,y+h+.154,-r-.051],[0,y+h+.154,-r*.66],[0,y+h+.11,end[2]],end],.046,0x787970)
+    pipe=f.spout('downpipe',[inlet,[0,y+h+.26,-r-.14],[0,y+h+.154,-r-.051],[0,y+h+.154,-r*.66],[0,y+h+.11,end[2]],end],.046,0x787970,.074)
     f.tube('ferrule',[[0,inlet[1]-.061,inlet[2]],[0,inlet[1]-.01,inlet[2]]],.052,iron)
   } else inlet[2]=-r*.51
   const outlet=[0,y+.106,r+.143]
-  f.tube('bibcock',[[0,y+.169,r*.74],[0,y+.169,r+.104],[0,y+.153,r+.143],outlet],.021,brass)
+  const tap=f.spout('bibcock',[[0,y+.169,r*.74],[0,y+.169,r+.104],[0,y+.153,r+.143],outlet],.021,brass,.028)
   f.tube('stem',[[0,y+.169,r+.079],[0,y+.245,r+.079]],.013,brass)
   f.tube('handle',[[-.055,y+.242,r+.079],[.055,y+.242,r+.079]],.012,0x944333)
   f.connector('inlet',inlet,[0,1,0],.092)
-  f.connector('outlet',outlet,[0,-1,0],.042)
+  for(const [id,part] of [['outlet',tap],['discharge',pipe]]){
+    if(part)f.plan.connectors.push({id,position:{...part.to},direction:{x:0,y:-1,z:0},
+      width:part.endRadius*2,boreDiameter:part.boreDiameter})
+  }
   f.deck('clearance',0,base,r+.47,.78,.9)
-  const level=clamp(o.fill??.78,0,.94)
-  if(level>.06)f.tube('water',[[0,y+level*h-.019,0],[0,y+level*h,0]],profile(level)-.003,0x456567,'water',n)
+  barrelWater(f,{base:xyz(f.world([0,y,0])),axis:xyz(f.rotate([1,0,0])),height:h,
+    fill:clamp(o.fill??.78,0,.94),sides:n,innerRadii:rings.map(t=>profile(t)-wall),waterCenter:null})
   f.plan.width=d+.42
 }
 

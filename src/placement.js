@@ -25,6 +25,7 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     const springStart=at(a.springStart),springEnd=at(a.springEnd)
     const middle=a.clearOutline[(a.clearOutline.length-1)>>1]
     return {...a,clearOutline:a.clearOutline.map(at),springStart,springEnd,
+      ...(a.deckLine?{deckLine:a.deckLine.map(at)}:{}),
       soffit:a.soffit?.map(face=>face.map(at)),springYStart:springStart.y,springYEnd:springEnd.y,
       springY:(springStart.y+springEnd.y)/2,crownY:at({...middle,y:a.crownY}).y,
       deckCrownY:at({...middle,y:a.deckCrownY}).y}
@@ -36,12 +37,14 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     mortises:j.mortises.map(s=>({...s,position:at(s.position)})),
     contacts:j.contacts.map(c=>({...c,position:at(c.position)})),hinges:j.hinges.map(fitting),
     ...(j.latch?{latch:fitting(j.latch)}:{}),
+    ...(j.swing?{swing:{...j.swing,hinge:at(j.swing.hinge),direction:direction(j.swing.direction)}}:{}),
     ...(j.infill?{infill:{...j.infill,from:at(j.infill.from),to:at(j.infill.to),normal:direction(j.infill.normal)}}:{})
   })
   const colliders=[]
   for(const p of plan.parts) {
     if(!include(p))continue
-    const box=new Box3(vector(p.bounds.min),vector(p.bounds.max))
+    const bounds=p.colliderBounds??p.bounds
+    const box=new Box3(vector(bounds.min),vector(bounds.max))
     const center=box.getCenter(new Vector3()),size=box.getSize(new Vector3())
     // Flat end-grain decals and guide membranes do not enclose a volume.
     if(Math.min(size.x,size.y,size.z)<1e-6)continue
@@ -59,6 +62,9 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     else openings.push(g)
   }
   return {
+    ...(plan.barrel ? {barrel:{...plan.barrel,base:at(plan.barrel.base),axis:direction(plan.barrel.axis),
+      up:direction({x:0,y:1,z:0}),innerRadii:[...plan.barrel.innerRadii],
+      waterCenter:plan.barrel.waterCenter?at(plan.barrel.waterCenter):null}} : {}),
     ...(plan.cover ? {cover:{...plan.cover,drum:at(plan.cover.drum),tip:at(plan.cover.tip),direction:direction(plan.cover.direction)}} : {}),
     ...(plan.rotunda ? {
       rotunda:{...plan.rotunda,center:at(plan.rotunda.center),entrance:direction(plan.rotunda.entrance),
@@ -176,9 +182,11 @@ export function spanBetween(kind, start, end, options={}) {
   if(delta.dot(vector(start.direction))<.99999||delta.dot(vector(end.direction))>-.99999)
     throw new RangeError('The two sockets must face each other along the span.')
   // Portal posts (including the cap) sit outside the plank edges of a suspension bridge.
-  const margin=kind==='suspensionBridge'?.38:options.profile==='masonry'?.27:.05
+  const masonry=kind==='archBridge'&&options.profile==='masonry'
+  const margin=kind==='suspensionBridge' ? .38 : masonry ? (options.paving===false ? .46 : .27) : .05
   const limit=Math.min(start.width,end.width)-margin, width=options.width??Math.min(1.25,limit)
-  if(!Number.isFinite(width)||width<.8||width>Math.min(3,limit))throw new RangeError('Choose a bridge width that fits both sockets.')
+  if(!Number.isFinite(width)||width<.8||width>(masonry?6:3)||width>limit+1e-9)
+    throw new RangeError('Choose a bridge width that fits both sockets.')
   return {kind,points:[a,b],options:{...options,width,startY:start.position.y,endY:end.position.y}}
 }
 

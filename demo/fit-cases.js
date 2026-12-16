@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
-import { buildStructure, buildWireRun } from '../src/index.js'
+import { buildStructure, buildWireRun, createGateRig } from '../src/index.js'
 import { plantModels, random } from './garden.js'
+import { rainwater } from './fit-water.js'
 
 const point=(x,y,z)=>({x,y,z})
 const line=(a,b,z=0)=>[{x:a,z},{x:b,z}]
@@ -96,8 +97,8 @@ function site(detail) {
 
 // A still waterline makes different arch profiles directly comparable.
 // One clipped reflection of the assembled geometry, rendered only on demand.
-function canalSurface() {
-  const water=new Reflector(new T.PlaneGeometry(3.6,5.4),{
+function canalSurface(width) {
+  const water=new Reflector(new T.PlaneGeometry(width,5.4),{
     textureWidth:768,textureHeight:448,multisample:0,clipBias:.0001,color:0x508079,
     shader:{
       name:'CanalSurface',uniforms:{...Reflector.ReflectorShader.uniforms,mode:{value:0}},
@@ -154,22 +155,38 @@ function canalSurface() {
 
 function canal({model,box,ground,patch,pin,trace,context},parapet) {
   const terrain={heightAt:x=>Math.abs(x)<1.8?-.8:0,waterAt:x=>Math.abs(x)<1.8?-.08:null}
-  const p=model('archBridge',line(-3,3),{profile:'masonry',width:2,clearSpan:3.6,
-    clearRise:.55,deckRise:.1,parapet,seed:1979},terrain)
+  const road=parapet==='Road'
+  const p=road?model('archBridge',line(-4.3,4.3),{profile:'masonry',width:5.373,clearSpan:3.78,
+    clearRise:1.621,startY:.09,endY:.09,springYStart:-4.17,springYEnd:-4.17,paving:false})
+    :model('archBridge',line(-3,3),{profile:'masonry',width:2,clearSpan:3.6,
+      clearRise:.55,deckRise:.1,parapet,seed:1979},terrain)
+  // Cut the bank behind the inward face of each abutment. Cover the
+  // recess with water even before the first stones have been placed.
+  const bank=p.arch.clearSpan/2+.022,waterWidth=2*bank+.024
+  const bed=road?-4.19:0,depth=road?8.64:5.4,front=p.width/2+.056
+  if(road){
+    box(0,.051,0,11.46,.078,p.width,0x64615a)
+    const across=[-1,1].map(s=>point(-4.78,p.arch.deckLine[0].y,s*p.width/2))
+    trace(p.arch.deckLine);trace(across);pin(across[0]);pin(across[1],p.width+' m road')
+  }
   for(const s of [-1,1]){
     const socket=p.connectors[s===1?1:0],rise=socket.position.y-.035
-    const end=3+Math.max(1.65,rise/.19)
-    ground(s*(end+1.8)/2,0,end-1.8,5.4,0,0,.8)
-    model('ramp',line(s*end,socket.position.x),{rise,width:1.82,rows:3,slabLength:.55,seed:1979})
-    for(const z of [-1.84,1.84])patch(s*(end+1.8)/2,0,z,end-2.1,1.15,61)
+    const end=road?5.78:3+Math.max(1.65,rise/.19)
+    ground(s*(end+.035+bank)/2,0,end+.035-bank,depth,0,bed,.8)
+    if(road)ground(s*4.99,0,1.52,5.47,0,.016,4.28)
+    else model('ramp',line(s*end,socket.position.x),{rise,width:1.82,rows:3,slabLength:.55,seed:1979})
+    for(const z of [-1,1])patch(s*(end+bank)/2,bed,z*(road?3.54:1.84),end-2.1,1.15,61)
   }
-  const volume=box(0,-.441,0,3.6,.718,5.4,0x437773)
-  const water=canalSurface()
+  const volume=box(0,bed-.441,0,waterWidth,.718,depth,0x437773)
+  const water=canalSurface(waterWidth)
+  water.position.y+=bed;water.scale.y=depth/5.4
   context.add(water)
-  const lip=p.arch.clearOutline.map(v=>({...v,z:1.04}))
+  const lip=p.arch.clearOutline.map(v=>({...v,z:front}))
   trace(lip)
-  pin(lip[0]);pin({...p.arch.springEnd,z:1.04},p.arch.clearSpan.toFixed(2)+' m span')
-  pin(point(0,p.arch.crownY,1.04),p.arch.clearRise.toFixed(2)+' m rise')
+  pin(lip[0]);pin({...p.arch.springEnd,z:front},p.arch.clearSpan.toFixed(2)+' m span')
+  pin(point(0,p.arch.crownY,front),p.arch.clearRise.toFixed(road?3:2)+' m rise')
+  if(road)return {water,volume,view:[.46,.26,1],target:[0,-1.98,0],width:14,
+    near:[[.62,-3.96,4.11],[0,-3.06,0],54]}
   return {water,volume,view:[.48,.24,1],target:[0,.24,0],width:11.2,near:[[.26,.025,2.5],[0,.26,0],58]}
 }
 
@@ -200,7 +217,7 @@ function roadside({model,box,patch,ground,pin,trace},grade) {
   const p=model('wall',line(-7,7),{profile:'parapet',height:.608,width:.316,blockLength:.783,courseHeight:.209,
     pierCapWidth:.41,pierHeight:.72,endPierHeight:.82,bay:5.6,seed:1979},x=>x*slope)
   ground(0,0,14.8,3.2,slope)
-  box(0,.009,1.01,14.8,.019,1.18,0xb6ab99,slope)
+  box(0,.009,1.01,14.8,.018,1.18,0xb6ab99,slope)
   for(const x of [-5,-1,4])patch(x,x*slope,-.86,3.3,1,65,slope)
   for(const [i,s] of p.piers.entries()){
     pin({...s.position,y:s.topY},i<2?s.height.toFixed(2)+' m':null,.044)
@@ -211,12 +228,16 @@ function roadside({model,box,patch,ground,pin,trace},grade) {
 }
 
 function fieldEdge({model,box,patch,ground,pin,trace},finish) {
-  const grade=.084,bed=x=>(x+2.5)*grade
-  const coping=finish==='Flat slabs'?'flat':finish==='Upright stones'
-  const wall=model('dryStone',line(-2.5,2.5),{height:.66,width:.46,courseHeight:.24,seed:1979,
-    coping,...(coping==='flat'?{capThickness:.11,capOverhang:.05}:{})},bed)
-  ground(0,-.08,5.84,2.68,grade,bed(0),.43)
-  box(0,bed(0)+.002,.95,5.84,.018,.62,path,grade)
+  const measured=finish==='Five slabs'||finish==='Nine slabs'
+  const half=measured?3:2.5,grade=measured?0:.084,bed=x=>(x+half)*grade
+  const coping=measured||finish==='Flat slabs'?'flat':finish==='Upright stones'
+  const wall=model('dryStone',line(-half,half),{courseHeight:.24,coping,
+    ...(measured?{height:.59,width:.435,seed:413,blockLength:.754,capThickness:.11,capOverhang:.0605}
+      :{height:.66,width:.46,seed:1979}),
+    ...(finish==='Nine slabs'?{capStations:[2/3,4/3,2,8/3,10/3,4,14/3,16/3]}:{})},bed)
+  const turf=bed(0)-(measured?.006:0)
+  ground(0,-.08,half*2+.84,2.68,grade,turf,.43)
+  box(0,turf+.009,.95,half*2+.84,.018,.62,path,grade)
   for(const x of [-1.72,0,1.72])patch(x,bed(x),-.85,1.56,.86,37,grade)
   for(const x of [-2.12,-.49,1.8])patch(x,bed(x),.46,.74,.28,10,grade)
   for(const c of wall.crowns??[])trace([c.from,c.to])
@@ -224,25 +245,30 @@ function fieldEdge({model,box,patch,ground,pin,trace},finish) {
     const first=wall.crowns[0],last=wall.crowns.at(-1),x=first.from.x,y=first.from.y
     const width=last.width/2
     const front=point(x,y,width),base=point(x,bed(x),width)
-    trace([base,front]);pin(base);pin(front,(y-bed(x)).toFixed(2)+' m high')
+    trace([base,front]);pin(base)
     trace([-width,width].map(z=>point(last.to.x,last.to.y,z)))
-    pin(last.to,Math.round(last.width*100)+' cm wide')
+    pin(last.to,Number((last.width*100).toFixed(1))+' cm wide')
     const slab=wall.parts.find(p=>p.role==='coping')
     if(slab){
-      const a=point(-2.5+slab.stationEnd,slab.topY,width)
-      trace([a,{...a,y:slab.bottomY}]);pin(a,Math.round((slab.topY-slab.bottomY)*100)+' cm slab')
+      const a=point(-half+slab.stationEnd,slab.topY,width)
+      trace([a,{...a,y:slab.bottomY}])
+      pin(a,measured?((slab.stationEnd-slab.stationStart)*100).toFixed(1)+' cm long'
+        :Math.round((slab.topY-slab.bottomY)*100)+' cm slab')
     }
+    pin(front,(y-bed(x)).toFixed(2)+' m high')
   }else for(const section of wall.sections){
-    const x=(section.from+section.to)/2-2.5
+    const x=(section.from+section.to)/2-half
     const a=point(x,section.topY,.23)
     trace([a,{...a,y:bed(x)}]);pin(a,section.topY.toFixed(2)+' m bed')
   }
-  return {view:[-.59,.38,1],target:[0,.43,0],width:6.34,near:[[-3.73,1.24,1.95],[-1.95,.49,0],39]}
+  return {view:[-.59,.38,1],target:[0,measured?.29:.43,0],width:2*half+1.34,
+    near:[[-half-1.23,1.24,1.95],[.55-half,.49,0],39]}
 }
 
-function sections({model,box,ground,pin,patch,infill},boards) {
+function sections({model,box,ground,pin,patch,infill,models,group,context},boards) {
   const x=[-3.12,-1.4,-.14,3.1]
-  ground(0,0,7.36,2.44)
+  ground(0,-1.05,7.36,4.54)
+  const gates=[]
   let mortises
   for(const [i,a] of x.entries()){
     const b=x[i+1]
@@ -251,13 +277,15 @@ function sections({model,box,ground,pin,patch,infill},boards) {
     const p=model('post-rail',line(a,b),{layout:gate?'gate':'bay',height:gate?1.04:.803,posts:'none'})
     const fit=p.joinery
     if(!gate)mortises=fit.mortises
-    if(gate)box((a+b)/2,.008,0,b-a-.2,.018,2.44,path)
+    if(gate)box((a+b)/2,.009,-1.05,b-a-.222,.018,4.54,path)
     const f=fit.infill
+    const first=infill.length
     if(boards==='Boards'){
       const width=f.to.x-f.from.x,n=Math.floor(width/.116)
       for(let j=0;j<n;j++)infill.push(box(f.from.x+(j+.5)*width/n,f.from.y+f.height/2,f.from.z+.012*f.normal.z,
         width/n-.019,f.height,.024,0xab7747))
     }
+    if(gate)gates.push({model:models.at(-1),boards:infill.slice(first)})
     for(const h of [...fit.mortises,...fit.hinges,...(fit.latch?[fit.latch]:[])])pin(h.position,null,.026)
     pin(point((a+b)*.5,gate?1.2:.81,0),fit.clearWidth.toFixed(2)+' m clear',.025)
   }
@@ -265,7 +293,7 @@ function sections({model,box,ground,pin,patch,infill},boards) {
     const h=i?1.36:.97
     const start=a-(i<2?.1:.08),end=a+(i===0?.1:.08)
     const cheek=(lo,hi,z=0,d=.16)=>box((start+end)/2,(lo+hi)/2,z,end-start,hi-lo,d,stone)
-    let base=0
+    let base=.116
     for(const m of mortises.filter(m=>m.position.x===a)){
       const lo=m.position.y-m.height/2,hi=lo+m.height
       cheek(base,lo)
@@ -277,7 +305,34 @@ function sections({model,box,ground,pin,patch,infill},boards) {
     box(a,.058,0,.214,.116,.208,path)
   }
   patch(-2.2,0,-.65,2.25,.78,40)
-  return {view:[-.53,.32,1],target:[0,.57,0],width:8.1,near:[[-2.65,1.24,-1.52],[-1.28,1.04,0],37]}
+  let angle=0
+  function reset(){
+    angle=0
+    for(const item of gates)if(item.rig){
+      item.rig.setAngles(0)
+      for(const board of item.boards)context.attach(board)
+      item.rig.dispose();item.rig=null
+      item.model.group.visible=true
+    }
+  }
+  const motion={
+    names:['Open','Close'],allowed:i=>i?angle>0:angle<90,
+    reset,
+    step(i,dt){
+      angle=T.MathUtils.clamp(angle+(i?-1:1)*dt*76,0,90)
+      for(const item of gates){
+        if(!item.rig){
+          const r=item.rig=createGateRig(item.model)
+          group.add(r.group)
+          item.model.group.visible=false
+          for(const board of item.boards)r.leaves[0].group.attach(board)
+        }
+        item.rig.setAngles(angle)
+      }
+      return this.allowed(i)
+    }
+  }
+  return {motion,view:[-.39,.61,1],target:[0,.52,-.65],width:8.1,near:[[-2.65,1.24,-1.52],[-1.28,1.04,0],37]}
 }
 
 function lines({detail,model,box,ground,patch,pin,trace},height) {
@@ -291,7 +346,7 @@ function lines({detail,model,box,ground,patch,pin,trace},height) {
   ground(0,-.6,12.8,5.3,0,0,.51)
   const gable=box(-5,1.25,-2,2.12,2.5,2.1,plaster)
   const pos=gable.geometry.attributes.position
-  for(let i=0;i<pos.count;i++)if(pos.getY(i)>0)pos.setY(i,3.141-pos.getZ(i)*.48-1.25)
+  for(let i=0;i<pos.count;i++)pos.setY(i,(pos.getY(i)>0?3.141-pos.getZ(i)*.48:.28)-1.25)
   gable.geometry.computeVertexNormals()
   const slab=box(-5,3.19,-2,2.34,.09,2.61,0x995032)
   slab.rotation.x=Math.atan(.48)
@@ -306,7 +361,7 @@ function lines({detail,model,box,ground,patch,pin,trace},height) {
   box(-5,1.53,-.835,.046,1.28,.031,path)
   box(-5,1.66,-.832,1.1,.048,.03,path)
   box(-5,.77,-.853,1.38,.114,.213,stone)
-  box(5.5,3.15,-.65,.6,6.3,3.9,plaster)
+  box(5.5,3.33,-.65,.6,5.94,3.9,plaster)
   box(5.5,6.35,-.65,.76,.10,4.04,stone)
   box(5.5,.18,-.65,.72,.36,4.01,stone)
   box(5.5,3.06,-.65,.68,.113,4.01,stone)
@@ -317,7 +372,7 @@ function lines({detail,model,box,ground,patch,pin,trace},height) {
     box(5.105,1.77,z,.043,.039,1.12,path)
     box(5.12,.8,z,.21,.115,1.34,stone)
   }
-  box(-1.85,.003,-.6,2.67,.01,5.3,path)
+  box(-1.85,.005,-.6,2.67,.01,5.3,path)
   for(const x of [-3.23,-.47])box(x,.013,-.6,.083,.026,5.3,stone)
   patch(-4.91,0,.39,1.46,1.73,54)
   patch(3.55,0,.65,2.55,1.44,62)
@@ -341,14 +396,14 @@ function lines({detail,model,box,ground,patch,pin,trace},height) {
 function vines({model,ground,box,pin,trace,patch},mode) {
   if(mode==='Wall canopy'||mode==='Window rows'){
     ground(0,.74,6.1,3)
-    box(0,2.9,-.15,5.72,5.8,.30,plaster)
+    box(0,3.08,-.15,5.72,5.44,.30,plaster)
     box(0,.18,-.12,5.84,.36,.39,stone)
     box(0,5.88,-.14,5.96,.16,.51,stone)
     for(const x of [-1.18,1.18])for(const y of [1.73,4.06]){
       box(x,y,.012,1.35,1.47,.038,trim)
       box(x,y,.044,1.15,1.27,.048,0x435865)
       box(x,y,.08,.046,1.3,.032,path)
-      box(x,y+.13,.081,1.19,.042,.034,path)
+      for(const side of [-1,1])box(x+side*.309,y+.13,.081,.572,.042,.034,path)
       box(x,y-.78,.078,1.54,.102,.2,stone)
     }
     patch(.25,0,.72,5,1.13,71)
@@ -365,7 +420,7 @@ function vines({model,ground,box,pin,trace,patch},mode) {
   const timber=mode==='Timber sockets', narrow=mode!=='Open sides'
   const half=narrow?1.55:4, width=narrow?1.16:1.76
   ground(0,0,2*half+1.16,3.4)
-  box(0,.004,0,2*half+1.16,.009,width-.26,path)
+  box(0,.0045,0,2*half+1.16,.009,width-.26,path)
   const p=timber?model('pergola',line(-half,half),{supportWidth:1.16,bay:3.1,trellis:'none',plinth:'none'}):
     model('vineArbor',line(-half,half),{width:1.4,height:2.446,bay:narrow?3.1:8/3,postWidth:.12,
       sideRows:0,rows:3,overhang:.18,...(narrow?{supportWidth:1.16}:{})})
@@ -378,13 +433,14 @@ function vines({model,ground,box,pin,trace,patch},mode) {
 }
 
 export const studies=[
-  ['canal','Bridge','The canal crossing','A 3.60 m opening beneath a paved path. Drop to the waterline to see the arch from below.',canal,['Parapet',['stone','balusters','none']]],
+  ['canal','Bridge','The canal crossing','Compare parapets along the towpath or choose Road to fit the arch beneath an existing street.',canal,['Layout',['stone','balusters','none','Road']]],
   ['terrace','Terrace','The garden entrance','Independent wall, portal and return pieces meet along their masonry faces. Only the left section carries a rail.',vineyard,['Gate',['green','iron','oak']]],
   ['verge','Verge','A wall on a slope','Follow the coping across 14 m of changing elevation. Even the widest pier cap fits the 41 cm strip.',roadside,['Grade',12.5,-14,14,.5,'%']],
-  ['caps','Dry stone','The field edge','Compare flat slabs, upright stones and a bare wall on the same slope. Each bed steps up with the ground.',fieldEdge,['Coping',['Flat slabs','Upright stones','None']]],
-  ['gates','Gates','Between stone piers','A short rail bay, a wicket and a carriage gate share four bearings. Fit upright boards behind the gate straps.',sections,['Infill',['Bare rails','Boards']]],
+  ['caps','Dry stone','The field edge','Compare coping on a slope, or switch between five and nine slabs on the same 31 stones.',fieldEdge,['Coping',['Flat slabs','Upright stones','None','Five slabs','Nine slabs']]],
+  ['gates','Gates','Between stone piers','Open the wicket and carriage gate on their own hinges. Switch on the boards to see the infill move with each leaf.',sections,['Infill',['Bare rails','Boards']]],
   ['wires','Wires','Across the lane','Move the last wall fitting. The first span keeps its shape and all three wires stay seated at the bend.',lines,['Wall anchor',5.12,3.3,5.9,.01,' m']],
-  ['vines','Vines','Courtyard vines','Fit a canopy between windows or switch to an open passage on measured post centres.',vines,['Layout',['Wall canopy','Window rows','Open sides','Narrow sockets','Timber sockets']]]
+  ['vines','Vines','Courtyard vines','Fit a canopy between windows or switch to an open passage on measured post centres.',vines,['Layout',['Wall canopy','Window rows','Open sides','Narrow sockets','Timber sockets']]],
+  ['rain','Rainwater','From pipe to tap','Fill the barrel from the downpipe or drain it to the tap intake. Choose Tap or Pipe for a closer look.',rainwater,['Water level',64,0,94,1,'%']]
 ]
 
 export function buildStudy(study,setting,detail) {
@@ -403,7 +459,7 @@ export function buildStudy(study,setting,detail) {
         envelope.push(new T.Vector3(x,max.y,z))
     }
     s.plant()
-    return {...s,...view,envelope}
+    return {...s,...view,envelope,dispose(){view.motion?.reset?.();s.dispose()}}
   } catch(error) {
     s.dispose()
     throw error

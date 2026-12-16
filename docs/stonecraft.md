@@ -54,10 +54,44 @@ and finish at 0.66 m. `capOverhang` is measured from each side of the nominal
 wall width before batter. Read `plan.crowns` for the crest segments and their
 widths. The same stations and heights apply in both detail levels and the
 crest transforms with a [placed copy](placement.md). Open
-`/demo/fits.html?case=caps&survey=1` on the local server to compare the three options.
+`/demo/fits.html?case=caps&survey=1` on the local server to compare coping styles.
 Open the [five-metre wall in the studio](https://maxliebscher.github.io/KonstruktJS/?kind=dryStone&preset=slabs) to edit the dimensions.
 Slab thickness ranges from 0.05 to 0.24 m and may reach 45% of the wall height.
 Overhang ranges from zero to half the wall width, with a maximum of 0.16 m.
+
+### Measured joints
+
+The six-metre run below has 31 stones under five slabs by default.
+Eight interior joints give it nine slabs without changing a single stone below.
+
+```js
+const wall = buildStructure('dryStone', [{ x: 0, z: 0 }, { x: 6, z: 0 }], {
+  seed: 413, width: .435, height: .59, blockLength: .754, courseHeight: .24,
+  coping: 'flat', capThickness: .11, capOverhang: .0605,
+  capStations: [2/3, 4/3, 2, 8/3, 10/3, 4, 14/3, 16/3]
+})
+console.log(wall.plan.capStations, wall.plan.crowns.length) // eight joints, nine slabs
+```
+
+- Supply `capStations` in increasing metres along the surveyed centreline.
+  Leave out the two ends. An empty array keeps only the joints at changes
+  of bearing height. Leave more than 20 mm for the two bevels between cuts.
+- Alternatively set `capLength: .67`. Each level stretch gets the nearest
+  whole number of equally long slabs, at least one. The minimum target is
+  0.03 m. Omit both options to keep the original spacing based on `blockLength`.
+- Both options require `coping: 'flat'`. Each change of bearing height
+  forces a joint. A surveyed joint within 0.001 mm of that step counts once.
+  `plan.capStations` lists the resulting interior joints in metres.
+  Each slab and its crown expose `stationStart` and `stationEnd`.
+  A run across the seam of a closed path can end past `plan.length`.
+
+On bends the slab follows the curve as one assembly part. Full and low detail
+share the measured slab bounds. Use the crown endpoints for attachment.
+If the inside edge folds over itself, reduce the overhang or widen the turn.
+For flat-capped walls, `describePlacement` also encloses both detail levels of
+each chipped stone in a single `colliderBounds` box. The visible geometry keeps
+its own tighter `bounds`. On a complete ring a single box spans the interior.
+Use shorter slabs or provide a separate walking boundary for that case.
 
 For `courtWall`, the target height is measured from the higher side of each
 panel, rounded to the coursing grid. `plan.sections[i].left` and `.right` each

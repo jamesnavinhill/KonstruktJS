@@ -27,34 +27,39 @@ function dressed(site, role, polygon, width, seed, fields, finish) {
   const bottomY = Math.min(...polygon.map(p => p.y)), topY = Math.max(...polygon.map(p => p.y));
   const batch = member(role, { stationStart, stationEnd, bottomY, topY, polygon, ...fields },
     swatch(finish.palette, seed, finish.scale ?? 1));
-  const outline = [];
-  for (const [i, p] of polygon.entries()) {
-    outline.push(p);
-    if (!low) outline.push(mix(p, polygon[(i + 1) % polygon.length], 0.30 + random(seed + i * 41)() * 0.4));
+  const shared = plan.kind === 'dryStone' && plan.copingStyle === 'flat';
+  const detailed = [];
+  if (!low || shared) for (const [i, p] of polygon.entries()) {
+    detailed.push(p, mix(p, polygon[(i + 1) % polygon.length], 0.30 + random(seed + i * 41)() * 0.4));
   }
-  const ring = side => {
+  const ring = (side, simple, bounds) => {
+    const outline = simple ? polygon : detailed;
     const rng = random(hash(seed + side * 111));
     const core = [], shoulder = [], face = [];
     const depth = 1 - rng() * rough * 0.13;
-    function stonePoint(p, t, tone) {
+    const sample = bounds && new Vector3();
+    function stonePoint(points, p, t, tone) {
       const { x, z } = at(p.s, side * width * t / 2);
+      if (bounds) return bounds.expandByPoint(sample.set(x, p.y, z));
       const v = new Vector3(x, p.y, z);
       v.tone = tone;
+      if (points) points.push(v);
       return v;
     }
     for (const [i, p] of outline.entries()) {
       const distance = Math.hypot(center.s - p.s, center.y - p.y);
-      const corner = low || !(i & 1);
+      const corner = simple || !(i & 1);
       const retreat = Math.min(0.35, (finish.gap / 2 + (corner ? 0.004 : 0.001)) / Math.max(distance, 0.01));
       const chip = (corner ? 0.075 + rng() * 0.19 : rng() * 0.09) * rough;
       const cut = Math.min(0.48, retreat + chip);
-      core.push(stonePoint(p, 0.60, 0.29));
-      if (!low) {
-        shoulder.push(stonePoint(mix(p, center, cut * 0.49), depth * (0.87 + rng() * 0.045), 0.72 + rng() * 0.10));
+      stonePoint(core, p, 0.60, 0.29);
+      if (!simple) {
+        stonePoint(shoulder, mix(p, center, cut * 0.49), depth * (0.87 + rng() * 0.045), 0.72 + rng() * 0.10);
       }
-      face.push(stonePoint(mix(p, center, cut), depth * (0.98 + (rng() - 0.5) * 0.095 * rough), 0.96 + rng() * 0.08));
+      stonePoint(face, mix(p, center, cut), depth * (0.98 + (rng() - 0.5) * 0.095 * rough), 0.96 + rng() * 0.08);
     }
-    const peak = stonePoint(center, depth * (1.005 + rng() * rough * 0.048), 1.04);
+    const peak = stonePoint(null, center, depth * (1.005 + rng() * rough * 0.048), 1.04);
+    if (bounds) return;
     // Soften the broad face inside each individual bevel only. A shared
     // center normal avoids a conspicuous star of triangular highlights.
     peak.normal = new Vector3();
@@ -68,7 +73,7 @@ function dressed(site, role, polygon, width, seed, fields, finish) {
     for (let i = 0; i < face.length; i++) {
       face[i].normal = new Vector3().addVectors(normals[i], normals[(i + face.length - 1) % face.length]).normalize();
     }
-    const rings = low ? [core, face] : [core, shoulder, face];
+    const rings = simple ? [core, face] : [core, shoulder, face];
     for (let k = 0; k < outline.length; k++) {
       const j = (k + 1) % outline.length;
       const a = side > 0 ? k : j, b = side > 0 ? j : k;
@@ -80,10 +85,18 @@ function dressed(site, role, polygon, width, seed, fields, finish) {
     }
     return core;
   };
-  const back = ring(-1), front = ring(1);
+  const back = ring(-1, low), front = ring(1, low);
   for (let i = 0; i < back.length; i++) {
     const j = (i + 1) % back.length;
     batch.quad(back[i], back[j], front[j], front[i]);
+  }
+  // Chipped faces can move a broad-phase box by centimetres on a return.
+  // Include the other detail's profile without building its mesh or normals.
+  if (shared) {
+    const box = batch.part.bounds.clone();
+    ring(-1, !low, box);
+    ring(1, !low, box);
+    batch.part.colliderBounds = box;
   }
 }
 
@@ -140,6 +153,9 @@ function uprightCaps(site, run, y, height, seed) {
   }
 }
 
+const jointTolerance = 1e-6;
+const minimumSlab = 0.02 + jointTolerance; // two full 10 mm chamfers
+
 function flatCopingDimensions(plan, options) {
   const thickness = options.capThickness === undefined ? 0.11 : options.capThickness;
   const overhang = options.capOverhang === undefined ? 0.05 : options.capOverhang;
@@ -151,54 +167,129 @@ function flatCopingDimensions(plan, options) {
     throw new RangeError('Choose a flat coping overhang between 0 and half the wall width, up to 0.16 m.');
   if (thickness > plan.height * 0.45)
     throw new RangeError('Keep flat coping thinner than 45% of the dry-stone wall height.');
-  return { thickness, overhang, width: plan.width + 2 * overhang };
+  const { capStations, capLength } = options;
+  if (capStations !== undefined && capLength !== undefined)
+    throw new RangeError('Choose either capStations or capLength for flat coping.');
+  if (capLength !== undefined && (!Number.isFinite(capLength) || capLength < 0.03))
+    throw new RangeError('capLength must be a finite target length of at least 0.03 m.');
+  if (capStations !== undefined) {
+    if (!Array.isArray(capStations)) throw new TypeError('Expected an array of capStations in metres.');
+    let last = 0;
+    for (const s of capStations) {
+      if (!Number.isFinite(s) || s <= last || s >= plan.length)
+        throw new RangeError('capStations must be strictly increasing inside the wall length.');
+      if (s - last <= minimumSlab || plan.length - s <= minimumSlab)
+        throw new RangeError('Leave over 0.02 m between capStations and the ends of the wall for bevels.');
+      last = s;
+    }
+  }
+  return { thickness, overhang, width: plan.width + 2 * overhang, capStations, capLength };
 }
 
-// Flat coping is split only at the section bearings and its own regular slab
-// joints. Every slab stays a closed, chamfered solid with matching end planes.
+// Bearing changes always cut the coping. A closed survey may have one
+// continuous bearing across station zero, stored as a run ending past length.
+function capCuts(plan, { from, to }, { capStations, capLength }) {
+  const cuts = [from];
+  if (capStations !== undefined) {
+    const add = s => {
+      if (s > from + jointTolerance && s < to - jointTolerance) cuts.push(s);
+    };
+    for (const s of capStations) add(s);
+    if (plan.closed && to > plan.length + jointTolerance) {
+      add(plan.length);
+      for (const s of capStations) add(plan.length + s);
+    }
+  } else {
+    const legacy = clamp(plan.blockLength * 2.15, 0.72, 1.22);
+    const count = capLength === undefined ? Math.ceil((to - from) / legacy)
+      : Math.max(1, Math.round((to - from) / capLength));
+    for (let i = 1; i < count; i++) cuts.push(from + (to - from) * i / count);
+  }
+  cuts.push(to);
+  return cuts;
+}
+
+// Check both diagonals. The top and bottom use different triangulations
+// and a folded inside edge would reverse one of their faces.
+function checkCapSection(points) {
+  for (let i = 0; i < 4; i++) {
+    const a = points[i], b = points[(i + 1) % 4], c = points[(i + 2) % 4];
+    if (!((b.z - a.z) * (c.x - a.x) > (b.x - a.x) * (c.z - a.z)))
+      throw new RangeError('The coping folds on the inside of the turn. Widen the curve or reduce capOverhang.');
+  }
+}
+
+// Subdivide the sweep, never the member. Internal profiles share the side
+// and bevel vertices, with no end faces or transverse chamfers inside a slab.
 function flatCaps(site, run, section, dimensions, seed) {
   const { plan, at, member } = site;
-  const { thickness, overhang, width } = dimensions;
-  const targetLength = Math.max(0.72, Math.min(1.22, plan.blockLength * 2.15));
-  const count = Math.max(1, Math.ceil((run.to - run.from) / targetLength));
+  const { thickness, overhang, width, capStations, capLength } = dimensions;
+  const measured = capStations !== undefined || capLength !== undefined;
+  const curved = measured && plan.anchors.length > 2;
+  const cuts = capCuts(plan, run, dimensions);
   const bottomY = run.topY, topY = bottomY + thickness;
-  const bevel = Math.min(plan.detail === 'low' ? 0.006 : 0.010, thickness * 0.18, width * 0.035);
-
-  for (let i = 0; i < count; i++) {
-    const start = i ? run.from + (run.to - run.from) * i / count : run.from;
-    const end = i === count - 1 ? run.to : run.from + (run.to - run.from) * (i + 1) / count;
-    if (!(end > start)) throw new RangeError('A flat coping slab needs a positive station length.');
-    const stationStart = start, stationEnd = end;
-    plan.crowns.push({ from: { ...at(start), y: topY }, to: { ...at(end), y: topY }, width });
-    const batch = member('coping', { section, slab: i, stationStart, stationEnd, bottomY, topY, width,
-      thickness, overhang }, swatch(fieldstone, hash(seed + i * 811), 1.04));
-
-    function ring(y, stationInset, sideInset) {
-      const half = width / 2 - sideInset;
-      return [[start + stationInset, -half], [start + stationInset, half],
-        [end - stationInset, half], [end - stationInset, -half]].map(([s, lateral]) => {
-        const p = at(s, lateral), v = new Vector3(p.x, y, p.z);
+  const bevel = Math.min(!measured && plan.detail === 'low' ? 0.006 : 0.010, thickness * 0.18, width * 0.035);
+  // Measure the tangent over the wider cap, including both overhangs.
+  // The tighter wall frame can turn its inner edge back on itself. Keep
+  // the original end bearing where a return meets another wall.
+  function edge(s, half) {
+    if (!curved) return [at(s, -half), at(s, half)];
+    const end = plan.closed ? Infinity : Math.min(s, plan.length - s);
+    const bearing = Math.min(plan.length * .23, Math.max(.18, .41 * plan.width));
+    const probe = Math.min(plan.closed ? plan.length * .23 : Infinity, .72 * width, bearing + end * .5);
+    const a = at(s - probe), b = at(s + probe), p = at(s);
+    const dx = b.x - a.x, dz = b.z - a.z, scale = half / Math.hypot(dx, dz);
+    return [{ x: p.x + dz * scale, z: p.z - dx * scale },
+      { x: p.x - dz * scale, z: p.z + dx * scale }];
+  }
+  function profile(s, inset) {
+    const inside = edge(s + inset, width / 2 - bevel), outside = edge(s, width / 2);
+    function pair(y, chamfer) {
+      return (chamfer ? inside : outside).map(p => {
+        const v = new Vector3(p.x, y, p.z);
         v.tone = y === bottomY ? 0.78 : y === topY ? 1.04 : 0.94;
         return v;
       });
     }
+    return [pair(bottomY, true), pair(bottomY + bevel, false),
+      pair(topY - bevel, false), pair(topY, true)];
+  }
 
-    const rings = [
-      ring(bottomY, bevel, bevel),
-      ring(bottomY + bevel, 0, 0),
-      ring(topY - bevel, 0, 0),
-      ring(topY, bevel, bevel),
-    ];
-    const bottom = rings[0], top = rings.at(-1);
-    batch.quad(bottom[3], bottom[2], bottom[1], bottom[0]);
-    for (let layer = 1; layer < rings.length; layer++) {
-      const lower = rings[layer - 1], upper = rings[layer];
-      for (let edge = 0; edge < 4; edge++) {
-        const next = (edge + 1) % 4;
-        batch.quad(lower[edge], lower[next], upper[next], upper[edge]);
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const start = cuts[i], end = cuts[i + 1];
+    if (end - start <= minimumSlab)
+      throw new RangeError('Leave room for both bevels between capStations and bearing changes (over 0.02 m).');
+    const stations = { stationStart: start, stationEnd: end };
+    plan.crowns.push({ from: { ...at(start), y: topY }, to: { ...at(end), y: topY }, width,
+      ...(measured ? stations : {}) });
+    const batch = member('coping', { section, slab: i, ...stations, bottomY, topY, width,
+      thickness, overhang }, swatch(fieldstone, hash(seed + i * 811), 1.04));
+    const steps = curved ? Math.ceil((end - start) / 0.24) : 1;
+    const loop = measured && plan.closed && end - start >= plan.length - jointTolerance;
+    const origin = profile(start, loop ? 0 : bevel);
+    let left = origin;
+    for (let j = 1; j <= steps; j++) {
+      const first = j === 1 && !loop, last = j === steps && !loop;
+      const right = j < steps ? profile(start + (end - start) * j / steps, 0)
+        : loop ? origin : profile(end, -bevel);
+      const rings = left.map(([a, b], k) => [a, b, right[k][1], right[k][0]]);
+      const bottom = rings[0], top = rings.at(-1);
+      if (curved) {
+        checkCapSection(top);
+        checkCapSection(rings[1]);
       }
+      batch.quad(bottom[3], bottom[2], bottom[1], bottom[0]);
+      for (let layer = 1; layer < rings.length; layer++) {
+        const lower = rings[layer - 1], upper = rings[layer];
+        for (let edge = 0; edge < 4; edge++) {
+          if ((edge === 0 && !first) || (edge === 2 && !last)) continue;
+          const next = (edge + 1) % 4;
+          batch.quad(lower[edge], lower[next], upper[next], upper[edge]);
+        }
+      }
+      batch.quad(top[0], top[1], top[2], top[3]);
+      left = right;
     }
-    batch.quad(top[0], top[1], top[2], top[3]);
   }
 }
 
@@ -209,6 +300,8 @@ export function dryStone(site, options) {
   const blockLength = dimension(options.blockLength, 0.44, 0.24, 0.82);
   const coping = options.coping !== false;
   const flat = options.coping === 'flat';
+  if (!flat && (options.capStations !== undefined || options.capLength !== undefined))
+    throw new RangeError("capStations and capLength require dryStone with coping: 'flat'.");
   const flatDimensions = flat ? flatCopingDimensions(plan, options) : null;
   const cap = coping ? flat ? flatDimensions.thickness : Math.min(plan.height * 0.31, target * 1.36, 0.26) : 0;
   const body = plan.height - cap;
@@ -262,6 +355,11 @@ export function dryStone(site, options) {
     run.topY = bed(run.value);
     if (flat) flatCaps(site, run, i, flatDimensions, hash(plan.seed + i * 5431));
     else if (coping) uprightCaps(site, run, run.topY, cap, hash(plan.seed + i * 5431));
+  }
+  if (flat && (options.capStations !== undefined || options.capLength !== undefined)) {
+    plan.capStations = plan.crowns.map(c => c.stationStart % plan.length)
+      .filter(s => s > jointTolerance).sort((a, b) => a - b);
+    if (options.capLength !== undefined) plan.capLength = options.capLength;
   }
 }
 

@@ -45,5 +45,6 @@ export function fitSection(anchors, layout, posts, settings) {
   const joinery={layout,span:l,clearWidth:l-postSpan,tangent,normal,bearings,contacts,mortises,
     diagnostics:plan.diagnostics,...fittings}
   return {anchors,closed:false,runningM:l,joinery,parts:plan.parts.filter(p=>!external.has(p.id)),
+    ...(plan.gates?{gates:plan.gates}:{}),
     footings:bearings.filter(b=>!b.external).map(b=>({id:b.id,position:b.position,embed:b.position.y-b.bottomY}))}
 }

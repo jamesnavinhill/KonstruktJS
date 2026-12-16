@@ -80,9 +80,43 @@ The sockets must face each other along one straight line. The span helper reserv
 
 | Kind | Axis | Options and output |
 | --- | --- | --- |
-| `rainBarrel` | 0.5–1.3 m diameter | `style` oak or steel, `height` 0.98, `pipe` true, `fill` 0–0.94. The `inlet` and `outlet` sockets point up and down respectively. |
+| `rainBarrel` | 0.5–1.3 m diameter | `style` oak or steel, `height` 0.98, `pipe` true, `fill` 0–0.94. [Water ports and changing the level](#rainwater) |
 | `compostBin` | 0.6–6 m | `width` 1.06, `height` 0.97, `bays` 1–5, `open` for the first bay, `fill` 0–0.91. Each bay reserves working space at the front. |
 | `clothesline` | 1.2–12 m | `width` 1.22, `height` 1.83, `rows` 1–8 and `sag` 0.13. Use `plan.guides` for the lines and `plan.connectors` for the eyelets. |
 | `bedEdge` | Open or closed path | Rolled steel in `corten`, `zinc` or `black` finish. `height` 0.125, peg `spacing` 0.86. |
 
 All kinds accept a seed and an optional `detail` setting. Simple rectilinear assemblies can have identical triangle counts at both levels. The studio exposes the controls that affect the chosen example.
+
+## Rainwater
+
+The supply connects at `inlet`. A stream from the downpipe starts at `discharge`
+and ends on the water surface. The tap opens at `outlet`. With `pipe: false`
+the top inlet and tap remain, and there is no discharge port. Each spout
+reports its outside `width` and clear `boreDiameter` in metres. The diameters
+across the inner flats are 0.074 m at the downpipe and 0.028 m at the tap in
+both detail levels. The short recesses model the visible ends of the fittings.
+
+```js
+import { buildStructure, createRainBarrelRig } from 'konstruktjs'
+
+const barrel = buildStructure('rainBarrel', [{x: 0, z: 0}, {x: .78, z: 0}], { fill: 0 })
+const pipe = barrel.plan.connectors.find(c => c.id === 'discharge')
+const tank = createRainBarrelRig(barrel)
+scene.add(tank.group)
+tank.setFill(.65)
+console.log(pipe.position, pipe.direction, pipe.boreDiameter, tank.waterCenter)
+// When the view is removed
+tank.dispose()
+barrel.dispose()
+```
+
+`fill` measures height from the base as a fraction of the barrel height.
+`setFill` accepts 0 through 0.94. At or below 0.06 the surface is hidden,
+`waterCenter` is null and `waterline` is empty. The view moves and scales one
+water mesh, even for an initially empty barrel. It shares the stationary
+geometry and leaves the original plan intact. The host owns the clock,
+stream geometry and flow rates. [Try filling and draining the barrel](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=rain).
+
+For static placement, `plan.barrel` describes the base, axis, height, fill
+and inside radii at evenly spaced levels. `describePlacement` transforms
+the water centre, waterline, ports and up direction into the host frame.

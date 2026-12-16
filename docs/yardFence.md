@@ -37,7 +37,7 @@ The slope of a gate belongs to its closed pose. Rotating a leaf leaves that rake
 
 ## Moving a gate in a game
 
-`createGateRig(model)` accepts a standalone `yardFence`, `estateFence` or `gardenPortal` with a gate. It copies the root transform and splits the indexed geometry once, keeping the pins, posts and fixed brackets in place. A double yard gate uses at most six meshes. Masonry and parapets can add fixed batches. The host controls timing and scene attachment.
+`createGateRig(model)` accepts a standalone `yardFence`, `estateFence` or `gardenPortal` with a gate, or a [measured post-and-rail gate](measured.md#moving-the-leaf). It copies the root transform and splits the geometry once, keeping the pins, posts and fixed brackets in place. A double yard gate uses at most six meshes. Masonry and parapets can add fixed batches. The host controls timing and scene attachment.
 
 ```js
 import { createGateRig } from 'konstruktjs'

@@ -41,8 +41,30 @@ function batch() {
       face([A[j],B[j],B[i],A[i]])
     }
   }
+  // An outlet shares its terminal frame with the tube. Measure the clear
+  // diameter across the flats, so the same stream fits either polygon.
+  function mouth(outer,center,forward,r,boreDiameter,run) {
+    const n=outer.length,scale=boreDiameter/(2*r*Math.cos(Math.PI/n))
+    const depth=Math.min(r*1.1,run*.55)
+    const lip=outer.map(p=>center.clone().lerp(p,scale))
+    const back=lip.map(p=>p.clone().addScaledVector(forward,-depth))
+    for(let i=0;i<n;i++){
+      const j=(i+1)%n
+      face([outer[i],outer[j],lip[j],lip[i]])
+    }
+    // Keep inside, edge and outside normals separate in one metal batch.
+    const metal=tint
+    tint=metal.clone().multiplyScalar(.14)
+    for(let i=0;i<n;i++){
+      const j=(i+1)%n
+      face([lip[i],lip[j],back[j],back[i]])
+    }
+    tint.multiplyScalar(.12)
+    face(back)
+    tint=metal
+  }
   // Transport the first section to the next tangent without making it roll at verticals.
-  function tube({centers,r,endRadius,sides,radial}) {
+  function tube({centers,r,endRadius,sides,radial},boreDiameter) {
     const distance=[0]
     for(let i=1;i<centers.length;i++)distance.push(distance.at(-1)+centers[i].distanceTo(centers[i-1]))
     const length=distance.at(-1),slope=(endRadius-r)/length
@@ -61,14 +83,18 @@ function batch() {
         if(j<sides)ring.push(point)
         if(i && j)index.push(prev+j-1,prev+j,base+j-1,prev+j,base+j,base+j-1)
       }
-      if(i===0||i===centers.length-1)face(ring,!i)
+      if(i===0)face(ring,true)
+      else if(i===centers.length-1){
+        if(boreDiameter)mouth(ring,p,forward,endRadius,boreDiameter,distance[i]-distance[i-1])
+        else face(ring)
+      }
       prev=base
     }
   }
   function append({member,shape},c) {
     tint=c; bounds=new Box3()
     member.triangleStart=index.length/3
-    if(shape.type==='tube')tube(shape)
+    if(shape.type==='tube')tube(shape,member.boreDiameter)
     else if(shape.type==='beam')beam(shape)
     else for(const points of shape.faces){
       face(points)
@@ -115,7 +141,7 @@ export function compile(kind,objects,seed) {
   // far from the origin. Keep plan bounds in the survey frame and use one
   // common offset for all meshes, including the moving cover.
   let origin
-  if(['pool','estateFence','gardenPortal','yardFence'].includes(kind)) {
+  if(['pool','estateFence','gardenPortal','yardFence','rainBarrel'].includes(kind)) {
     const {min,max}=objects[0].member.bounds
     const center=new Vector3().lerpVectors(min,max,.5)
     if(Math.max(Math.abs(center.x),Math.abs(center.y),Math.abs(center.z))>=1000)origin=center

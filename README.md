@@ -26,9 +26,16 @@ Draw a fence across a slope. The posts stay upright, the rails follow the grade 
 
 KonstruktJS turns a path, dimensions and terrain samples into a Three.js group and a plan of named parts. A [bench](https://maxliebscher.github.io/KonstruktJS/?kind=bench) takes two points. A [willow fence](https://maxliebscher.github.io/KonstruktJS/?kind=livingWillow) can follow an entire garden boundary. The same geometry runs in a browser, a worker or Node.js.
 
+## Measured joints and moving parts · 0.8
+
+- Fit a [masonry arch beneath an existing road](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=canal&setting=Road&survey=1). Keep a surveyed width up to 6 m, set each spring height and leave the paving to your scene. [Bridge API](docs/stone-bridge.md#under-an-existing-road)
+- Switch [from five capstones to nine](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=caps&setting=Nine+slabs&survey=1) and keep all 31 stones underneath. Give the wall exact joint positions or a target slab length. [Flat coping](docs/stonecraft.md#measured-joints)
+- [Open the wicket and carriage gate](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=gates&setting=Boards). Mount your own boards on the leaf and check the remaining passage as it turns. [Gate API](docs/measured.md#moving-the-leaf)
+- [Fill and drain a rain barrel](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=rain). Attach streams at the open fittings and move the water surface without rebuilding the barrel. [Water API](docs/workshop.md#rainwater)
+
 ## Measured layouts · 0.7
 
-Open the **[seven field studies](https://maxliebscher.github.io/KonstruktJS/demo/fits.html)** and press **Survey** to see the measurements. Scrub the assembly timeline or switch between **Full** and **Low** to check how the parts meet.
+Open the **[field studies](https://maxliebscher.github.io/KonstruktJS/demo/fits.html)** and press **Survey** to see the measurements. Scrub the assembly timeline or switch between **Full** and **Low** to check how the parts meet.
 
 - Look [under the stone arch](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=canal&view=close), then [edit the bridge](https://maxliebscher.github.io/KonstruktJS/?kind=archBridge&preset=canal) in the studio.
 - Inspect [a portal and a right-angle return](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=terrace&survey=1), follow [a 12.5% grade](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=verge&survey=1) or compare [flat slabs with upright fieldstones](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=caps&survey=1).
@@ -330,7 +337,7 @@ Open [the studio](http://127.0.0.1:4878/), [Sandstone Gorge](http://127.0.0.1:48
 | `npm test` | Tests geometry, joints, terrain contact, hinges, rollers, placement, disposal and TypeScript imports. |
 | `npm run check:catalog` | Sweeps studio controls, slopes and axis limits. Checks coverage in the docs and the gallery. |
 | `npm run check:joints` | Checks exposed coplanar faces across the catalogue, presets and measured layouts. Append `-- canal` to check just the bridge study. |
-| `npm run build` | Writes the studio, seven field studies, three gardens, gorge and minimal scene to `dist/`. |
+| `npm run build` | Writes the studio, eight field studies, three gardens, gorge and minimal scene to `dist/`. |
 | `npm run check:gorge` | Checks bridge and pier traversal, refit animation, temporary path closures, water levels, LOD, mobile layouts and idle rendering. |
 | `npm run qa` | Runs desktop and mobile checks of editing, navigation, motion and idle rendering. Install Chromium with `npx playwright install chromium` first. |
 | `node tools/qa.mjs --dist --exports` | Compares every exported GLB with its source geometry after a build. |

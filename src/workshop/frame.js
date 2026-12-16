@@ -44,6 +44,11 @@ export function workshop(kind,points,options,heightAt = ()=>0) {
       ...(centers.length>2?{axis:centers.map(xyz)}:{})
     })
   }
+  function spout(role,path,r,color,boreDiameter) {
+    const member=tube(role,path,r,color,'metal',low?10:16)
+    member.boreDiameter=boreDiameter
+    return member
+  }
   // Polygon faces have separate hard normals. Sheets have two independently lit sides.
   function sheet(role,faces,color,mat='fabric',twoSided=true) {
     return part(role,mat,color,{type:'sheet',faces:faces.map(face=>face.map(world)),twoSided})
@@ -81,6 +86,6 @@ export function workshop(kind,points,options,heightAt = ()=>0) {
   function deck(role,x,y,z,l,w) {
     return surface(role,rectangle(x,z,l,w).map(([xx,zz])=>[xx,y,zz]))
   }
-  return {L,low,plan,world,rotate,ground,beam,box,tube,sheet,foot,post,connector,surface,rectangle,levels,deck,
+  return {L,low,plan,world,rotate,ground,beam,box,tube,spout,sheet,foot,post,connector,surface,rectangle,levels,deck,
     finish:()=>({plan,group:compile(kind,objects,options.seed??13)})}
 }

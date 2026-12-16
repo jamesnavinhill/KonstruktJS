@@ -100,8 +100,8 @@ function add(group, geometry, name, color = 0xffffff) {
 
 // The split-rail contact solver intersects bottom faces against actual ground
 // triangles. Sample a local grid once, including the offset feet of the riders.
-function snapshot(points, heightAt) {
-  const step = .32, margin = 3;
+function snapshot(points, heightAt, margin = 3) {
+  const step = .32;
   const xs = points.map(p => p.x), zs = points.map(p => p.z);
   const x = Math.min(...xs) - margin, z = Math.min(...zs) - margin;
   const columns = 1 + Math.ceil((Math.max(...xs) + margin - x) / step);
@@ -138,7 +138,7 @@ function recorder(parts) {
   };
 }
 
-function batchParts(group, parts, seed) {
+function batchParts(group, parts, seed, origin) {
   const batches = new Map();
   const triangles = role => (batches.get(role)?.positions.length ?? 0) / 9;
   const colors = { stone: 0x9f9e91, binding: 0x705238, metal: 0x454846, wood: 0xb48b5d, endgrain: 0xd0a776 };
@@ -155,7 +155,7 @@ function batchParts(group, parts, seed) {
     const cutStart = triangles('endgrain');
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     for (const triangle of part.surface) {
-      const role = triangle.endGrain ? 'endgrain' : base;
+      const role = triangle.endGrain && base !== 'metal' ? 'endgrain' : base;
       if (!batches.has(role)) batches.set(role, { positions: [], uvs: [], colors: [] });
       const batch = batches.get(role);
       const p = triangle.points;
@@ -163,7 +163,8 @@ function batchParts(group, parts, seed) {
       const horizontalAxis = Math.abs(n.x) > Math.abs(n.z) ? 'z' : 'x';
       for (let k = 0; k < 3; k++) {
         const v = p[k];
-        batch.positions.push(v.x, v.y, v.z);
+        if (origin) batch.positions.push(v.x-origin.x,v.y-origin.y,v.z-origin.z);
+        else batch.positions.push(v.x,v.y,v.z);
         batch.colors.push(shade, shade, shade);
         if (role === 'endgrain') batch.uvs.push(v[horizontalAxis], v.y);
         else if (vertical) batch.uvs.push(v.y, v[horizontalAxis] + index * .173);
@@ -186,6 +187,7 @@ function batchParts(group, parts, seed) {
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     add(group, geometry, role, colors[role]);
+    if (origin) group.children.at(-1).position.copy(origin);
   }
 }
 
@@ -200,8 +202,9 @@ function measured(points, o, heightAt) {
   const rows = within(o.rows ?? 2, 2, 4, true);
   const height = within(o.height ?? 1.04, .65, 1.5);
   const seed = within(o.seed ?? 7, 0, 0xffffffff, true);
+  const margin = o.layout === 'gate' ? Math.min(4, Math.max(3, distance(...points))) : 3;
   return fitSection(points.map(({x,z})=>({x,z})), o.layout ?? 'bay', o.posts ?? 'both',
-    { form, rows, height, seed, slope:0, measured:true, terrain:heightAt === flat ? null : snapshot(points, heightAt) });
+    { form, rows, height, seed, slope:0, measured:true, terrain:heightAt === flat ? null : snapshot(points, heightAt,margin) });
 }
 
 /** Reuse the audited contact geometry without creating any Three.js resources. */
@@ -213,7 +216,9 @@ function split(group, kind, points, o, heightAt) {
   if (kind === 'post-rail' && (o.layout !== undefined || o.posts !== undefined)) {
     const plan = measured(points, o, heightAt);
     if (!plan.joinery.diagnostics.valid) throw new RangeError('The measured supports do not seat the fence section.');
-    batchParts(group, plan.parts, o.seed ?? 7);
+    const base=plan.joinery.bearings[0].position;
+    const far=Math.max(Math.abs(base.x),Math.abs(base.y),Math.abs(base.z))>=1000;
+    batchParts(group, plan.parts, o.seed ?? 7, far ? base : undefined);
     return plan;
   }
   const type = splitRail[kind];

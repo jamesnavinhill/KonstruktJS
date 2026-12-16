@@ -289,7 +289,7 @@ export function garden(build,recipe,heightAt,green) {
     water=poolWater(build)
     surface=water.mesh
     group.add(surface)
-  } else if(green && plan.waterline) {
+  } else if(green && plan.waterline && !plan.barrel) {
     const poly=new T.Shape(plan.waterline.map(p=>new T.Vector2(p.x,-p.z)))
     const water=new T.ShapeGeometry(poly).rotateX(-Math.PI/2)
     water.translate(0,plan.waterline[0].y,0)

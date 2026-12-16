@@ -86,6 +86,7 @@ export interface FenceJoinery {
   mortises:{member:string;support:string;external:boolean;position:Position;width:number;height:number;depth:number}[]
   contacts:{member:string;support:string;external:boolean;position:Position;gap:number}[]
   hinges:FenceFitting[]; latch?:FenceFitting
+  swing?:{hinge:Position;direction:Position;maxAngle:number;span:number;depth:number;strapDepth:number}
   infill?:{from:Position;to:Position;height:number;normal:Position}
   diagnostics:{valid:boolean;contactCount:number;maxGap:number;minimumGroundGapM:number;triangles:number}
 }
@@ -157,12 +158,17 @@ export interface OptionsByKind {
   livingWillow: Rods & { sprouts?: boolean }
   fascine: Omit<Rods,'height'> & { layers?: number }
   dryStone: Size & { blockLength?: number; courseHeight?: number; batter?: number
-    coping?: boolean | 'flat'; capThickness?: number; capOverhang?: number }
+    coping?: boolean | 'flat'; capThickness?: number; capOverhang?: number
+    /** Interior flat coping joints in metres, measured along the path. */
+    capStations?: readonly number[]
+    /** Target flat slab length in metres, as an alternative to capStations. */
+    capLength?: number }
   gabion: Size & { bay?: number; stoneSize?: number; meshSize?: number }
   boulders: Size & { spacing?: number; sizeVariation?: number; geology?: 'granite'|'limestone'|'sandstone' }
   polygonal: Masonry & { stoneSize?: number; gap?: number }
   courtWall: Masonry & { field?: 'plaster'|'brick'; capStyle?: 'stone'|'tile'; bay?: number; plinthHeight?: number; capOverhang?: number }
   archBridge: Bridge & { rise?: number; railing?: Side; profile?:'timber'|'masonry'
+    springYStart?:number; springYEnd?:number; paving?:boolean
     clearSpan?:number; clearRise?:number; parapet?:'none'|'stone'|'balusters'; parapetHeight?:number }
   suspensionBridge: Bridge & { sag?: number; towerHeight?: number }
   steppingLogs: Rods & { scatter?: number; sizeVariation?: number; heightVariation?: number }
@@ -231,11 +237,15 @@ export interface Part {
   role: string
   material: string
   bounds: {min: Position; max: Position}
+  /** Shared envelope when collision must stay stable across detail levels. */
+  colliderBounds?: {min: Position; max: Position}
   triangleStart?: number
   triangleCount?: number
   /** Optional second range in the endgrain batch, in triangles. */
   cutStart?: number
   cutCount?: number
+  /** Clear aperture across the flats of an open spout, in metres. */
+  boreDiameter?: number
   from?: Position
   to?: Position
   stationStart?: number
@@ -247,7 +257,7 @@ export interface Part {
   terminalSupport?: boolean
   [key: string]: unknown
 }
-export interface Connector { id:string; position:Position; direction:Position; width:number }
+export interface Connector { id:string; position:Position; direction:Position; width:number; boreDiameter?:number }
 export interface Footing { id?:string; position:Position; embed:number }
 export interface Surface { id?:string; role:string; points:Position[]; joint?:boolean; below?:number }
 export interface Guide { id:string; points:Position[]; radius:number; rowHeight?:number; sag?:number; location?:string; row?:number }
@@ -308,7 +318,7 @@ export interface WallFace {
 export interface WallSection<F extends WallFace=WallFace & {plinthTopY:number; brickCourses?:number; brickHeight?:number}> {
   index:number; fromStation:number; toStation:number; topY:number; left:F; right:F
 }
-export interface CrownSpan { from:Position; to:Position; width:number }
+export interface CrownSpan { from:Position; to:Position; width:number; stationStart?:number; stationEnd?:number }
 export interface ParapetPier {
   id:string; end:'start'|'end'|null; station:number; position:Position; width:number; height:number
   capWidth:number; topY:number
@@ -319,7 +329,9 @@ export interface EndPlane {
   flushCut:boolean; support:'terminal'|'shared'|'none'; copingInset:number
 }
 export interface StoneArch {
-  profile:'masonry'; clearSpan:number; clearRise:number; springY:number; crownY:number; springStart:Position; springEnd:Position
+  profile:'masonry'; clearSpan:number; clearRise:number; paving:boolean; springY:number; crownY:number; springStart:Position; springEnd:Position
+  /** Finished road centreline for a host supplying its own paving. */
+  deckLine?:Position[]
   clearOutline:Position[]; soffit:Position[][]; keystoneId:string; fitLift:number; clearanceLift:number; deckCrownY:number
   startStation:number;endStation:number;springYStart:number;springYEnd:number;footingStations:{start:number;end:number}
 }
@@ -371,10 +383,11 @@ export interface Plan<K extends Kind = Kind> {
   deckRise?:number
   planting?: Surface
   waterline?: Position[]
+  barrel?: RainBarrelPlan
   pool?: PoolPlan
   cover?: PoolCover
   passages?: Passage[]
-  gates?: K extends 'yardFence'|'estateFence'|'gardenPortal' ? YardGate[] : {atM:number; widthM:number; leafMode:string; swingDeg:number; position:Position; direction:Position}[]
+  gates?: K extends 'yardFence'|'estateFence'|'gardenPortal'|'post-rail' ? YardGate[] : {atM:number; widthM:number; leafMode:string; swingDeg:number; position:Position; direction:Position}[]
   deckY?: number
   rotunda?:Rotunda
   columns?:Column[]
@@ -404,6 +417,8 @@ export interface Plan<K extends Kind = Kind> {
   copingStyle?:'flat'
   capThickness?:number
   capOverhang?:number
+  capStations?:number[]
+  capLength?:number
   copingWidth?:number
   field?:'plaster'|'brick'
   capStyle?:'stone'|'tile'
@@ -457,6 +472,19 @@ export interface CoverRig {
   dispose():void
 }
 export function createCoverRig(model:Structure<'pool'>):CoverRig
+export interface RainBarrelPlan {
+  base:Position; axis:Position; height:number; fill:number; waterCenter:Position|null
+  sides:number; innerRadii:number[]
+}
+export interface RainBarrelRig {
+  group:Group
+  readonly fill:number
+  readonly waterCenter:Position|null
+  readonly waterline:readonly Position[]
+  setFill(fill:number):void
+  dispose():void
+}
+export function createRainBarrelRig(model:Structure<'rainBarrel'>):RainBarrelRig
 export interface GateRig {
   group: Group
   readonly clearWidth: number
@@ -466,7 +494,7 @@ export interface GateRig {
   setAngles(first:number,second?:number):void
   dispose():void
 }
-export function createGateRig(model:Structure<'yardFence'|'estateFence'|'gardenPortal'>):GateRig
+export function createGateRig(model:Structure<'yardFence'|'estateFence'|'gardenPortal'|'post-rail'>):GateRig
 export interface Placement { id:string; matrix:Matrix4 }
 export interface Collider {
   id:string; role:string; material:string
@@ -474,6 +502,7 @@ export interface Collider {
   matrix:Matrix4; center:Position; size:Position
 }
 export interface SiteData {
+  barrel?:RainBarrelPlan & {up:Position}
   matrix:Matrix4; colliders:Collider[]; waterline:Position[]; cover?:PoolCover
   connectors:Connector[]; guides:Guide[]; footings:Footing[]; surfaces:Surface[]
   passages:Passage[]; fasteners:(Fastener|Hinge)[]; wallAnchors:WallAnchor[]

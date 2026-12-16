@@ -48,7 +48,43 @@ async function start(){
   let study=initialStudy,current,setting=readSetting(study[5])
   let detail=url.searchParams.get('detail')==='low'?'low':'full',survey=url.searchParams.has('survey')
   let cameraView='home',ticks=1000,playing=false,previous=0,rigs=[],labels=[],queued
-  let pending=false,last=-Infinity,saveSetting=false
+  let pending=false,last=-Infinity,saveSetting=false,action=null
+
+  function syncMotion(){
+    const motion=current?.motion
+    if(!motion)return
+    if(motion.value!==undefined){
+      setting=motion.value
+      $('setting').value=setting
+      $('control').querySelector('output').value=setting+study[5][5]
+      labels.at(-1).tag.textContent=motion.label
+    }
+    for(const [i,button] of Array.from($('motion').children).entries()){
+      button.setAttribute('aria-pressed',String(i===action))
+      button.disabled=i!==action&&!motion.allowed(i)
+    }
+  }
+  function actionButtons(){
+    const bar=$('motion')
+    bar.replaceChildren()
+    bar.hidden=!current.motion
+    for(const [i,name] of (current.motion?.names??[]).entries()){
+      const b=document.createElement('button')
+      b.textContent=name
+      b.onclick=()=>{
+        const pause=action===i
+        stop()
+        if(!pause){
+          if(ticks!==1000)seek(1000)
+          action=i
+          previous=performance.now()
+        }
+        syncMotion();invalidate()
+      }
+      bar.append(b)
+    }
+    syncMotion()
+  }
 
   function remember(){
     const save=(key,value)=>value==null?url.searchParams.delete(key):url.searchParams.set(key,value)
@@ -61,6 +97,11 @@ async function start(){
   }
 
   function stop(){
+    if(action!==null){
+      current.motion.stop?.()
+      action=null
+      syncMotion();remember();invalidate()
+    }
     playing=false
     $('play').classList.remove('pause')
     $('play').setAttribute('aria-label','Play assembly')
@@ -73,6 +114,10 @@ async function start(){
   }
   function seek(t){
     if(!current)return
+    if(!rigs.length&&current.motion?.reset){
+      current.motion.reset()
+      syncMotion()
+    }
     if(t===1000)release()
     else if(!rigs.length){
       rigs=current.models.map(m=>{
@@ -91,22 +136,25 @@ async function start(){
   }
   function frame(mode){
     if(!current)return
-    const {view,target,near}=current
+    const {view,target}=current
+    const near=mode==='reverse'?current.reverse:current.near
     cameraView=mode
-    const close=mode==='close'
+    const close=mode==='close'||(mode==='reverse'&&!!near)
+    controls.maxPolarAngle=close&&current.reverse ? Math.PI*.82 : Math.PI*.504
+    controls.minDistance=close&&current.reverse ? .12 : .28
     document.querySelector('main').classList.toggle('inspect',close)
     camera.clearViewOffset()
     camera.fov=close?near[2]:29
     controls.target.fromArray(close?near[1]:target)
     const dir=close?new T.Vector3().fromArray(near[0]).sub(controls.target):new T.Vector3(...view)
-    if(mode==='reverse'){dir.x*=-1;dir.z*=-1}
-    if(close)dir.multiplyScalar(Math.max(1,.86/camera.aspect))
+    if(mode==='reverse'&&!close){dir.x*=-1;dir.z*=-1}
+    if(close)dir.multiplyScalar(current.reverse?1:Math.max(1,.86/camera.aspect))
     else {
       // Fit the real plinth, openings and supports into the free space
       // between the heading and controls, including strong perspective.
       const w=stage.clientWidth,h=stage.clientHeight,short=h<340
-      const top=short?46:Math.min(h*.28,Math.max(108,$('caption').getBoundingClientRect().bottom-stage.getBoundingClientRect().top+9))
-      const bottom=short?48:w<=700?94:69
+      const top=short?46:current.reverse&&w>1040?34:Math.min(h*.28,Math.max(108,$('caption').getBoundingClientRect().bottom-stage.getBoundingClientRect().top+9))
+      const bottom=short?48:w<=950&&current.motion?118:w<=700?94:69
       const slope=Math.tan(camera.fov*Math.PI/360)
       const y=slope*Math.max(.28,(h-top-bottom)/h), x=slope*camera.aspect*.91
       const z=dir.clone().normalize(),right=new T.Vector3().crossVectors(camera.up,z).normalize()
@@ -144,7 +192,7 @@ async function start(){
     for(const m of current.marks.children)if(m.isMesh)
       m.scale.setScalar(m.position.distanceTo(camera.position)*perPixel*4.4)
     const area=stage.getBoundingClientRect()
-    const ui=[...document.querySelectorAll('main section, .tools, .cameras, #metrics')].map(e=>e.getBoundingClientRect())
+    const ui=[...document.querySelectorAll('main section, .tools, .cameras, #metrics, #motion:not([hidden])')].map(e=>e.getBoundingClientRect())
     const rects=[]
     for(const {point,tag} of labels){
       const v=point.clone().project(camera)
@@ -156,7 +204,7 @@ async function start(){
     }
   }
   function render(now){
-    if(now-last<1000/60-.5){requestAnimationFrame(render);return}
+    if(now-last<1000/(action===null?60:30)-.5){requestAnimationFrame(render);return}
     last=now
     if(queued!==undefined){
       const value=queued
@@ -166,10 +214,16 @@ async function start(){
         const label=current.update(value)
         labels.at(-1).tag.textContent=label
         setting=value
+        syncMotion()
       }else show(study,value,false)
     }
     if(saveSetting){remember();saveSetting=false}
-    if(playing){
+    if(action!==null){
+      const more=current.motion.step(action,Math.max(0,Math.min(.08,(now-previous)/1000)))
+      previous=now
+      syncMotion()
+      if(!more)stop()
+    }else if(playing){
       // The first rAF timestamp can precede the click in this same frame.
       const t=Math.min(1000,ticks+Math.max(0,Math.min(.08,(now-previous)/1000))*240)
       previous=now;seek(t)
@@ -179,7 +233,7 @@ async function start(){
     renderer.render(scene,camera)
     document.body.dataset.frames=renderer.info.render.frame
     pending=false
-    if(playing)invalidate(true)
+    if(playing||action!==null)invalidate(true)
   }
   function invalidate(shadows=false){
     if(shadows)renderer.shadowMap.needsUpdate=true
@@ -229,6 +283,14 @@ async function start(){
       else button.removeAttribute('aria-current')
     }
     if(changed||!$('control').children.length||$('setting').value!==String(setting))settings()
+    document.querySelector('.cameras').classList.toggle('named',!!current.views)
+    for(const [i,id] of views.entries()){
+      const title=(current.views??['Fit','Detail','Reverse'])[i]
+      $(id).lastChild.textContent=title
+      $(id).setAttribute('aria-label',title)
+      $(id).title=title
+    }
+    actionButtons()
     if(reset)frame('home')
     seek(changed?1000:ticks)
     return true
@@ -243,7 +305,8 @@ async function start(){
     if(choice){
       for(const value of values)el.add(new Option(value[0].toUpperCase()+value.slice(1),value))
       el.onchange=()=>{
-        if(!show(study,el.value,study[0]==='vines'))el.value=setting
+        const reset=study[0]==='vines'||(study[0]==='canal'&&(el.value==='Road'||setting==='Road'))
+        if(!show(study,el.value,reset))el.value=setting
         remember()
       }
     }else{
@@ -253,8 +316,9 @@ async function start(){
       Object.assign(el,{type:'range',min,max,step})
       out.value=setting+unit
       el.oninput=()=>{
+        const value=+el.value
         stop()
-        queued=+el.value;out.value=queued+unit
+        queued=value;out.value=queued+unit
         invalidate(true)
       }
       el.onchange=()=>{saveSetting=true;invalidate()}
@@ -288,6 +352,7 @@ async function start(){
   $('progress').oninput=()=>{stop();seek(+$('progress').value)}
   $('play').onclick=()=>{
     if(playing){stop();return}
+    stop()
     if(ticks===1000)seek(0)
     previous=performance.now();playing=true
     $('play').classList.add('pause')

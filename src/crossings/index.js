@@ -26,8 +26,8 @@ function settings(kind, input) {
     return value
   }
   const options = { detail: choice('detail', ['full', 'low']), seed: input.seed ?? 7 }
+  const masonryArch = kind === 'archBridge' && input.profile === 'masonry'
   for (const [key, [initial, min, max]] of Object.entries(controls[kind])) {
-    const masonryArch = kind === 'archBridge' && input.profile === 'masonry'
     if (masonryArch && key === 'deckRise') {
       // Masonry landings are surveyed dimensions, not timber UI control
       // values. Preserve the requested measurement exactly.
@@ -40,7 +40,10 @@ function settings(kind, input) {
     }
     const value = input[key] === undefined ? initial : input[key]
     if (!Number.isFinite(value)) throw new TypeError('Expected a finite value for ' + key + '.')
-    options[key] = Math.min(max, Math.max(min, value))
+    if (masonryArch && key === 'width') {
+      if (value < min || value > 6) throw new RangeError('Choose a masonry bridge width from 0.8 to 6 m.')
+      options.width = value
+    } else options[key] = Math.min(max, Math.max(min, value))
   }
   if (kind === 'archBridge') {
     options.profile = choice('profile', ['timber', 'masonry'])
@@ -53,6 +56,7 @@ function settings(kind, input) {
       if (!Number.isFinite(options.clearRise) || options.clearRise <= 0 || options.clearRise > 50)
         throw new RangeError('Use a positive clearRise in metres for a masonry arch.')
       if (input.clearSpan !== undefined) options.clearSpan = distance(input.clearSpan, 'clearSpan')
+      options.paving = choice('paving', [true, false])
       options.parapet = choice('parapet', ['stone', 'balusters', 'none'])
       options.parapetHeight = input.parapetHeight ?? .52
       if (!Number.isFinite(options.parapetHeight) || options.parapetHeight < .25 || options.parapetHeight > 1.3)
@@ -67,7 +71,8 @@ function settings(kind, input) {
     options.infill = choice('infill', ['net', 'rails'])
     options.rows = Math.round(options.rows)
   }
-  if (options.width) for (const key of ['startY', 'endY']) {
+  const elevations = masonryArch ? ['startY', 'endY', 'springYStart', 'springYEnd'] : ['startY', 'endY']
+  if (options.width) for (const key of elevations) {
     if (input[key] === undefined) continue
     if (!Number.isFinite(input[key]) || Math.abs(input[key]) > 1e5) {
       throw new TypeError('Expected an absolute local elevation for ' + key + '.')

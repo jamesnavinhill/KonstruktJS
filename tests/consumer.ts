@@ -1,10 +1,18 @@
 import {Matrix4} from 'three'
+import {createRainBarrelRig} from 'konstruktjs'
 import {planFenceSection,buildWireRun,planWireRun,type WireAnchor} from 'konstruktjs'
 import {createAssemblyRig,type AssemblyStep} from 'konstruktjs'
 import {createWetness as wetGPU} from 'konstruktjs/webgpu'
 import {createTerrainMesh,createWalkSurface,createWetness,type Terrain} from 'konstruktjs'
 import {createCoverRig,createGateRig,prepareStructure,describePlacement,spanBetween,approachTo,axisLimits,buildStructure,createFinishes,kinds,type Kind} from 'konstruktjs'
 const path = [{x:0,z:0},{x:8,z:0}] as const
+const barrel=buildStructure('rainBarrel',[{x:0,z:0},{x:.74,z:0}],{pipe:true,style:'steel'})
+const tank=createRainBarrelRig(barrel)
+tank.setFill(.72)
+const surfaceY:number|undefined=tank.waterCenter?.y
+const bore:number|undefined=barrel.plan.connectors?.find(c=>c.id==='discharge')?.boreDiameter
+const tankUp:number|undefined=describePlacement(barrel.plan).barrel?.up.y
+tank.dispose();barrel.dispose()
 const wireAnchors:WireAnchor[]=[
   {id:'p',mount:'pole',position:{x:1,y:0,z:2},height:4},
   {id:'w',mount:'wall',position:{x:7,y:3,z:1},normal:{x:-1,y:0,z:0}}
@@ -16,6 +24,11 @@ createAssemblyRig(span).dispose()
 span.dispose()
 const fitPoints=[{x:0,z:0},{x:1.72,z:0}]
 const leaf=planFenceSection(fitPoints,{layout:'gate',posts:'none'})
+const section=buildStructure('post-rail',fitPoints,{layout:'gate',posts:'none'})
+const swing=createGateRig(section)
+swing.setAngles(leaf.swing?.maxAngle??0)
+const gateOpening:number|undefined=section.plan.gates?.[0].width
+swing.dispose();section.dispose()
 const band:number=leaf.hinges[0].position.y
 const bay=buildStructure('post-rail',fitPoints,{layout:'bay',height:.803,rows:2,posts:'start'})
 const mortise:number|undefined=bay.plan.joinery?.mortises[0].height
@@ -24,10 +37,19 @@ const pierWidth:number|undefined=parapet.plan.piers?.[0].capWidth
 const capped=buildStructure('dryStone',path,{coping:'flat',capThickness:.11,capOverhang:.05,height:.66,width:.46})
 const capWidth:number|undefined=capped.plan.crowns?.[0].width
 capped.dispose()
+const measuredCaps=buildStructure('dryStone',path,{coping:'flat',capStations:[.7,1.3,1.9] as const})
+const actualJoints:number[]|undefined=measuredCaps.plan.capStations
+const firstJoint:number|undefined=describePlacement(measuredCaps.plan).crowns?.[0].stationEnd
+measuredCaps.dispose()
+buildStructure('dryStone',path,{coping:'flat',capLength:.67}).dispose()
 // @ts-expect-error Flat caps are specific to dry stone.
 buildStructure('polygonal',path,{coping:'flat'})
 const canal=buildStructure('archBridge',path,{profile:'masonry',width:2,clearSpan:4,clearRise:.36})
 const spring:number|undefined=canal.plan.arch?.springStart.y
+const underpass=buildStructure('archBridge',path,{profile:'masonry',width:5.373,clearSpan:3.78,clearRise:1.621,
+  startY:.09,endY:.09,springYStart:-4.17,springYEnd:-4.17,paving:false})
+const roadByHost:boolean|undefined=underpass.plan.arch?.paving
+underpass.dispose()
 const join=prepareStructure('vineyardWall',path,{ends:{start:{flushCut:true,support:'shared'}}})
 const plane:number|undefined=join.plan.endPlanes?.start?.bearingY
 const canopy=buildStructure('vineArbor',path,{mount:'wall',projection:.76,mountHeight:2.52,bracketStations:[.2,2.7,5.3,7.8]})

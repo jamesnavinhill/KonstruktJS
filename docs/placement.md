@@ -71,7 +71,7 @@ For an `InstancedMesh` raycast, use `row.ids[hit.instanceId]` for the plot ID. C
 
 | Output | Meaning |
 | --- | --- |
-| `colliders` | One conservative member box per included solid. Its matrix maps a centred unit cube into the placement frame. `center` is placed, `size` uses local axes. Thin, zero-volume faces are skipped. The optional predicate receives each part. |
+| `colliders` | One conservative member box per included solid. Its matrix maps a centred unit cube into the placement frame. `center` is placed, `size` uses local axes. Thin, zero-volume faces are skipped. The optional predicate receives each part. Flat-capped dry stone uses the shared `colliderBounds` of both detail levels for its chipped stones. |
 | `openings` | Gate or arch thresholds with placed `position` and unit `direction`. Arches add placed `spring` and `crown`. Dimensions, station distances and scalar Y fields remain local. Yard gates include placed leaf hinges and tips, opening width and measured clearance. |
 | `connectors` | Placement positions, outward directions, widths and IDs of compatible attachments. |
 | `fasteners`, `wallAnchors` | Positions and directions of bolts, gate pins and guide eyes. The `mountPoint` of a wire fastener is also transformed. |
