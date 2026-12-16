@@ -155,6 +155,34 @@ test('Timing, host transforms, disposal and bad input leave the static model int
   m.dispose()
   assert.equal(foreign,2)
 })
+test('Pool lining seats from bottom to top and wound slats follow the roll',()=>{
+  const m=buildStructure('pool',[{x:-3,z:1},{x:4,z:3}],{cover:'slatted',progress:.49})
+  const rig=createAssemblyRig(m)
+  const starts=match=>m.plan.parts.flatMap((p,i)=>match(p)?[rig.steps[i].start]:[])
+  const band=starts(p=>p.role==='waterline-band')
+  const upper=starts(p=>p.role==='lining'&&p.bounds.min.y>m.plan.pool.waterY)
+  assert.equal(upper.length,4)
+  assert.equal(band.length,4)
+  assert.ok(Math.max(...band)<Math.min(...upper))
+  let flat=0, wound=0, previous=-1
+  for(const [i,p] of m.plan.parts.entries()){
+    if(p.role!=='cover-slat')continue
+    const step=rig.steps[i]
+    assert.ok(step.start>previous)
+    previous=step.start
+    if(p.from.y>m.plan.cover.tip.y+1e-6){
+      assert.equal(step.lift,0)
+      wound++
+    }else{
+      assert.ok(step.lift>0)
+      flat++
+    }
+  }
+  assert.ok(wound&&flat)
+  rig.dispose()
+  m.dispose()
+})
+
 test('A pool placement transforms the leading slat, winding axis origin and travel direction once',()=>{
   const pool=buildStructure('pool',[{x:-3,z:1},{x:4,z:3}],{cover:'slatted',progress:.49})
   const m=new Matrix4().makeRotationZ(.5).setPosition(870,-5,83)

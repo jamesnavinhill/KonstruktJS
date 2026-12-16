@@ -288,14 +288,18 @@ export function compileBoardwalk(THREE, plan) {
     const joch = { station: frame.station };
     const kopfY = frame.y - traegerHoehe + 0.008;
     if (bearerHeight) transverse(frame, halfSpan, kopfY, bearerHeight, 0.14, 'jochbalken');
+    // The piles enter the bearer as short housed heads. This buries their end
+    // caps in the beam while leaving the bearing sections joined in the same
+    // construction station.
+    const kopfEinbindungM = bearerHeight > 0 ? Math.min(0.012, bearerHeight * 0.08) : 0;
     for (const side of [-1, 1]) {
-      const p = frame.at(side * halfSpan, kopfY);
+      const p = frame.at(side * halfSpan, kopfY - kopfEinbindungM);
       const groundY = grundUnter(p);
       const fussY = groundY - Math.max(0.12, stuetzStaerke);
       tiefsteStuetze = Math.min(tiefsteStuetze, fussY);
-      hoechsteStelze = Math.max(hoechsteStelze, kopfY - fussY);
+      hoechsteStelze = Math.max(hoechsteStelze, p.y - fussY);
       joch[side < 0 ? 'links' : 'rechts'] = {
-        x: p.x, z: p.z, fussY, kopfY, groundY, gierung: Math.atan2(frame.tangent.x, frame.tangent.z)
+        x: p.x, z: p.z, fussY, kopfY: p.y, groundY, gierung: Math.atan2(frame.tangent.x, frame.tangent.z)
       };
     }
     fachwerkJoche.push(joch);

@@ -25,7 +25,7 @@ function fanlight(f,frame,p) {
   if(!f.low) {
     const radius=Math.min(.14,w*.1)
     f.tube('fan-arc',stations(0,Math.PI,16).map(t=>at(Math.cos(t)*radius,y+Math.sin(t)*radius,.014)),.011,iron)
-    f.tube('fan-boss',[at(0,y,-.035),at(0,y,.045)],.049,brass,'metal',12)
+    f.tube('fan-boss',[at(0,y,-.045),at(0,y,.045)],.049,brass,'metal',12)
   }
 }
 
@@ -36,10 +36,10 @@ function lining(f,frame,p,count) {
     const seat=offset=>i?p.width-offset:offset
     const [x,,z]=frame.pos(seat(.023),0)
     const bottom=Math.min(p.sillY-.02,f.ground(x,z)-.025)
-    const strip=(role,s,w,d)=>f.beam(role,frame.pos(seat(s),bottom),frame.pos(seat(s),p.springY),
+    const strip=(role,s,w,d,inset=0)=>f.beam(role,frame.pos(seat(s),bottom+inset),frame.pos(seat(s),p.springY-inset),
       w,d,iron,'metal',frame.tangent)
     strip('hinge-lining',.020,.054,.082)
-    if(!f.low)strip('lining-bead',.056,.020,.034)
+    if(!f.low)strip('lining-bead',.055,.020,.028,.006)
   }
 }
 
@@ -53,8 +53,9 @@ function doorFrame(f,o,leaf,frame,pos,grade) {
   for(const s of [start+stile/2,end-stile/2])
     f.beam('door-stile',pos(s),pos(s,h),stile,.058,finish,material,frame.tangent)
   const lo=.15*h,hi=.83*h
-  rail('door-rail',.044,.088)
-  rail('door-rail',h-.034,.068)
+  // Leave the ends of the stiles visible beyond the two outer rails.
+  rail('door-rail',.048,.088)
+  rail('door-rail',h-.038,.068)
   for(const y of [lo,hi])rail('door-rail',y,.047)
   const w=Math.max(2,Math.round(span/(timber?.105:.095)))
   const x=i=>start+stile+span*(i+.5)/w
@@ -63,7 +64,10 @@ function doorFrame(f,o,leaf,frame,pos,grade) {
     for(const y of [lo+.051,hi-.051])rail('raised-bead',y,.018,.046)
   } else {
     const base=h*.30
-    rail('kick-plate',(base+.075)/2,base-.075,.026)
+    // Let the lower panel run behind the hinge rail, seated in the
+    // foot and bar rail. Its buried ends stop just inside both stiles.
+    const bottom=.048+.088/2-.002,top=base-.045/2+.002,mid=(bottom+top)/2
+    f.beam('kick-plate',pos(start+stile-.003,mid),pos(end-stile+.003,mid),top-bottom,.026,finish,material)
     rail('door-rail',base,.045)
     pair(w,i=>{
       const s=x(i)

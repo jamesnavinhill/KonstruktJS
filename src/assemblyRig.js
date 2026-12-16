@@ -13,7 +13,7 @@ function batchesFor({group,plan},steps) {
   const batches=new Map()
   for(const mesh of group.children) {
     const g=mesh.geometry
-    if(!mesh.isMesh||mesh.isInstancedMesh||!mesh.material?.isMaterial||
+    if(!mesh.isMesh||(mesh.isInstancedMesh&&plan.kind!=='wireRun')||!mesh.material?.isMaterial||
       !g?.attributes.position||g.attributes.position.itemSize!==3||batches.has(mesh.name))
       throw new TypeError('Expected the original structure batches.')
     batches.set(mesh.name,{mesh,ranges:[],end:0,lastVertex:-1})
@@ -49,21 +49,53 @@ function batchesFor({group,plan},steps) {
     for(const [i,p] of plan.parts.entries()){
       // Single stone meshes carry a kind-specific name, e.g. wall-stone.
       const batch=batches.get(p.material)??(batches.size===1&&p.material==='stone'?batches.values().next().value:null)
+      if(batch?.mesh.isInstancedMesh){
+        if(p.instanceIndex!==batch.end++)throw new TypeError('Invalid assembly instance order.')
+        batch.ranges.push({step:steps[i],index:p.instanceIndex})
+        continue
+      }
       add(batch,steps[i],p.triangleStart,p.triangleCount)
       if(p.cutCount)add(batches.get('endgrain'),steps[i],p.cutStart,p.cutCount)
     }
   }
   for(const {mesh,end} of batches.values()){
     const g=mesh.geometry
-    if(end!==(g.index?.count??g.attributes.position.count))
+    if(end!==(mesh.isInstancedMesh?mesh.count:(g.index?.count??g.attributes.position.count)))
       throw new TypeError('Incomplete assembly triangle ranges for '+mesh.name+'.')
   }
   return batches
 }
 
-function layer({mesh,ranges}) {
+// A run's fittings share one geometry. Reveal a sorted prefix of transforms
+// and restore the caller's instance indices at the last frame.
+function instances({mesh,ranges},up) {
+  const copy=mesh.clone(false), matrices=copy.instanceMatrix
+  const rest=matrices.array.slice()
+  matrices.setUsage(DynamicDrawUsage)
+  ranges.sort((a,b)=>a.step.start-b.step.start)
+  function set(t) {
+    let count=0
+    if(t===1){matrices.array.set(rest);count=ranges.length}
+    else for(const {step:{start,duration,lift},index} of ranges){
+      if(t<=start)break
+      const shift=t>=start+duration?0:lift*(1-(t-start)/duration)**2
+      const i=16*count++
+      matrices.array.set(rest.subarray(index*16,index*16+16),i)
+      matrices.array[i+12]+=up.x*shift
+      matrices.array[i+13]+=up.y*shift
+      matrices.array[i+14]+=up.z*shift
+    }
+    copy.count=count
+    copy.boundingBox=copy.boundingSphere=null
+    matrices.needsUpdate=true
+  }
+  return {copy,set}
+}
+
+function layer({mesh,ranges},up) {
+  if(mesh.isInstancedMesh)return instances({mesh,ranges},up)
   const copy=mesh.clone(false)
-  const source=mesh.geometry, rest=source.attributes.position.array
+  const source=mesh.geometry, rest=up?source.attributes.position.array.slice():source.attributes.position.array
   const g=copy.geometry=source.clone()
   const position=g.attributes.position
   position.setUsage(DynamicDrawUsage)
@@ -84,7 +116,7 @@ function layer({mesh,ranges}) {
   }
   if(!g.boundingBox)g.computeBoundingBox()
   const {min,max}=g.boundingBox
-  const bottom=min.y, top=max.y
+  const bottom=min.clone(), top=max.clone()
   let finished
   // Restore source draw order at the endpoint too. Coplanar seams can
   // otherwise change a few pixels when swapping back to the static mesh.
@@ -101,8 +133,11 @@ function layer({mesh,ranges}) {
       else for(let j=r.from;j<r.to;j++)dst[start+j-r.from]=j
     }
     g.index.needsUpdate=true
-    min.y=bottom+(complete?0:low)
-    max.y=top+(complete?0:high)
+    min.copy(bottom);max.copy(top)
+    if(!complete)for(const axis of ['x','y','z']){
+      const n=up?up[axis]:Number(axis==='y')
+      min[axis]+=Math.min(low*n,high*n);max[axis]+=Math.max(low*n,high*n)
+    }
     g.boundingSphere=g.boundingBox.getBoundingSphere(g.boundingSphere??new Sphere())
   }
 
@@ -115,7 +150,12 @@ function layer({mesh,ranges}) {
       const offset=t<=start||t>=start+duration?0:lift*(1-(t-start)/duration)**2
       if(offset===r.offset)continue
       r.offset=offset
-      for(let j=r.lo*3+1;j<=r.hi*3+1;j+=3)position.array[j]=rest[j]+offset
+      if(up)for(let j=r.lo*3;j<=r.hi*3;j+=3){
+        position.array[j]=rest[j]+up.x*offset
+        position.array[j+1]=rest[j+1]+up.y*offset
+        position.array[j+2]=rest[j+2]+up.z*offset
+      }
+      else for(let j=r.lo*3+1;j<=r.hi*3+1;j+=3)position.array[j]=rest[j]+offset
       min=Math.min(min,r.lo)
       max=Math.max(max,r.hi)
     }
@@ -150,7 +190,7 @@ export function createAssemblyRig(model,options={}) {
   const steps=assemblyOrder(model,options)
   const batches=batchesFor(model,steps)
   const group=model.group.clone(false)
-  const layers=Array.from(batches.values(),layer)
+  const layers=Array.from(batches.values(),b=>layer(b,model.plan.kind==='wireRun'?model.plan.up:null))
   for(const {copy} of layers)group.add(copy)
   const ends=steps.map(s=>s.start+s.duration).sort((a,b)=>a-b)
   let progress,placed=0,disposed=false
@@ -167,7 +207,7 @@ export function createAssemblyRig(model,options={}) {
     if(disposed)return
     disposed=true
     group.removeFromParent()
-    for(const {copy} of layers)copy.geometry.dispose()
+    for(const {copy} of layers)if(copy.isInstancedMesh)copy.dispose();else copy.geometry.dispose()
   }
   setProgress(initial)
   return {group,steps,total:steps.length,get progress(){return progress},get placed(){return placed},setProgress,dispose}

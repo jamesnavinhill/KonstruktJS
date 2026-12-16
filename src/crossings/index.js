@@ -27,11 +27,40 @@ function settings(kind, input) {
   }
   const options = { detail: choice('detail', ['full', 'low']), seed: input.seed ?? 7 }
   for (const [key, [initial, min, max]] of Object.entries(controls[kind])) {
+    const masonryArch = kind === 'archBridge' && input.profile === 'masonry'
+    if (masonryArch && key === 'deckRise') {
+      // Masonry landings are surveyed dimensions, not timber UI control
+      // values. Preserve the requested measurement exactly.
+      if (input[key] !== undefined) {
+        if (!Number.isFinite(input[key]) || Math.abs(input[key]) > 1e5)
+          throw new TypeError('Expected a finite value for deckRise.')
+        options[key] = input[key]
+      }
+      continue
+    }
     const value = input[key] === undefined ? initial : input[key]
     if (!Number.isFinite(value)) throw new TypeError('Expected a finite value for ' + key + '.')
     options[key] = Math.min(max, Math.max(min, value))
   }
-  if (kind === 'archBridge') options.railing = choice('railing', ['both', 'left', 'right', 'none'])
+  if (kind === 'archBridge') {
+    options.profile = choice('profile', ['timber', 'masonry'])
+    options.railing = choice('railing', ['both', 'left', 'right', 'none'])
+    if (options.profile === 'masonry') {
+      // Masonry landings stay close to bank level by default. `clearRise`
+      // shapes the opening; it is not folded into this measured endpoint rise.
+      if (input.deckRise === undefined) options.deckRise = .08
+      options.clearRise = input.clearRise ?? .55
+      if (!Number.isFinite(options.clearRise) || options.clearRise <= 0 || options.clearRise > 50)
+        throw new RangeError('Use a positive clearRise in metres for a masonry arch.')
+      if (input.clearSpan !== undefined) options.clearSpan = distance(input.clearSpan, 'clearSpan')
+      options.parapet = choice('parapet', ['stone', 'balusters', 'none'])
+      options.parapetHeight = input.parapetHeight ?? .52
+      if (!Number.isFinite(options.parapetHeight) || options.parapetHeight < .25 || options.parapetHeight > 1.3)
+        throw new RangeError('Choose a parapetHeight from 0.25 to 1.3 m.')
+      if (options.parapet === 'balusters' && options.parapetHeight < .38)
+        throw new RangeError('Choose a parapetHeight of at least 0.38 m for stone balusters.')
+    }
+  }
   if (options.width) for (const key of ['freeboard','headroom'])
     if (input[key] !== undefined) options[key] = distance(input[key],key)
   if (kind === 'ropeRail') {

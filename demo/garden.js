@@ -169,7 +169,7 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
     return half+Math.max(along,across)-copingWidth
   }):((x,z)=>alongPath(points,x,z))
   const sample=()=>[cx+(rand()-.5)*(w-.055),cz+(rand()-.5)*(d-.055)]
-  const lowBorder=['rotunda','wattle','hurdle','deadHedge','livingWillow','fascine','steppingLogs','ropeRail','boulders','dryStone','polygonal','gabion','hedge','pool','poolCoping','bench','lounge','ladder','climbingNet','sandbox','balanceBeam','slide','table','raisedBed','planter','yardFence','rainBarrel','compostBin','courtWall','arcade','vineyardWall','gardenPortal','balustrade','estateFence','terraceRail','wireTrellis','bedEdge'].includes(kind)
+  const lowBorder=!!plan.arch||['rotunda','wattle','hurdle','deadHedge','livingWillow','fascine','steppingLogs','ropeRail','boulders','dryStone','polygonal','gabion','hedge','pool','poolCoping','bench','lounge','ladder','climbingNet','sandbox','balanceBeam','slide','table','raisedBed','planter','yardFence','rainBarrel','compostBin','courtWall','arcade','vineyardWall','gardenPortal','balustrade','estateFence','terraceRail','wireTrellis','bedEdge'].includes(kind)
   const patches=[]
   if(kind==='pergola'&&points.length===2&&points[0].z===0)for(const p of plan.parts.filter(p=>p.art==='pfosten'))patches.push([p.x,p.z+Math.sign(p.z)*.46])
   for(let i=0;i<65 && patches.length<15;i++) {

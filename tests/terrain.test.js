@@ -1,11 +1,48 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BoxGeometry, Matrix4, Mesh } from 'three'
+import { BoxGeometry, Matrix4, Mesh, Raycaster, Vector3 } from 'three'
 import { buildStructure, createTerrainMesh, createWalkSurface, describePlacement, prepareStructure } from 'konstruktjs'
 
 const span = [{x:-6,z:0},{x:6,z:0}]
 const river = {heightAt:(x,z)=>Math.max(-3+.08*z, .58*Math.abs(x)-3), waterAt:x=>Math.abs(x)<5.4?0:null}
 const near = (a,b) => assert.ok(Math.abs(a-b)<1e-5, a+' and '+b)
+test('a stone arch has one walking floor and an independent ceiling, including rotated copies',()=>{
+  const approach=[{x:-3,z:0},{x:3,z:0}]
+  const canal={heightAt:x=>Math.abs(x)<1.8?-.8:0,waterAt:x=>Math.abs(x)<1.8?-.08:null}
+  const opts={profile:'masonry',width:2,clearSpan:3.6,clearRise:.55,deckRise:.1}
+  const matrix=new Matrix4().makeRotationY(.72).setPosition(12,2,-7)
+  let baseline
+  for(const detail of ['full','low']){
+    const m=buildStructure('archBridge',approach,{...opts,detail},canal)
+    const walk=createWalkSurface(canal,{bodyHeight:1.1})
+    walk.add('arch',m.plan)
+    const ray=new Raycaster(new Vector3(),new Vector3(0,1,0)), samples=[]
+    for(let i=-16;i<=16;i++){
+      const x=i/10
+      const under=walk.sample(x,0,-.8)
+      assert.equal(under.source,'terrain')
+      ray.ray.origin.set(x,-.8,0)
+      const hit=ray.intersectObject(m.group)[0]
+      assert.ok(hit && Math.abs(under.headroom-hit.distance)<.012,'intrados at '+x)
+      samples.push(under.headroom)
+      const deck=walk.sample(x,0)
+      assert.ok(m.plan.parts.some(p=>p.id===deck.partId && p.role==='paving'))
+      assert.equal(deck.blocked,false)
+    }
+    if(baseline)assert.deepEqual(samples,baseline)
+    baseline=samples
+    assert.equal(walk.sample(0,0,-.8).blocked,false)
+    assert.equal(walk.sample(1.6,0,-.8).blocked,true)
+    assert.equal(walk.sample(2.2,0,0).headroom,0)
+    const placed=describePlacement(m.plan,matrix)
+    const moved=createWalkSurface(()=>1.2)
+    moved.add('arch',placed)
+    near(moved.sample(12,-7,1.2).headroom,walk.sample(0,0,-.8).headroom)
+    near(placed.arch.deckCrownY,m.plan.arch.deckCrownY+2)
+    near(placed.arch.crownY,m.plan.arch.crownY+2)
+    m.dispose()
+  }
+})
 test('a terrain provider can read the current gauge through its own methods',()=>{
   class Reach {
     bed=-3

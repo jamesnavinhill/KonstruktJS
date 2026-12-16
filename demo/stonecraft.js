@@ -13,7 +13,10 @@ export const stonecraft = [
     range('blockLength', 'Stone length', 0.44, 0.24, 0.82, 0.02),
     range('courseHeight', 'Course height', 0.17, 0.10, 0.28, 0.01),
     range('batter', 'Taper', 0.18, 0, 0.30, 0.01, ''),
-    { key: 'coping', label: 'Upright coping', value: true },
+    { ...choice('coping', 'Coping', true, true, 'flat', false),
+      labels: ['Upright stones', 'Flat slabs', 'None'] },
+    range('capThickness', 'Slab thickness', .11, .07, .16, .01),
+    range('capOverhang', 'Slab overhang', .05, 0, .12, .01),
     ...finish(17),
   ], 0.90],
   ['gabion', 'Gabion', 'Stonecraft', 5.4, [

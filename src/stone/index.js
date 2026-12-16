@@ -3,6 +3,7 @@ import { threshold } from '../apertures.js';
 import { addStone, compileStone } from './ashlar.js';
 import { preparePath } from './path.js';
 import { routeSections, terrainAt } from './route.js';
+import { planParapet } from './parapet.js';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const option = (value, fallback, min, max) => clamp(Number.isFinite(value) ? value : fallback, min, max);
@@ -69,6 +70,9 @@ function runs(length, target, stagger, visit, closed = false) {
 }
 
 function planWall(site, options) {
+  if (options.profile === 'parapet') return planParapet(site, options, block);
+  if (options.profile !== undefined && options.profile !== 'coursed')
+    throw new RangeError('Choose a coursed or parapet wall.');
   const { plan, length } = site;
   const half = plan.width / 2;
   const height = option(options.height, 1.15, 0.35, 4);

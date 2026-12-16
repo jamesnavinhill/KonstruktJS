@@ -76,6 +76,14 @@ export function example(kind,preset) {
 }
 export const terrain = (slope,kind) => (x,z=0) => x*slope/100+(kind==='courtWall'?z*.25:0)+(kind==='hillside'?Math.min(1.3,Math.max(0,(x+1.4)*.43)):0)
 export const visible = (field,o) => {
+  if('capThickness' in o && ['capThickness','capOverhang'].includes(field.key))return o.coping==='flat'
+  if('clearSpan' in o){
+    if(['rise','railingHeight','bay','plankWidth','gap'].includes(field.key))
+      return o.profile==='timber'&&(field.key!=='railingHeight'||o.railing!=='none')
+    if(['clearSpan','clearRise'].includes(field.key))return o.profile==='masonry'
+    if(['parapet','parapetHeight'].includes(field.key))
+      return o.profile==='masonry'&&o.railing!=='none'&&(field.key!=='parapetHeight'||o.parapet!=='none')
+  }
   if (field.key==='gateWidth'||field.key==='gateAngle') return !!o.gate&&o.gate!=='none'
   if(field.key==='gap'&&o.style==='paddock')return false
   if(field.key==='rows'&&['picket','stake','board','paddock'].includes(o.style))return o.style==='paddock'

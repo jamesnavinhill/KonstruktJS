@@ -134,9 +134,16 @@ export function build(kind, points, options = {}, heightAt = () => 0, site) {
   const width = trellis ? 0.4 : pergola ? clamp(options.width ?? 2.2, 1.8, 5)
     : stairs ? clamp(options.width ?? 1.4, 0.5, 3) : clamp(options.width ?? 1.6, 0.5, 4);
   if (!Number.isFinite(width)) throw new TypeError('Expected a finite structure width.');
-  const path = prepareConstructionCenterline(points, { widthM: width, allowClosure: true, densify });
-  checkPath(path, width);
-  roundBends(path, width);
+  const supportWidth = pergola ? options.supportWidth ?? width : width;
+  if (pergola && (!Number.isFinite(supportWidth) || supportWidth < .8 || supportWidth > 5))
+    throw new RangeError('Choose a supportWidth from 0.8 to 5 m.');
+  if (pergola && options.postWidth !== undefined &&
+      (!Number.isFinite(options.postWidth) || options.postWidth < .12 || options.postWidth > .26))
+    throw new RangeError('Choose a postWidth from 0.12 to 0.26 m.');
+  const pathWidth = Math.max(width, supportWidth);
+  const path = prepareConstructionCenterline(points, { widthM: pathWidth, allowClosure: true, densify });
+  checkPath(path, pathWidth);
+  roundBends(path, pathWidth);
   if (stairs && path.closed) throw new RangeError('Stairs need distinct start and end points.');
   const centerline = path.compilerReadyPoints;
   const terrainAt = (x, z) => {
@@ -150,6 +157,8 @@ export function build(kind, points, options = {}, heightAt = () => 0, site) {
   if (pergola || trellis) {
     const settings = {
       breiteM: width,
+      supportWidthM: supportWidth,
+      pfostenM: options.postWidth,
       lichteHoeheM: trellis ? 3.4 : options.height ?? 2.5,
       zielJochM: options.bay ?? (trellis ? 2.4 : 2.6),
       dachRasterM: options.spacing ?? 0.7,
@@ -165,7 +174,8 @@ export function build(kind, points, options = {}, heightAt = () => 0, site) {
     const result = kompilierePergola(THREE, frame);
     mesh(group, result.holzGeometry, 'wood');
     mesh(group, result.mauerGeometry, 'stone');
-    return { group, plan: { ...plan, frame, parts: nameParts(result.bauteile), bays: frame.jochAnzahl } };
+    return { group, plan: { ...plan, frame, parts: nameParts(result.bauteile), bays: frame.jochAnzahl,
+      ...(pergola ? { supportWidth, clearWidth:frame.clearWidthM, supportAxes:frame.supportAxes } : {}) } };
   }
 
   const supportProfile = centerline.map(p => terrainAt(p.x, p.z));

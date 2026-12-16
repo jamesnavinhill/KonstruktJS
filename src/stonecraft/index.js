@@ -9,6 +9,7 @@ import { arcade } from './arcade.js';
 import { vineyardWall } from './vineyard.js';
 import { terraceRail } from './rail.js';
 import { courtWall } from './court.js';
+import { configureEndJoints, finishEndJoints } from './joints.js';
 
 const profiles = {
   arcade: [arcade, [0.52, 0.32, 0.95], [3.25, 1.65, 4.8]],
@@ -21,6 +22,7 @@ const profiles = {
   polygonal: [polygonal, [0.42, 0.22, 1.0], [1.45, 0.50, 2.6]],
   courtWall: [courtWall, [0.34, 0.22, 0.70], [1.55, 0.65, 2.6]],
 };
+const jointProfiles = new Set(['arcade', 'vineyardWall', 'balustrade']);
 
 export function build(kind, points, options = {}, heightAt = () => 0) {
   if (!Object.hasOwn(profiles, kind)) throw new RangeError('Unknown stonecraft profile.');
@@ -30,13 +32,15 @@ export function build(kind, points, options = {}, heightAt = () => 0) {
   if (!['low', 'full'].includes(detail)) throw new RangeError('Choose low or full stone detail.');
   const { anchors, closed, length, at } = preparePath(points, width);
   const plan = { kind, width, height, detail, length, anchors, closed, seed: options.seed ?? 1, parts: [] };
+  const joints = jointProfiles.has(kind) ? configureEndJoints(plan, options) : null;
   function ground({ x, z }) {
     const y = heightAt(x, z);
     if (!Number.isFinite(y)) throw new TypeError('heightAt(x, z) must return a finite height in metres.');
     return y;
   }
   const start = at(0);
-  const builder = assembler(plan, new Vector3(start.x, ground(start), start.z));
+  const builder = assembler(plan, new Vector3(start.x, ground(start), start.z),
+    joints?.start.flushCut || joints?.end.flushCut);
   const site = { plan, at, ground, member: builder.member };
   generate(site, options);
   if (plan.portal) {
@@ -51,5 +55,6 @@ export function build(kind, points, options = {}, heightAt = () => 0) {
       parapet(site, {style, height, bay, width: Math.min(.34, width * .73), stone: plan.finish === 'rubble' ? 'limestone' : 'travertine', spheres: false}, plan.crowns);
     } else terraceRail(site, {style, height, bay}, plan.crowns);
   }
-  return builder.finish();
+  const result = builder.finish();
+  return jointProfiles.has(kind) ? finishEndJoints(result) : result;
 }

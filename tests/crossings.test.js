@@ -108,16 +108,66 @@ for (const kind of ['archBridge', 'suspensionBridge']) {
   })
 }
 
+test('suspension portal posts stand proud of both beams on both faces', () => {
+  for (const detail of ['full', 'low']) {
+    for (const [path, socket] of [[straight, {}], [arc, { startY: 1.4, endY: 2.2 }]]) {
+      const { group, plan } = build('suspensionBridge', path, { detail, ...socket }, terrain)
+      const wood = group.getObjectByName('wood')
+      const { attributes, index } = wood.geometry
+      for (const [i, landing] of plan.connectors.entries()) {
+        const extents = part => {
+          let min = Infinity, max = -Infinity
+          const v = new Vector3()
+          for (let j = part.triangleStart * 3; j < (part.triangleStart + part.triangleCount) * 3; j++) {
+            v.fromBufferAttribute(attributes.position, index.getX(j)).add(wood.position)
+            const d = v.sub(landing.position).dot(landing.direction)
+            min = Math.min(min, d)
+            max = Math.max(max, d)
+          }
+          return [min, max]
+        }
+        for (const role of ['lintel', 'landing-beam']) {
+          const beam = parts(plan, role)[i]
+          const [front, back] = extents(beam)
+          for (const post of parts(plan, 'tower').slice(2 * i, 2 * i + 2)) {
+            const [a, b] = extents(post)
+            near(front - a, .015)
+            near(b - back, .015)
+            assert.ok(beam.from.y > post.from.y && beam.from.y < post.to.y)
+          }
+        }
+      }
+      inspect({ plan, group })
+    }
+  }
+})
+
+test('the arch end grain steps back under the landing boards', () => {
+  const { plan } = inspect(build('archBridge', straight, {}, terrain))
+  for (const [i, rib] of parts(plan, 'arch-rib').entries()) {
+    const trim = parts(plan, 'lamination')[i]
+    for (const [key, side] of [['from', 0], ['to', 1]]) {
+      const direction = side ? -1 : 1
+      near((rib[key].x - straight[side].x) * direction, .012)
+      near((trim[key].x - rib[key].x) * direction, .012)
+    }
+  }
+})
+
 test('suspension hangers attach to a main cable node and a transverse bearer', () => {
   const { plan } = inspect(build('suspensionBridge', arc, { sag: .7 }, terrain))
   const hangers = parts(plan, 'hanger'), bearers = parts(plan, 'bearer')
   assert.equal(hangers.length, bearers.length * 2)
   assert.ok(hangers.length > 0)
-  for (const h of hangers) {
+  const shoes = parts(plan, 'hanger-shoe')
+  assert.equal(shoes.length, hangers.length)
+  for (const [i, h] of hangers.entries()) {
     const cable = plan.parts.find(p => p.id === h.cable)
     assert.ok(cable.axis.some(p => p.x === h.from.x && p.y === h.from.y && p.z === h.from.z))
     near(h.from.x, h.to.x)
     near(h.from.z, h.to.z)
+    near(h.to.y - shoes[i].from.y, .008)
+    assert.ok(h.to.y < shoes[i].to.y)
     const b = bearers.find(p => p.station === h.station)
     assert.ok(b.bounds.min.y <= h.to.y + .02 && b.bounds.max.y >= h.to.y)
   }

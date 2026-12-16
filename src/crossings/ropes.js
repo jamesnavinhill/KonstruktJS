@@ -47,7 +47,11 @@ function net(model, rows, width, n, diameter, normal) {
       for (const sign of sides) {
         if (i !== 0 && j !== (sign > 0 ? 0 : levels)) continue
         const line = []
-        for (let x = i, y = j; x <= n && y >= 0 && y <= levels; x++, y += sign) line.push(point(x, y))
+        // Pass the two braid directions on opposite sides of the knot.
+        // Both strands still seat in the edge cords and the catenaries.
+        for (let x = i, y = j; x <= n && y >= 0 && y <= levels; x++, y += sign) {
+          line.push(point(x, y).addScaledVector(normal, sign * cord * .28))
+        }
         if (line.length >= 2) strand(model, 'net-cord', braid, line, cord, {
           sides: model.full ? 6 : 4, stripe: false, info: { direction: sign }
         })

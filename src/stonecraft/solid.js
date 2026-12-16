@@ -123,9 +123,11 @@ class Batch {
   }
 }
 
-export function assembler(plan, origin) {
+export function assembler(plan, origin, flush = false) {
   const offset = origin.clone().round();
-  if (offset.lengthSq() < 1024 ** 2) offset.set(0, 0, 0);
+  // Keep the Float32 rounding of oblique end cuts below the weld tolerance
+  // even when a host draws the wall hundreds of metres from its origin.
+  if (offset.lengthSq() < (flush ? 64 : 1024) ** 2) offset.set(0, 0, 0);
   const batches = new Map();
   return {
     member(role, fields, color, material = 'stone') {

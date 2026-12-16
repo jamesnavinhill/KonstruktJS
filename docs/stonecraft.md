@@ -31,6 +31,34 @@ run past `plan.length` on a closed loop. Gabions expose `plan.baskets` with
 terrain extrema, wire divisions and fill counts. Boulder records include
 the surveyed ground range and the horizontal fit between their neighbours.
 
+## Flat coping
+
+For a low field edge without piers, choose `coping: 'flat'` on `dryStone`. Each
+slab sits on a horizontal run. The next run steps up or down with the ground.
+The default `true` keeps the irregular upright stones. Use `false` for a bare wall.
+
+```js
+import { buildStructure } from 'konstruktjs'
+
+const edge = buildStructure('dryStone', [{ x: 0, z: 0 }, { x: 5, z: 0 }], {
+  height: .66, width: .46, courseHeight: .24,
+  coping: 'flat', capThickness: .11, capOverhang: .05
+})
+scene.add(edge.group)
+const slabs = edge.plan.parts.filter(part => part.role === 'coping')
+console.log(slabs.map(({ stationStart, stationEnd, topY }) => [stationStart, stationEnd, topY]))
+```
+
+On level ground at zero the slabs span 0.56 m across the wall, bear at 0.55 m
+and finish at 0.66 m. `capOverhang` is measured from each side of the nominal
+wall width before batter. Read `plan.crowns` for the crest segments and their
+widths. The same stations and heights apply in both detail levels and the
+crest transforms with a [placed copy](placement.md). Open
+`/demo/fits.html?case=caps&survey=1` on the local server to compare the three options.
+Open the [five-metre wall in the studio](https://maxliebscher.github.io/KonstruktJS/?kind=dryStone&preset=slabs) to edit the dimensions.
+Slab thickness ranges from 0.05 to 0.24 m and may reach 45% of the wall height.
+Overhang ranges from zero to half the wall width, with a maximum of 0.16 m.
+
 For `courtWall`, the target height is measured from the higher side of each
 panel, rounded to the coursing grid. `plan.sections[i].left` and `.right` each
 report `groundY`, `groundMin`, `groundMax`, `exposedHeight`, `plinthTopY` and

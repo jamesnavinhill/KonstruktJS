@@ -10,9 +10,10 @@ const gate = ['hinge-bracket hinge-pin hinge-head hinge', 'gate-stile door-stile
 const panels = ['post gate-post', 'rail rope', 'picket board brace', 'picket-tip post-cap', ...gate]
 const railing = ['railing:post','railing:rail railing:rope','railing','railing:post-cap']
 const lattice = ['post','block','coping crossbeam','beam','brace','panel-frame','lattice','rafter']
-const training = ['stone-pad wall-plate','post-shoe shoe-bolt wall-bolt','upright bracket-gusset','post-pin lintel','carrier post-cap','knee-brace',
+const training = ['stone-pad wall-plate pier-plate','post-shoe shoe-bolt wall-bolt pier-anchor','upright bracket-gusset wall-ledger','post-pin lintel wall-knee-brace','carrier post-cap eaves-ledger','knee-brace wall-rafter',
   'stand-off wire-eye washer','training-wire','tension-sleeve']
 const bed = ['corner-stile base','plank end-plank','rim rim-end bolt','soil']
+const stoneSpan = ['abutment','arch-voussoir','keystone','spandrel','deck-core','paving','cornice','parapet','baluster','coping-cap']
 const walls = ['packing wall-stone niche-backing buttress niche-sill jamb impost voussoir spandrel keystone arch-moulding',
   'coping buttress-cap','plinth pier-step pilaster','baluster recessed-panel','handrail pier-cap','lining-bead hinge-lining transom',
   'fan-rim fan-ray fan-arc fan-boss', ...rail]
@@ -48,7 +49,8 @@ const stages = {
   hurdle:['post','rail','upright','weaver'], fascine:['pin','bundle-rod','tie knot'],
   livingWillow:['stool','willow side-shoot','shoot','tie','leaves'],
   wireTrellis:training, vineArbor:training, bedEdge:['peg','steel-band','rolled-top'],
-  pool:['foundation','shell-wall floor-bed','floor lining','riser tread ledge','waterline-band nosing',
+  wireRun:['pole mount-plate','saddle riser','bracket crossarm','insulator','wire'],
+  pool:['foundation','shell-wall floor-bed','floor lining','riser tread ledge','waterline-band nosing','lining:top',
     'drain light-bezel return-ring','drain-slot lens return-port','coping',
     'cover-foot cover-stand cover-guide guide-pin','cover-axle cover-bearing bearing-cap mount-bolt cover-drum',
     'cover-slat','cover-leader'],
@@ -103,7 +105,7 @@ function checked(step) {
 
 export function assemblyOrder({plan,bounds},{lift,timing}) {
   const {kind,parts,anchors}=plan
-  const rows=stages[kind]??[]
+  const rows=plan.arch ? stoneSpan : kind==='wall' && plan.piers ? ['pier block','coping pier-cap'] : stages[kind]??[]
   const pass=new Map()
   rows.forEach((roles,i)=>{for(const r of roles.split(' '))if(!pass.has(r))pass.set(r,i)})
   const station=stationAt(anchors)
@@ -115,13 +117,21 @@ export function assemblyOrder({plan,bounds},{lift,timing}) {
     const {min,max}=p.bounds
     const along=station((min.x+max.x)/2,(min.z+max.z)/2)
     const up=(min.y-bounds.min.y)/height
-    const role=p.role==='railing'?'railing:'+p.component:p.role
+    // Fit the band before the tile course above it, so it never sweeps
+    // down across an already seated lining on the same vertical face.
+    const role=plan.arch&&p.role==='cornice'&&p.corniceKind!=='edge'?'coping-cap':
+      p.role==='railing'?'railing:'+p.component:
+      p.role==='lining'&&plan.pool&&min.y>plan.pool.waterY?'lining:top':p.role
     const row=pass.get(role)??pass.get(p.role)??rows.length
     const vertical=(p.material==='stone'&&!groundPath)||p.role==='weaver'||p.role==='brick'
     let within=vertical?.91*up+.085*along:.92*along+.07*up
-    if((kind==='deadHedge'&&p.role==='branch')||p.role==='cover-slat')within=i/parts.length
+    if((kind==='deadHedge'&&p.role==='branch')||p.role==='cover-slat'||kind==='wireRun')within=i/parts.length
     const order=row+within
-    const offset=kind==='hedge'?-height:kind==='deadHedge'||p.role==='weaver'?.16:
+    // Lay the curved part of a pool cover directly along its winding path.
+    // Dropping those slats vertically would drive their coplanar end caps
+    // through earlier turns. The flat run can still descend from above.
+    const wound=p.role==='cover-slat'&&p.from.y>plan.cover.tip.y+1e-6
+    const offset=wound?0:kind==='hedge'?-height:kind==='deadHedge'||p.role==='weaver'?.16:
       p.material==='stone'?Math.min(.2,base):p.role==='lattice'?.075:p.role==='brace'?-.18:base
     // A cut disc or fork must travel with the timber it belongs to.
     const parent=['cut-end','fork','twig','leaves'].includes(p.role)?parents.get(p.parent):undefined

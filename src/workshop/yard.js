@@ -39,7 +39,7 @@ export function rainBarrel(f,o) {
   if(o.pipe!==false) {
     const end=[0,y+h+.036,-r*.51]
     f.tube('downpipe',[inlet,[0,y+h+.26,-r-.14],[0,y+h+.154,-r-.051],[0,y+h+.154,-r*.66],[0,y+h+.11,end[2]],end],.046,0x787970)
-    f.tube('ferrule',[[0,inlet[1]-.061,inlet[2]],inlet],.052,iron)
+    f.tube('ferrule',[[0,inlet[1]-.061,inlet[2]],[0,inlet[1]-.01,inlet[2]]],.052,iron)
   } else inlet[2]=-r*.51
   const outlet=[0,y+.106,r+.143]
   f.tube('bibcock',[[0,y+.169,r*.74],[0,y+.169,r+.104],[0,y+.153,r+.143],outlet],.021,brass)
@@ -97,10 +97,11 @@ export function clothesline(f,o) {
   for(const sign of signs) {
     const x=sign*l/2,y=top(sign)
     const foot=f.foot(x,0,.16)
-    f.tube('standard',[[x,foot,0],[x,y+.054,0]],.042,moss)
+    // Let the post continue inside the concrete shoe so its buried end is not a visible coplanar cap.
+    f.tube('standard',[[x,foot+.12,0],[x,y+.054,0]],.042,moss)
     f.tube('concrete-shoe',[[x,foot,0],[x,foot+.235,0]],.102,granite,'stone')
     f.tube('crossarm',[[x,y,-w/2],[x,y,w/2]],.031,moss)
-    for(const k of signs)f.tube('brace',[[x,y-.23,0],[x,y,k*w*.36]],.013,moss)
+    for(const k of signs)f.tube('brace',[[x+k*.015,y-.23,0],[x+k*.015,y,k*w*.36]],.013,moss)
     for(const [i,z] of zSlots.entries()){
       f.tube('eye',[[x,y,z],[x,y+.061,z]],.014,iron)
       f.connector((sign<0?'start-':'end-')+i,[x,y+.055,z],[sign,0,0],.012)

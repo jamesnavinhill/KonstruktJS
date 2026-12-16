@@ -14,8 +14,10 @@ const lerpPunkt = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y)
 
 export function normalisierePergolaEinstellungen(quelle = {}) {
   const seitenwert = (wert, ersatz = 'ohne') => ['ohne', 'links', 'rechts', 'beidseitig'].includes(wert) ? wert : ersatz;
+  const breiteM = clamp(finite(quelle.breiteM, 3.0), 1.8, 5.0);
   return Object.freeze({
-    breiteM: clamp(finite(quelle.breiteM, 3.0), 1.8, 5.0),
+    breiteM,
+    supportWidthM: clamp(finite(quelle.supportWidthM, breiteM), .8, 5.0),
     lichteHoeheM: clamp(finite(quelle.lichteHoeheM, 2.55), 2.2, 3.4),
     zielJochM: clamp(finite(quelle.zielJochM, 2.4), 1.6, 3.2),
     dachRasterM: clamp(finite(quelle.dachRasterM, 0.48), 0.28, 0.9),
@@ -25,7 +27,7 @@ export function normalisierePergolaEinstellungen(quelle = {}) {
     gitterRasterM: clamp(finite(quelle.gitterRasterM, 0.42), 0.28, 0.72),
     mauerSeite: seitenwert(quelle.mauerSeite),
     mauerHoeheM: clamp(finite(quelle.mauerHoeheM, 0.72), 0.45, 1.15),
-    pfostenM: clamp(finite(quelle.pfostenM, 0.20), 0.16, 0.26),
+    pfostenM: clamp(finite(quelle.pfostenM, 0.20), 0.12, 0.26),
     traegerBreiteM: clamp(finite(quelle.traegerBreiteM, 0.16), 0.12, 0.22),
     traegerHoeheM: clamp(finite(quelle.traegerHoeheM, 0.22), 0.16, 0.30),
     sparrenBreiteM: clamp(finite(quelle.sparrenBreiteM, 0.09), 0.065, 0.14),
@@ -124,8 +126,9 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
   const settings = normalisierePergolaEinstellungen(quelle), tabelle = bogenTabelle(centerline);
   tabelle.closed = closed;
   let jochAnzahl = Math.max(closed ? 3 : 1, Math.round(tabelle.gesamt / settings.zielJochM));
-  const halbeBreite = trellis ? 0 : settings.breiteM * 0.5;
-  const richtungsProbeM = constructionTangentRadiusM(settings.breiteM, settings.zielJochM);
+  const halbeBreite = trellis ? 0 : settings.supportWidthM * 0.5;
+  const halbeDachBreite = trellis ? 0 : settings.breiteM * 0.5;
+  const richtungsProbeM = constructionTangentRadiusM(Math.max(settings.breiteM, settings.supportWidthM), settings.zielJochM);
   const knoten = [], mitglieder = [], knotenNachId = new Map();
   const setzeKnoten = (id, position, rolle, meta = {}) => {
     if (knotenNachId.has(id)) return knotenNachId.get(id);
@@ -186,8 +189,10 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
     setzeMitglied(`r${r.index}-pfosten-rechts`, 'pfosten', 'pfosten', rechtsFuss, rechtsPfostenKopf, rechtsPfostenM, rechtsPfostenM, { rahmen: r.index, seite: 'rechts', gierung, zapfen: pfostenZapfen, anschluss: 'schulter-und-zapfen-in-laengstraeger' });
     const querRichtung = { x: -r.tangente.z, z: r.tangente.x };
     const querbalkenY = dachY - ausklinkTiefeM;
-    const querLinks = setzeKnoten(`r${r.index}-quer-links`, verschiebe(linksKopf, querRichtung, -settings.traegerBreiteM * 0.5, querbalkenY), 'holzanschluss', { rahmen: r.index });
-    const querRechts = setzeKnoten(`r${r.index}-quer-rechts`, verschiebe(rechtsKopf, querRichtung, settings.traegerBreiteM * 0.5, querbalkenY), 'holzanschluss', { rahmen: r.index });
+    const querZapfenEinbindungM = Math.min(0.012, settings.traegerBreiteM * 0.075);
+    const querbalkenSchulterM = settings.traegerBreiteM * 0.5 - querZapfenEinbindungM;
+    const querLinks = setzeKnoten(`r${r.index}-quer-links`, verschiebe(linksKopf, querRichtung, -querbalkenSchulterM, querbalkenY), 'holzanschluss', { rahmen: r.index });
+    const querRechts = setzeKnoten(`r${r.index}-quer-rechts`, verschiebe(rechtsKopf, querRichtung, querbalkenSchulterM, querbalkenY), 'holzanschluss', { rahmen: r.index });
     const querZapfenHoeheM = settings.traegerHoeheM * 0.36;
     const querZapfen = {
       laengeM: querZapfenLaengeM,
@@ -249,7 +254,7 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
   const lamellen = trellis ? 0 : lamellenStationen.length;
   const lamellenY = dachY + settings.traegerHoeheM * 0.5 + settings.sparrenHoeheM * 0.5 - ausklinkTiefeM;
   for (let index = 0; index < lamellen; index += 1) {
-    const station = lamellenStationen[index], mitte = sampleArc(tabelle, station), tangente = tangentArc(tabelle, station, richtungsProbeM), quer = halbeBreite + settings.dachUeberstandM;
+    const station = lamellenStationen[index], mitte = sampleArc(tabelle, station), tangente = tangentArc(tabelle, station, richtungsProbeM), quer = halbeDachBreite + settings.dachUeberstandM;
     const lamellenLaengeM = quer * 2;
     const links = setzeKnoten(`lamelle-${index}-links`, seitlich(mitte, tangente, quer, lamellenY), 'dachanschluss', { station, seite: 'links' });
     const rechts = setzeKnoten(`lamelle-${index}-rechts`, seitlich(mitte, tangente, -quer, lamellenY), 'dachanschluss', { station, seite: 'rechts' });
@@ -275,8 +280,10 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
       if (!treffer.length) return { meter: erwartetM, breiteM: settings.traegerBreiteM };
       return treffer.sort((a, b) => Math.abs(a.meter - erwartetM) - Math.abs(b.meter - erwartetM))[0];
     };
-    const linksAuflager = auflager('links', settings.dachUeberstandM);
-    const rechtsAuflager = auflager('rechts', lamellenLaengeM - settings.dachUeberstandM);
+    const supportInset = halbeDachBreite + settings.dachUeberstandM - halbeBreite;
+    if (supportInset < .035) throw new RangeError('Post axes must remain inside the rafter seats and roof eaves.');
+    const linksAuflager = auflager('links', supportInset);
+    const rechtsAuflager = auflager('rechts', lamellenLaengeM - supportInset);
     const ausklinkung = (seite, sitz) => ({
       vonM: Math.max(0, sitz.meter - sitz.breiteM * 0.5),
       bisM: Math.min(lamellenLaengeM, sitz.meter + sitz.breiteM * 0.5),
@@ -370,14 +377,22 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
       const cols = Math.max(1, Math.round(span / 0.48));
       const rows = Math.ceil((top - Math.min(...samples) + 0.04) / course);
       if (rows > 40) throw new RangeError('Plinth crosses a steep drop. Split the path into shorter sections.');
+      const foundationRow = Math.round(settings.mauerHoeheM / course) - 1;
       for (let row = 0; row < rows; row++) {
         const half = row % 2 && cols > 1 ? 0.5 : 0;
+        // The first above-grade course beds 8 mm into the buried course below.
+        // The lower course's crown follows the same seat, so the wall skin
+        // meets at one plane instead of overlapping along its outside face.
+        const foundationSeatM = 0.008;
+        const seatAbove = row === foundationRow ? foundationSeatM : 0;
+        const seatBelow = row === foundationRow + 1 ? foundationSeatM : 0;
         for (let col = 0; col < cols + half; col++) {
           const start = Math.max(0, (col - half) * span / cols);
           const end = Math.min(span, (col + 1 - half) * span / cols);
           const relief = 0.006 * Math.sin(row * 71 + col * 37 + feld * 23 + settings.seed);
           block(`mauer-${seite}-${feld}-${row}-${col}`, start, end,
-            top - (row + 0.5) * course, course, settings.mauerTiefeM + relief, false);
+            top - (row + 0.5) * course - seatAbove * 0.5 - seatBelow * 0.5,
+            course + seatAbove - seatBelow, settings.mauerTiefeM + relief, false);
         }
       }
       block(`kappe-${seite}-${feld}`, 0, span, top + 0.0375, 0.075, settings.mauerTiefeM + 0.08, true);
@@ -396,7 +411,8 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
     const aProjektion = Math.max(0.35, Math.abs(feldRichtung.x * a.tangente.x + feldRichtung.z * a.tangente.z));
     const bProjektion = Math.max(0.35, Math.abs(feldRichtung.x * b.tangente.x + feldRichtung.z * b.tangente.z));
     const rahmenHoehe = settings.gitterLatteM * 1.45;
-    const rahmenTiefe = clamp(feldLaenge / 90, settings.gitterTiefeM, 0.045);
+    const rahmenStielTiefeM = clamp(feldLaenge / 90, settings.gitterTiefeM, 0.045);
+    const rahmenTiefe = rahmenStielTiefeM + 0.008;
     // Das Feld sitzt zwischen den inneren Pfostenflaechen. Die Schnittpunkte werden
     // gegen die lokalen Pfostenrichtungen gerechnet, damit auch eine Kurve nicht nur
     // per Augenmass ueberlappt. In der Tiefe liegt das Spalier buendig an den inneren
@@ -405,8 +421,9 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
     const p1Basis = verschiebe(bOriginal, feldRichtung, -(bPfostenM * 0.5 - 0.004) / bProjektion, bOriginal.y);
     const innenA = seite === 'links' ? { x: a.tangente.z, z: -a.tangente.x } : { x: -a.tangente.z, z: a.tangente.x };
     const innenB = seite === 'links' ? { x: b.tangente.z, z: -b.tangente.x } : { x: -b.tangente.z, z: b.tangente.x };
-    const p0 = verschiebe(p0Basis, innenA, Math.max(0, aPfostenM * 0.5 - rahmenTiefe * 0.5), p0Basis.y);
-    const p1 = verschiebe(p1Basis, innenB, Math.max(0, bPfostenM * 0.5 - rahmenTiefe * 0.5), p1Basis.y);
+    const rahmenEinzugM = Math.min(0.008, rahmenTiefe * 0.25, Math.min(aPfostenM, bPfostenM) * 0.04);
+    const p0 = verschiebe(p0Basis, innenA, Math.max(0, aPfostenM * 0.5 - rahmenTiefe * 0.5 - rahmenEinzugM), p0Basis.y);
+    const p1 = verschiebe(p1Basis, innenB, Math.max(0, bPfostenM * 0.5 - rahmenTiefe * 0.5 - rahmenEinzugM), p1Basis.y);
     const span = distanz(p0, p1);
     const kappeHoehe = 0.075;
     const unten = mauerSeiten.has(seite)
@@ -440,12 +457,13 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
     const linksOben = setzeKnoten(`gitterrahmen-${seite}-${feld}-links-oben`, { ...lerpPunkt(p0, p1, rahmenHoehe * 0.5 / span), y: p0.y + unten + hoehe - rahmenHoehe * 0.5 }, 'gitteranschluss', { feld, seite });
     const rechtsUnten = setzeKnoten(`gitterrahmen-${seite}-${feld}-rechts-unten`, { ...lerpPunkt(p0, p1, 1 - rahmenHoehe * 0.5 / span), y: p1.y + unten + rahmenHoehe * 0.5 }, 'gitteranschluss', { feld, seite });
     const rechtsOben = setzeKnoten(`gitterrahmen-${seite}-${feld}-rechts-oben`, { ...lerpPunkt(p0, p1, 1 - rahmenHoehe * 0.5 / span), y: p1.y + unten + hoehe - rahmenHoehe * 0.5 }, 'gitteranschluss', { feld, seite });
-    setzeMitglied(`gitterrahmen-${seite}-${feld}-links`, 'gitterrahmen', 'latte', linksUnten, linksOben, rahmenHoehe, rahmenTiefe, { feld, seite, querAchse: feldRichtung, anschluss: 'stiel-zwischen-riegeln' });
-    setzeMitglied(`gitterrahmen-${seite}-${feld}-rechts`, 'gitterrahmen', 'latte', rechtsUnten, rechtsOben, rahmenHoehe, rahmenTiefe, { feld, seite, querAchse: feldRichtung, anschluss: 'stiel-zwischen-riegeln' });
+    setzeMitglied(`gitterrahmen-${seite}-${feld}-links`, 'gitterrahmen', 'latte', linksUnten, linksOben, rahmenHoehe, rahmenStielTiefeM, { feld, seite, querAchse: feldRichtung, anschluss: 'stiel-zwischen-riegeln-mit-ruecksprung' });
+    setzeMitglied(`gitterrahmen-${seite}-${feld}-rechts`, 'gitterrahmen', 'latte', rechtsUnten, rechtsOben, rahmenHoehe, rahmenStielTiefeM, { feld, seite, querAchse: feldRichtung, anschluss: 'stiel-zwischen-riegeln-mit-ruecksprung' });
 
     const innenX = rahmenHoehe, innenY = rahmenHoehe * 0.5;
     const innenSpan = Math.max(0.2, span - innenX * 2), innenHoehe = Math.max(0.2, hoehe - innenY * 2);
-    const schichtTiefe = Math.min(settings.gitterTiefeM * 0.62, rahmenTiefe * 0.48);
+    const schichtTiefe = Math.min(settings.gitterTiefeM * 0.62, rahmenStielTiefeM * 0.48);
+    const gitterEinbindungM = Math.min(0.01, settings.gitterLatteM * 0.16, rahmenHoehe * 0.14);
     const schnittFuer = (segment, ende, knotenPunkt) => {
       const x = ende === 'von' ? segment.x0 : segment.x1;
       const y = ende === 'von' ? segment.y0 : segment.y1;
@@ -454,9 +472,17 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
       throw new Error(`Lattice segment ${seite}/${feld} misses the frame.`);
     };
     for (const [index, segment] of gitterSegmente(innenSpan, innenHoehe, settings.gitterRasterM).entries()) {
-      const vonBasis = lerpPunkt(p0, p1, (innenX + segment.x0) / span), bisBasis = lerpPunkt(p0, p1, (innenX + segment.x1) / span);
-      const von = setzeKnoten(`gitter-${seite}-${feld}-${index}-von`, { ...vonBasis, y: vonBasis.y + unten + innenY + segment.y0 }, 'gitteranschluss', { feld, seite });
-      const bis = setzeKnoten(`gitter-${seite}-${feld}-${index}-bis`, { ...bisBasis, y: bisBasis.y + unten + innenY + segment.y1 }, 'gitteranschluss', { feld, seite });
+      const endpunkt = (x, y) => {
+        if (Math.abs(x) < 1e-5) return { x: x - gitterEinbindungM, y };
+        if (Math.abs(x - innenSpan) < 1e-5) return { x: x + gitterEinbindungM, y };
+        if (Math.abs(y) < 1e-5) return { x, y: y - gitterEinbindungM };
+        if (Math.abs(y - innenHoehe) < 1e-5) return { x, y: y + gitterEinbindungM };
+        throw new Error(`Lattice segment ${seite}/${feld} misses the frame.`);
+      };
+      const start = endpunkt(segment.x0, segment.y0), end = endpunkt(segment.x1, segment.y1);
+      const vonBasis = lerpPunkt(p0, p1, (innenX + start.x) / span), bisBasis = lerpPunkt(p0, p1, (innenX + end.x) / span);
+      const von = setzeKnoten(`gitter-${seite}-${feld}-${index}-von`, { ...vonBasis, y: vonBasis.y + unten + innenY + start.y }, 'gitteranschluss', { feld, seite });
+      const bis = setzeKnoten(`gitter-${seite}-${feld}-${index}-bis`, { ...bisBasis, y: bisBasis.y + unten + innenY + end.y }, 'gitteranschluss', { feld, seite });
       const richtung = segment.y1 > segment.y0 ? 1 : -1;
       setzeMitglied(`gitter-${seite}-${feld}-${index}`, 'rankgitter', 'latte', von, bis, schichtTiefe, settings.gitterLatteM, {
         feld, seite, winkel: richtung > 0 ? 45 : -45, schicht: richtung > 0 ? 'vorn' : 'hinten',
@@ -467,7 +493,13 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
     }
   }
 
-  const plan = { version: PERGOLA_PLAN_VERSION, kind: trellis ? 'trellis' : 'pergola-fachwerk', closed, settings, laufmeter: Number(tabelle.gesamt.toFixed(4)), jochAnzahl, knoten, mitglieder };
+  const plan = { version: PERGOLA_PLAN_VERSION, kind: trellis ? 'trellis' : 'pergola-fachwerk', closed, settings,
+    // Public paths use left = -Z when walking in the +X direction.
+    supportAxes: trellis ? [] : rahmen.map(r => ({ station: r.station,
+      left: punkt({ ...r.rechtsXZ, y:r.rechtsY }), right: punkt({ ...r.linksXZ, y:r.linksY }) })),
+    clearWidthM: trellis ? 0 : settings.supportWidthM - Math.max(...rahmen.map(r => (r.linksPfostenM + r.rechtsPfostenM) / 2)),
+    eavesWidthM: trellis ? 0 : settings.breiteM + 2 * settings.dachUeberstandM,
+    laufmeter: Number(tabelle.gesamt.toFixed(4)), jochAnzahl, knoten, mitglieder };
   plan.diagnose = pruefePergolaPlan(plan); plan.kostenGrenzen = pergolaKostenGrenzen(plan); return plan;
 }
 

@@ -18,32 +18,78 @@ function settings(arbor, input) {
     if (!values.includes(value)) throw new RangeError('Choose ' + key + ' from ' + values.join(', ') + '.')
     return value
   }
+  const rowHeights = input.rowHeights === undefined ? undefined : (() => {
+    if (!Array.isArray(input.rowHeights) || input.rowHeights.length < 2 || input.rowHeights.length > 10 ||
+      Array.from(input.rowHeights).some((height, index) => !Number.isFinite(height) || height < 0 || height > 20 ||
+        (index > 0 && height - input.rowHeights[index - 1] < .08))) {
+      throw new RangeError('rowHeights must be 2–10 finite, strictly increasing metre values at least 0.08 m apart.')
+    }
+    return [...input.rowHeights]
+  })()
+  if (rowHeights && (arbor || input.mount !== 'wall'))
+    throw new RangeError('Measured rowHeights need a wall-mounted wireTrellis.')
+  const rowCount = rowHeights?.length ?? Math.round(number('rows', arbor ? 6 : 5, 2, arbor ? 10 : 8))
+  const rowSags = input.rowSags === undefined ? undefined : (() => {
+    if (!Array.isArray(input.rowSags) || input.rowSags.length !== rowCount ||
+      Array.from(input.rowSags).some(sag => !Number.isFinite(sag) || sag < 0 || sag > .15)) {
+      throw new RangeError('rowSags must match the row count and contain finite values from 0 to 0.15 m.')
+    }
+    return [...input.rowSags]
+  })()
+  const bracketStations = input.bracketStations === undefined ? undefined : (() => {
+    if (!Array.isArray(input.bracketStations) || input.bracketStations.length < 1 ||
+      Array.from(input.bracketStations).some((station, index) => !Number.isFinite(station) || station < 0 ||
+        (index > 0 && station - input.bracketStations[index - 1] < .35))) {
+      throw new RangeError('bracketStations must be ordered metre values at least 0.35 m apart.')
+    }
+    return [...input.bracketStations]
+  })()
+  const mount = choice('mount', ['posts', 'wall'])
+  if (arbor && input.sideRows !== undefined && (!Number.isInteger(input.sideRows) || input.sideRows < 0 || input.sideRows > 8))
+    throw new RangeError('Choose 0 to 8 whole rows for each side.')
+  if (arbor && input.supportWidth !== undefined &&
+      (!Number.isFinite(input.supportWidth) || input.supportWidth < .8 || input.supportWidth > 8))
+    throw new RangeError('Choose supportWidth from 0.8 to 8 m.')
+  const postWidth = arbor ? number('postWidth', .18, .12, .26) : number('postWidth', .14, .10, .22)
+  if (arbor && input.overhang !== undefined &&
+      (!Number.isFinite(input.overhang) || input.overhang < postWidth / 2 + .01 || input.overhang > .45))
+    throw new RangeError('Leave at least 1 cm of lintel overhang beyond the post face, up to 45 cm from the axis.')
+  if (arbor && mount === 'wall' && input.projection !== undefined &&
+      (!Number.isFinite(input.projection) || input.projection < .68 || input.projection > .90))
+    throw new RangeError('Choose a projection from 0.68 to 0.90 m.')
   return {
     detail: choice('detail', ['full', 'low']), seed: input.seed ?? 7,
-    width: arbor ? number('width', 3.2, 1.4, 4.8) : 0,
+    width: arbor ? number('width', 3.2, input.supportWidth === undefined ? 1.4 : .8, 4.8) : 0,
     height: arbor ? number('height', 2.65, 1.9, 3.8) : number('height', 1.85, .85, 3.2),
     bay: number('bay', arbor ? 2.4 : 2.1, arbor ? 1.1 : .9, 3.4),
-    postWidth: arbor ? number('postWidth', .18, .12, .26) : number('postWidth', .14, .10, .22),
-    rows: Math.round(number('rows', arbor ? 6 : 5, 2, arbor ? 10 : 8)),
+    postWidth,
+    rows: rowCount, rowHeights, rowSags,
     sag: number('sag', .045, 0, .15), wireDiameter: number('wireDiameter', .012, .006, .024),
-    mount: arbor ? 'posts' : choice('mount', ['posts', 'wall']),
-    side: arbor ? 'both' : choice('side', ['right', 'left']),
-    standOff: arbor ? .065 : number('standOff', .12, .06, .30)
+    mount, side: arbor && mount === 'posts' ? 'both' : choice('side', ['right', 'left']),
+    standOff: arbor ? .065 : number('standOff', .12, .06, .30),
+    supportWidth: arbor ? input.supportWidth : undefined,
+    sideRows: arbor && mount === 'posts' ? input.sideRows ?? 3 : 0,
+    overhang: arbor ? input.overhang ?? .25 : undefined,
+    projection: arbor ? number('projection', .78, .68, .90) : 0,
+    mountHeight: arbor ? number('mountHeight', input.height ?? 2.65, 1.9, 4.5) : 0,
+    bracketStations
   }
 }
 
 // A wall path lies on the mounting face. An arbor path runs down the centre
 // of the clear opening. A chord must stay outside the opening even on a bend.
-function stations(path, o) {
+function stations(path, o, requestedStations) {
   const { at, length, closed } = path
   const count = Math.max(closed ? 4 : 1, Math.round(length / o.bay))
-  const result = [0]
+  const result = requestedStations ? [...requestedStations] : [0]
   function add(a, b) {
     const s = (a + b) / 2
     let canSplit = b - a > .92
     let err = false
     for (const side of sides) {
-      const offset = side * (o.width / 2 + o.postWidth + o.standOff)
+      const supportOffset = o.mount === 'wall' && o.width ? o.projection
+        : o.width ? (o.supportWidth ?? (o.width + 2 * o.postWidth + .12)) / 2 : o.postWidth + o.standOff
+      const offset = side * supportOffset
       const p = at(a, offset), q = at(b, offset), m = at(s, offset)
       if (Math.min(Math.hypot(m.x - p.x, m.z - p.z), Math.hypot(m.x - q.x, m.z - q.z)) < o.postWidth * 1.75) {
         canSplit = false
@@ -53,7 +99,7 @@ function stations(path, o) {
     if (err && canSplit) { add(a, s); add(s, b) }
     else result.push(b)
   }
-  for (let i = 0; i < count; i++) add(i * length / count, (i + 1) * length / count)
+  if (!requestedStations) for (let i = 0; i < count; i++) add(i * length / count, (i + 1) * length / count)
   return result.slice(0, closed ? -1 : undefined).map((s, i) => {
     const center = at(s), q = at(s, 1)
     const across = vec(q.x - center.x, 0, q.z - center.z).normalize()
@@ -116,9 +162,9 @@ function attach(model, mount, o) {
   const stem = strand(model, 'stand-off', iron, [move(face, normal, -.014), back], .022,
     { material: 'metal', stripe: false, info: { eye: loop.id } })
   let support = host
-  if (o.mount === 'wall') {
+  if (o.mount === 'wall' && mount.attachmentMode !== 'rafter') {
     const plate = move(face, normal, .008)
-    const half = Math.min(.067, (o.height - .3) / (o.rows - 1) * .40)
+    const half = mount.plateHalf ?? Math.min(.067, (o.height - .3) / (o.rows - 1) * .40)
     support = beam(model, 'wall-plate', 'metal', iron, move(plate, up, -half), move(plate, up, half),
       .018, .084, { across: normal, bevel: .004 })
     for (const sign of sides) {
@@ -138,15 +184,16 @@ function attach(model, mount, o) {
   return { center, eye: loop.id, stem: stem.id, host: support.id, face, normal }
 }
 
-function train(model, mounts, o, location, row) {
+function train(model, mounts, o, location, row, rowHeight, rowSag = o.sag) {
   const anchors = mounts.map(m => attach(model, m, o))
-  const points = [anchors[0].center], indices = [0]
+  const points = [anchors[0].center], indices = [0], sags = []
   const spans = model.plan.closed ? anchors.length : anchors.length - 1
   for (let i = 0; i < spans; i++) {
     const a = anchors[i].center, b = anchors[(i + 1) % anchors.length].center
     const span = a.distanceTo(b)
     if (span < .10) throw new RangeError('Wire anchors overlap on the inside of the bend.')
-    const sag = Math.min(o.sag, span * .13)
+    const sag = Math.min(rowSag, span * .13)
+    sags.push(sag)
     const count = Math.max(4, Math.ceil(span / .20))
     for (let j = 1; j < count; j++) {
       const t = j / count
@@ -158,14 +205,16 @@ function train(model, mounts, o, location, row) {
   const seam = model.plan.closed ? along(points.at(-2), points[1]) : undefined
   const run = strand(model, 'training-wire', wire, points, o.wireDiameter, {
     material: 'metal', sides: model.full ? 7 : 4, stripe: false, startSocket: seam, endSocket: seam,
-    info: { location, row }
+    info: { location, row, rowHeight, sag: Math.max(...sags) }
   })
-  const guide = { id: run.id, points: points.map(xyz), radius: o.wireDiameter / 2, location, row }
+  const guide = { id: run.id, points: points.map(xyz), radius: o.wireDiameter / 2, location, row,
+    ...(rowHeight === undefined ? {} : { rowHeight }), sag: Math.max(...sags) }
   model.plan.guides.push(guide)
   for (const [i, a] of anchors.entries()) {
     model.plan.fasteners.push({
       id: a.eye, partId: a.eye, guideId: run.id, sampleIndex: indices[i], position: xyz(a.center),
-      direction: xyz(a.normal), mountPoint: xyz(a.face), hostId: a.host, stemId: a.stem
+      direction: xyz(a.normal), mountPoint: xyz(a.face), hostId: a.host, stemId: a.stem,
+      location, row, ...(rowHeight === undefined ? {} : { rowHeight })
     })
   }
   if (!model.plan.closed) for (const [a, b] of [[points[0], points[1]], [points.at(-1), points.at(-2)]]) {
@@ -188,14 +237,19 @@ function trellis(model, frames, o, ground) {
       o.postWidth + .03, o.postWidth + .03, { across: frame.across, bevel: .01 })
     return { face: move(position, normal, o.postWidth / 2), normal, radial: up, host }
   })
+  const heights = o.rowHeights ?? Array.from({ length: o.rows }, (_, row) => .30 + row * (o.height - .30) / (o.rows - 1))
   for (let row = 0; row < o.rows; row++) {
-    const y = .30 + row * (o.height - .30) / (o.rows - 1)
-    train(model, supports.map(s => ({ ...s, face: move(s.face, up, y) })), o, o.side, row)
+    const y = heights[row]
+    const gap = Math.min(y - (heights[row - 1] ?? -Infinity), (heights[row + 1] ?? Infinity) - y)
+    if (row && o.rowSags && y - heights[row - 1] - (o.rowSags[row] - o.rowSags[row - 1]) <= o.wireDiameter)
+      throw new RangeError('Separate the wire rows or reduce the sag of the upper wire.')
+    train(model, supports.map(s => ({ ...s, face: move(s.face, up, y), plateHalf: o.rowHeights ? Math.min(.067, gap * .4) : undefined })),
+      o, o.side, row, y, o.rowSags?.[row] ?? o.sag)
   }
 }
 
 function arbor(model, path, frames, o, ground) {
-  const half = o.width / 2, offset = half + o.postWidth + .06
+  const offset = o.supportWidth === undefined ? o.width / 2 + o.postWidth + .06 : o.supportWidth / 2
   const depth = o.postWidth * 1.12, cross = o.postWidth * .88
   function high(station) {
     const steps = Math.ceil(2 * offset / .24)
@@ -210,13 +264,16 @@ function arbor(model, path, frames, o, ground) {
   for (let i = 0; i <= checks; i++) grade = Math.max(grade, high(i * path.length / checks))
   const underside = grade + o.height + .045
   const header = underside + depth + cross / 2 - .012
+  model.plan.supportWidth = 2 * offset
+  model.plan.supportAxes = []
   const posts = frames.map(f => {
     const floor = high(f.s), top = floor + o.height
-    const points = [f.at(-half, floor), f.at(half, floor), f.at(half, top), f.at(-half, top)]
-    model.plan.passages.push({ id: 'portal-' + f.i, station: f.s, width: o.width, height: o.height,
-      direction: xyz(f.forward), points: points.map(xyz) })
+    const clearWidth = model.plan.clearWidth
+    const clearHalf = clearWidth / 2
+    model.plan.passages.push({ id: 'portal-' + f.i, station: f.s, width: clearWidth, requestedWidth: o.width, height: o.height,
+      direction: xyz(f.forward), points: [f.at(-clearHalf, floor), f.at(clearHalf, floor), f.at(clearHalf, top), f.at(-clearHalf, top)].map(xyz) })
     const lintel = beam(model, 'lintel', 'wood', dark,
-      f.at(-offset - .25, header), f.at(offset + .25, header), o.postWidth, cross,
+      f.at(-offset - o.overhang, header), f.at(offset + o.overhang, header), o.postWidth, cross,
       { bevel: .009 })
     const uprights = sides.map(side => {
       const footing = f.at(side * offset, 0)
@@ -227,6 +284,8 @@ function arbor(model, path, frames, o, ground) {
         .042, { material: 'metal', stripe: false, sides: model.full ? 10 : 5 })
       return { shaft, axis, footing }
     })
+    const [left,right] = model.plan.footings.slice(-2).map(p=>p.position)
+    model.plan.supportAxes.push({station:f.s,left,right})
     return { lintel, uprights }
   })
 
@@ -234,9 +293,15 @@ function arbor(model, path, frames, o, ground) {
   for (let i = 0; i < bays; i++) {
     const pair = [frames[i], frames[(i + 1) % frames.length]]
     for (const side of sides) {
-      const sections = pair.map(f => ({ center: f.at(side * offset, underside + depth / 2), across: f.across }))
+      const bearingCenters = pair.map(f => f.at(side * offset, underside + depth / 2))
+      const sections = pair.map((f, end) => {
+        const center = bearingCenters[end].clone()
+        if (!path.closed && i === 0 && end === 0) center.addScaledVector(f.forward, -(o.postWidth / 2 + .02))
+        if (!path.closed && i === bays - 1 && end === 1) center.addScaledVector(f.forward, o.postWidth / 2 + .02)
+        return { center, across: f.across }
+      })
       member(model, 'carrier', 'wood', dark, sections, o.postWidth * .92, depth, { bevel: .008 })
-      const [a, b] = sections.map(section => section.center)
+      const [a, b] = bearingCenters
       const reach = Math.min(.61, a.distanceTo(b) * .33)
       if (reach < o.postWidth * 1.4) continue
       for (const [end, other] of [[a, b], [b, a]]) {
@@ -247,17 +312,68 @@ function arbor(model, path, frames, o, ground) {
     }
   }
   for (let row = 0; row < o.rows; row++) {
-    const t = (row / (o.rows - 1) - .5) * o.width
+    const t = (row / (o.rows - 1) - .5) * model.plan.clearWidth
     train(model, frames.map((f, i) => ({
       face: f.at(t, header + cross / 2), normal: up, radial: f.across, host: posts[i].lintel
     })), o, 'canopy', row)
   }
-  for (const [j, side] of sides.entries()) for (let row = 0; row < 3; row++) {
+  for (const [j, side] of sides.entries()) for (let row = 0; row < o.sideRows; row++) {
     train(model, posts.map(({ uprights }) => {
       const { shaft, axis, footing } = uprights[j]
-      const y = ground(footing) + o.height * (.21 + row * .25)
+      const progress = o.sideRows === 1 ? .46 : .21 + row * .50 / (o.sideRows - 1)
+      const y = ground(footing) + o.height * progress
       return { face: move(level(footing, y), axis, o.postWidth / 2), normal: axis, radial: up, host: shaft }
     }), o, side < 0 ? 'left' : 'right', row)
+  }
+}
+
+// A wall arbor is carried by pier plates and knee braces. Rafters bear on two
+// ledgers; no post, pad or footing is emitted in this mount mode.
+function wallArbor(model, path, frames, bracketFrames, ledgerFrames, o, ground) {
+  const sign = o.side === 'left' ? -1 : 1
+  const projection = o.projection * sign, rafterDepth = .14, rafterWidth = .10
+  let grade = -Infinity
+  const gradeSteps = Math.ceil(path.length / .22), acrossSteps = Math.ceil(o.projection / .12)
+  for (let i = 0; i <= gradeSteps; i++) for (let j = 0; j <= acrossSteps; j++) {
+    grade = Math.max(grade, ground(path.at(path.length * i / gradeSteps, projection * j / acrossSteps)))
+  }
+  const underside = grade + o.mountHeight, rafterY = underside + rafterDepth / 2, ledgerY = underside - .055
+  const ledgerSections = offset => ledgerFrames.map(f => ({ center: f.at(offset, ledgerY), across: f.across }))
+  const wallLedger = member(model, 'wall-ledger', 'wood', dark, ledgerSections(sign * .094), .14, .16, { bevel: .008 })
+  const eavesLedger = member(model, 'eaves-ledger', 'wood', dark, ledgerSections(projection), .14, .16, { bevel: .008 })
+  const rafters = frames.map(f => beam(model, 'wall-rafter', 'wood', timber,
+    f.at(sign * .028, rafterY), f.at(projection, rafterY), rafterWidth, rafterDepth,
+    { across: f.forward, bevel: .008, info: { station: f.s, projection:o.projection } }))
+  const bracketPlans = []
+  for (const [i, f] of bracketFrames.entries()) {
+    const plateBottom = underside - .76, plateTop = underside + .04
+    const plate = beam(model, 'pier-plate', 'metal', iron,
+      f.at(.013 * sign, plateBottom), f.at(.013 * sign, plateTop), .16, .026,
+      { across: f.forward, bevel: .004, info: { station: f.s } })
+    const braceStart = f.at(.026 * sign, underside - .68)
+    const braceTip = f.at(projection * .70, underside + .018)
+    const brace = beam(model, 'wall-knee-brace', 'wood', timber, braceStart, braceTip, .085, .105,
+      { across: f.forward, bevel: .006, info: { station: f.s, ledger: eavesLedger.id } })
+    const anchors = []
+    for (const [row, y] of [underside - .62, underside - .05].entries()) for (const side of [-1, 1]) {
+      const base = f.at(0, y).addScaledVector(f.forward, side * .045)
+      const normal = f.across.clone().multiplyScalar(sign)
+      const bolt = strand(model, 'pier-anchor', brass,
+        [move(base, normal, -.025), move(base, normal, row ? .18 : .04)], .022,
+        { material: 'metal', stripe: false, sides: model.full ? 8 : 5, info: { bracket: i, row } })
+      model.plan.wallAnchors.push({ id: bolt.id, position: xyz(base), direction: xyz(normal), plate: plate.id, bracket: i })
+      anchors.push(bolt.id)
+    }
+    bracketPlans.push({ id: 'wall-bracket-' + i, station: f.s, plateId: plate.id, braceId: brace.id,
+      wallLedgerId: wallLedger.id, eavesLedgerId: eavesLedger.id, anchorIds: anchors })
+  }
+  model.plan.brackets.push(...bracketPlans)
+  for (let row = 0; row < o.rows; row++) {
+    const t = sign * (.086 + (o.projection - .14) * row / (o.rows - 1))
+    train(model, frames.map((f, index) => ({
+      face: f.at(t, rafterY + rafterDepth / 2), normal: up, radial: f.across,
+      host: rafters[index], attachmentMode: 'rafter'
+    })), o, 'canopy', row)
   }
 }
 
@@ -265,9 +381,36 @@ function arbor(model, path, frames, o, ground) {
 export function build(kind, points, options = {}, heightAt = () => 0) {
   if (kind !== 'vineArbor' && kind !== 'wireTrellis') throw new RangeError('Unknown vine support kind.')
   const o = settings(kind === 'vineArbor', options)
-  const path = preparePath(points, o.width ? o.width + 2 * o.postWidth + .12 : Math.max(.30, 2 * o.standOff))
+  if (kind === 'vineArbor' && (options.rowHeights !== undefined || options.rowSags !== undefined)) {
+    throw new RangeError('rowHeights and rowSags are only available for wireTrellis.')
+  }
+  if (kind === 'vineArbor' && o.mount !== 'wall' && o.bracketStations !== undefined) {
+    throw new RangeError('bracketStations are only used by a wall-mounted vineArbor.')
+  }
+  if (kind === 'vineArbor' && o.mount === 'wall' && o.supportWidth !== undefined) {
+    throw new RangeError('supportWidth applies to the post axes of a post-mounted vineArbor.')
+  }
+  if (kind === 'vineArbor' && o.supportWidth !== undefined && o.supportWidth <= o.postWidth + .4) {
+    throw new RangeError('supportWidth must leave at least 0.4 m of clear space between post axes.')
+  }
+  const pathWidth = kind === 'vineArbor'
+    ? o.mount === 'wall' ? Math.max(.30, o.projection * 2)
+      : Math.max(o.width, (o.supportWidth ?? (o.width + 2 * o.postWidth + .12)) + 2 * (o.overhang ?? .25))
+    : Math.max(.30, 2 * o.standOff)
+  const path = preparePath(points, pathWidth)
   const { anchors, closed, length } = path
+  if (kind === 'vineArbor' && o.bracketStations && o.bracketStations.some(station => station > length + 1e-5)) {
+    throw new RangeError('Every bracket station must lie on the vine-arbor path.')
+  }
+  if (kind === 'vineArbor' && o.mount === 'wall' && closed) throw new RangeError('A wall-mounted arbor needs an open wall path.')
   const plan = { kind, anchors, closed, length, detail: o.detail, seed: o.seed, mount: o.mount,
+    supportWidth: o.supportWidth, sideRows: o.sideRows, overhang: o.overhang ?? .25,
+    clearWidth: kind === 'vineArbor' && o.mount === 'posts'
+      ? o.supportWidth === undefined ? o.width : Math.min(o.width, o.supportWidth - o.postWidth)
+      : undefined,
+    projection: o.mount === 'wall' && kind === 'vineArbor' ? o.projection : undefined,
+    mountHeight: o.mount === 'wall' && kind === 'vineArbor' ? o.mountHeight : undefined,
+    bracketStations: [], brackets: [],
     parts: [], footings: [], guides: [], fasteners: [], wallAnchors: [], passages: [] }
   const ground = p => {
     const y = heightAt(p.x, p.z)
@@ -278,10 +421,10 @@ export function build(kind, points, options = {}, heightAt = () => 0) {
   // Reject a fold only when the actual offset footings or their anchors
   // would reverse order. A single tight pointer sample is harmless.
   const bayCount = path.closed ? frames.length : frames.length - 1
-  for (let i = 0; i < bayCount; i++) {
+  if (o.mount === 'posts' || kind === 'wireTrellis') for (let i = 0; i < bayCount; i++) {
     const a = frames[i], b = frames[(i + 1) % frames.length]
     for (const sign of sides) {
-      const offset = o.width ? o.width / 2 + o.postWidth + .06 : 0
+      const offset = o.width ? (o.supportWidth ?? (o.width + 2 * o.postWidth + .12)) / 2 : 0
       const travel = b.at(sign * offset, 0).sub(a.at(sign * offset, 0))
       const clear = o.mount === 'wall' ? .11 : o.postWidth * 1.65
       if (travel.length() < clear || travel.dot(a.forward) < .09 || travel.dot(b.forward) < .09) {
@@ -290,7 +433,28 @@ export function build(kind, points, options = {}, heightAt = () => 0) {
     }
   }
   const model = new Assembly(plan)
-  if (kind === 'vineArbor') arbor(model, path, frames, o, ground)
+  if (kind === 'vineArbor' && o.mount === 'wall') {
+    const requested = o.bracketStations ?? frames.map(f => f.s)
+    const maxCantilever = Math.min(.8, o.bay * .35)
+    const firstCantilever = requested[0], lastCantilever = length - requested.at(-1)
+    if (firstCantilever > maxCantilever || lastCantilever > maxCantilever) {
+      throw new RangeError('End rafters need a pier bracket within 0.8 m of each wall-path end.')
+    }
+    if (requested.some((station, i) => i > 0 && station - requested[i - 1] > o.bay * 1.35)) {
+      throw new RangeError('Wall brackets must be close enough to support the eaves ledger.')
+    }
+    const brackets = stations(path, o, requested)
+    // Let measured rafters replace any nearby nominal station. Two close
+    // stations otherwise put a second rafter through the bracket's own one.
+    const infill = frames.filter(f => brackets.every(b => Math.abs(b.s - f.s) > .16))
+    const wallFrames = [...infill, ...brackets].sort((a, b) => a.s - b.s)
+    const ledgerEnds = stations(path, o, [0, length])
+    const allLedgerFrames = new Map([...ledgerEnds, ...brackets].map(f => [f.s.toFixed(5), f]))
+    const ledgerFrames = [...allLedgerFrames.values()].sort((a, b) => a.s - b.s)
+    plan.bracketStations = o.bracketStations ? [...o.bracketStations] : brackets.map(f => f.s)
+    wallArbor(model, path, wallFrames, brackets, ledgerFrames, o, ground)
+  }
+  else if (kind === 'vineArbor') arbor(model, path, frames, o, ground)
   else trellis(model, frames, o, ground)
   return model.compile()
 }

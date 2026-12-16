@@ -5,6 +5,8 @@ All distances are in metres. The path lies in the XZ plane and Y points up. With
 - [Build a structure](#build-a-structure)
 - [Terrain, water, collision and wet materials](terrain.md)
 - [Read the plan](#read-the-plan)
+- [Measured bays, roadside parapets and wire runs](measured.md)
+- [Wall and portal joints](masonry-joints.md) and [stone bridge profiles](stone-bridge.md)
 - [Assembly animation](#assembly-animation)
 - [Wood and stone finishes](#wood-and-stone-finishes)
 - [Timber](#timber)
@@ -142,7 +144,7 @@ The optional finish set creates its textures lazily from seeded grain, end-grain
 
 | Kind | Main controls and defaults |
 | --- | --- |
-| `pergola` | `width: 2.2`, `height: 2.5` clear, `bay: 2.6`, roof `spacing: 0.70`, `braces: 'all'`, `trellis: 'left'`, `plinth: 'left'`, `trellisHeight: 1`, `lattice: 0.30`, `plinthHeight: 0.5` |
+| `pergola` | `width: 2.2`, `height: 2.5` clear, `bay: 2.6`, roof `spacing: 0.70`, `braces: 'all'`, `trellis: 'left'`, `plinth: 'left'`, `trellisHeight: 1`, `lattice: 0.30`, `plinthHeight: 0.5`. For [existing post sockets](vines.md#measured-layouts) set `supportWidth` and `postWidth`. |
 | `trellis` | `bay: 2.4`, `trellisHeight: 1.35`, `lattice: 0.3`, `plinthHeight: 0.5`. Use `plinth: 'none'` to remove the base. |
 | `boardwalk` | `width: 1.6`, `deckRise: 0.85`, `plankWidth: 0.16`, `plankGap: 0.012`, `pattern: 'across'` or `'along'`. For [wet or rocky sites](terrain.md) use `freeboard: 0.45`, `maxGrade: 0.14` and `headroom: 1.9`. |
 | `stairs` | `width: 1.4`, `targetRiser: 0.17`. The signed `rise` is **added to the endpoint terrain difference**. It defaults to 1.8 on nearly flat sites and 0 when the absolute elevation change reaches 0.3. |
@@ -155,7 +157,7 @@ For stairs and decks, choose `railing` from `both`, `left`, `right` or `none`, a
 
 | Kind | Controls |
 | --- | --- |
-| `wall` | `width` 0.16–1.2, `height` 0.35–4, `courseHeight` 0.1–0.4, `blockLength` 0.3–1.2, `coping` boolean. Set `openingWidth` above zero to request a central round arch. |
+| `wall` | `width` 0.16–1.2, `height` 0.35–4, `courseHeight` 0.1–0.4, `blockLength` 0.3–1.2, `coping` boolean. Set `openingWidth` above zero to request a central round arch. The [parapet profile](measured.md#roadside-parapet) follows the grade between capped piers. |
 | `paving` | `width: 1.65`, `slabLength: 0.62`, `rows: 3`, `gap: 0.014`. Each slab follows a local terrain fit. |
 | `stepping` | `width: 1.02`, `spacing: 1.05`, `height: 0.065`, `scatter: 0.42`, `sizeVariation: 0.38`. The last two controls run from 0 to 1. |
 | `edging` | `width: 0.08`, `blockLength: 0.34`, total `height: 0.16`, `gap: 0.012`. The buried portion is included. |
@@ -180,7 +182,7 @@ console.table(trail.plan.sections)
 | Kind | Construction |
 | --- | --- |
 | `worm`, `stake` | Alternating zigzag rails, with extra riders for `stake`. Choose 3–8 `layers` and 0.45–0.85 `spread`. |
-| `post-rail` | Split rails between posts. Set `height` 1–1.5, `rows` 2–4 and `bay` 2–3. |
+| `post-rail` | Split rails between posts. Set `height` 1–1.5, `rows` 2–4 and `bay` 2–3. For a [single bay or gate](measured.md#one-fence-section) use two bearing centres and `layout`. |
 | `skigard` | Inclined rails between paired stakes. Set `height` 1–1.5, `spacing` 0.7–1, `density` 1–3 and `direction` 1 or −1. |
 | `hybrid` | A zigzag run changes to Skigard at `transition`, a percentage from 20 to 80. |
 | `chestnut` | Split vertical pales, `height: 1.05`, `gap: 0.05`, `bay: 1.8`, `binding` of `wire`, `rope` or `wood`. |

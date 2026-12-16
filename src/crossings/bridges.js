@@ -1,5 +1,6 @@
 import { along, beam, member, strand, up, vec, xyz } from './geometry.js'
 import { wrap } from './ropes.js'
+import { masonryBridge } from './masonry.js'
 import { deckClearance } from '../terrain/site.js'
 
 const cedar = 0xc28b52, oak = 0x996238, walnut = 0x713e28
@@ -128,13 +129,15 @@ function arch(model, site, o) {
   const { length, thick, course, point, frame, landings, ground } = site
   const depth = Math.max(.145, Math.min(.255, length * .028))
   const inset = Math.min(.085, length * .12)
+  // Step the end grain back under the landing plank, one reveal per layer.
+  const reveal = Math.min(.012, inset * .2)
   const gaps = Math.max(1, Math.ceil((o.width - .20) / 1.32))
   // Continuous bent stringers and their laminated lower edge.
   const offsets = times(gaps, t => (t - .5) * (o.width - .20))
   for (const offset of offsets) {
-    member(model, 'arch-rib', 'wood', walnut, course(0, length, offset, -thick - depth / 2 + .005), .162, depth)
+    member(model, 'arch-rib', 'wood', walnut, course(reveal, length - reveal, offset, -thick - depth / 2 + .005), .162, depth)
     if (model.full) {
-      member(model, 'lamination', 'wood', oak, course(0, length, offset, -thick - depth + .009), .169, .035)
+      member(model, 'lamination', 'wood', oak, course(2 * reveal, length - 2 * reveal, offset, -thick - depth + .009), .169, .035)
     }
     for (const landing of landings) {
       if (landing.external) continue
@@ -164,26 +167,28 @@ function portal(model, site, o, landing, offset, upper) {
   const { point, frame, ground, thick, length } = site
   const { s, external } = landing, { across, forward } = frame(s)
   const outward = forward.clone().multiplyScalar(s ? 1 : -1)
-  const beamY = o.towerHeight
-  const cross = (role, level, reach, depth, width, color) => {
-    beam(model, role, 'wood', color, ...signs.map(sign => point(s, sign * reach, level)), width, depth)
+  const beamY = o.towerHeight, postSize = .19
+  // Keep the continuous post faces proud of both through-beams by 15 mm.
+  // Equal sections leave overlapping oak and walnut faces at every joint.
+  const cross = (role, level, reach, depth) => {
+    beam(model, role, 'wood', walnut, ...signs.map(sign => point(s, sign * reach, level)), postSize - .03, depth)
   }
   // Snap mode fits the entire portal, including the lintel and end beam,
   // inside the host socket's 190 mm margin on either side of the planks.
-  cross('lintel', beamY, offset + (external ? .11 : .23), .185, .19, walnut)
-  cross('landing-beam', -thick - .118, offset + (external ? .11 : .14), .146, .19, walnut)
+  cross('lintel', beamY, offset + (external ? .11 : .23), .185)
+  cross('landing-beam', -thick - .118, offset + (external ? .11 : .14), .146)
   for (const side of signs) {
     const x = side * offset, y = ground(point(s, x))
     const foot = point(s, x, -.232)
     if (!external) foot.y = Math.min(foot.y, y - .20)
     const crown = point(s, x, beamY + .19)
-    const post = beam(model, 'tower', 'wood', oak, foot, crown, .19, .19, {
+    const post = beam(model, 'tower', 'wood', oak, foot, crown, postSize, postSize, {
       across, bevel: .012, info: { station: s, side, external, groundY: y }
     })
     if (!external) {
       model.plan.footings.push({ id: post.id, position: { x: foot.x, y, z: foot.z }, embed: y - foot.y })
     }
-    cap(model, crown, across, .19)
+    cap(model, crown, across, postSize)
     beam(model, 'knee-brace', 'wood', walnut,
       point(s, x - side * .06, beamY - .41),
       point(s, x - side * Math.min(.445, offset * .69), beamY - .061), .102, .093)
@@ -244,14 +249,15 @@ function suspended(model, site, o) {
     }
     for (let i = 1; i < count; i++) {
       const s = bays[i], axisIndex = i * segments
-      const a = line[axisIndex], b = point(s, side * offset, -thick - .18)
+      // The rope terminates inside the shoe, 8 mm above its bottom cap.
+      const a = line[axisIndex], b = point(s, side * offset, -thick - .172)
       const hanger = strand(model, 'hanger', hemp, [a, b], .031,
         { info: { station: s, side, cable: cable.id } })
       const axis = along(line[axisIndex - 1], line[axisIndex + 1])
       const normal = frame(s).across.projectOnPlane(axis).normalize()
       if (model.full) {
         wrap(model, a, axis, normal, .041, .023, 2, 0xba8850, 'cable-tie', { hanger: hanger.id })
-        const foot = [0, .059].map(d => b.clone().addScaledVector(up, d))
+        const foot = [-.008, .051].map(d => b.clone().addScaledVector(up, d))
         strand(model, 'hanger-shoe', iron, foot, .071, { material: 'metal', stripe: false })
         for (const level of [.21, o.railingHeight]) {
           const pivot = point(s, side * offset, level)
@@ -264,6 +270,10 @@ function suspended(model, site, o) {
 }
 
 export function bridge(model, route, options) {
+  if (model.plan.kind === 'archBridge' && options.profile === 'masonry') {
+    masonryBridge(model, route, options)
+    return
+  }
   const suspendedDeck = model.plan.kind === 'suspensionBridge'
   const site = bridgeSite(model, route, options, suspendedDeck)
   decking(model, site, options)

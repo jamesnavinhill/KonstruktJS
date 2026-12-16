@@ -54,7 +54,8 @@ function buildGeometry(THREE, plan, { radialSegments = 12, record } = {}) {
     const bottomCenter = create(cx, cz, post.footY);
     const topCenter = create(cx, cz, post.topY);
     const points = profile.map(([x, z], i) => {
-      const lower = 1 + (hash01(seed * 29 + i * 7) - .5) * 2 * rough;
+      // Taper the driven end so adjacent piles don't share a flat cut at grade.
+      const lower = .95 + (hash01(seed * 29 + i * 7) - .5) * 2 * rough;
       const upper = 1 + (hash01(seed * 41 + i * 13) - .5) * 2 * rough;
       const cap = Math.max(.45, upper - chamfer / radius);
       return {

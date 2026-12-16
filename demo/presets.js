@@ -6,6 +6,14 @@ const circle=Array.from({length:65},(_,i)=>{
   return {x:+(5.2*Math.sin(a)).toFixed(3),z:+(-5.2*Math.cos(a)).toFixed(3)}
 })
 export const presets={
+  archBridge:[
+    ['original','Timber arch'],
+    ['canal','Stone canal bridge',{profile:'masonry',width:2,clearSpan:3.6,clearRise:.55,deckRise:.12},0,straight(6)]
+  ],
+  dryStone:[
+    ['original','Upright stones'],
+    ['slabs','Flat coping slabs',{coping:'flat',width:.46,height:.66,courseHeight:.24,capThickness:.11,capOverhang:.05},0,straight(5)]
+  ],
   courtWall:[
     ['original','Lime render'],
     ['brick','Brick and tile',{field:'brick',capStyle:'tile',coping:true},4]

@@ -21,6 +21,14 @@ try {
     const {createFinishes,buildStructure,kinds,createWetness,createAssemblyRig}=await import('konstruktjs')
     const {createWetness:wetNodes}=await import('../src/terrain/webgpu.js')
     const {example,terrain}=await import('./demo/catalog.js')
+    const {studies,buildStudy}=await import('./demo/fit-cases.js')
+    // Test the generated geometry without the WebGL-specific water or
+    // scenery. Include the instanced fittings after an in-place edit.
+    const measured=[
+      ['canal','stone'],['canal','balusters'],['terrace','iron',1],
+      ['verge',12.5],['caps','Flat slabs'],['gates','Boards',1],['wires',5.12],
+      ...studies.find(s=>s[0]==='vines')[5][1].map(value=>['vines',value])
+    ]
     const w=260,h=164,columns=7
     const renderers=[new T.WebGLRenderer({antialias:true}),new WebGPURenderer({antialias:true})]
     await renderers[1].init()
@@ -33,24 +41,37 @@ try {
     scene.add(light,new T.HemisphereLight(0xe4efff,0xebd2a4,1.63))
     const sheet=document.createElement('canvas')
     sheet.width=columns*w
-    sheet.height=Math.ceil(kinds.length/columns)*(h+22)
+    sheet.height=Math.ceil((kinds.length+measured.length)/columns)*(h+22)
     const ctx=sheet.getContext('2d',{alpha:false,willReadFrequently:true})
     ctx.fillStyle='#faf8f1'
     ctx.fillRect(0,0,sheet.width,sheet.height)
     const finishes=createFinishes({size:256})
     let worst=1,minimum=Infinity,largestError=0,assemblyError=0
-    for(const [i,kind] of kinds.entries()){
-      const e=example(kind)
-      const model=buildStructure(kind,e.points,e.options,terrain(e.slope,kind))
+    for(let i=0;i<kinds.length+measured.length;i++){
+      let kind=kinds[i],host,model
+      if(kind){
+        const e=example(kind)
+        model=buildStructure(kind,e.points,e.options,terrain(e.slope,kind))
+      }else{
+        const [id,value,k=0]=measured[i-kinds.length]
+        host=buildStudy(studies.find(s=>s[0]===id),value,'full')
+        host.update?.(4.18)
+        model=host.models[k]
+        kind=id+' / '+value
+      }
       const c=model.bounds.getCenter(new T.Vector3())
       const radius=model.bounds.getSize(new T.Vector3()).length()*.5
+      // At gallery resolution a 12 mm guide on a five metre facade is
+      // smaller than one sample. Resolve the actual wire on both backends
+      // before downsampling into the same gallery cell.
+      if(i===kinds.length)for(const r of renderers)r.setSize(w*3,h*3)
       camera.position.set(.66,.62,1).setLength(radius*4.2).add(c)
       camera.lookAt(c)
       scene.add(finishes.apply(model.group))
       const x=(i%columns)*w,y=Math.floor(i/columns)*(h+22)
       function draw(renderer){
         renderer.render(scene,camera)
-        ctx.drawImage(renderer.domElement,x,y)
+        ctx.drawImage(renderer.domElement,x,y,w,h)
         return ctx.getImageData(x,y,w,h).data
       }
       const [a,b]=renderers.map(draw)
@@ -96,11 +117,13 @@ try {
       ctx.fillStyle='#f6f7ed'
       ctx.font='13px monospace'
       ctx.fillText(kind,x+8,y+h+16)
-      model.dispose()
+      if(host)host.dispose()
+      else model.dispose()
       await new Promise(resolve=>setTimeout(resolve,35))
     }
     // Sample a single long face on either side of the waterline and a mask.
     // With no shadows, environment or UVs the shader must still compile.
+    for(const r of renderers)r.setSize(w,h)
     const post=new T.Mesh(new T.BoxGeometry(1.95,1.95,.05),new T.MeshStandardMaterial({color:0xc2a276}))
     const lab=new T.Scene(),front=new T.OrthographicCamera(-1,1,1,-1,.01,30)
     front.position.z=4
@@ -150,7 +173,7 @@ try {
     post.geometry.dispose(); post.material.dispose()
     finishes.dispose()
     for(const r of renderers)r.dispose()
-    return {backend,models:kinds.length,minimum,worst,largestError,assemblyError,pixels,image:sheet.toDataURL('image/webp',.94).split(',')[1]}
+    return {backend,models:kinds.length,measured:measured.length,minimum,worst,largestError,assemblyError,pixels,image:sheet.toDataURL('image/webp',.94).split(',')[1]}
   })
   const {image,...stats}=report
   await writeFile('test-results/renderer-gallery.webp',Buffer.from(image,'base64'))

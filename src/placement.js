@@ -15,6 +15,29 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
   const direction=p=>point(vector(p).transformDirection(m))
   const slot=s=>({...s,position:at(s.position),direction:direction(s.direction)})
   const poly=s=>({...s,points:s.points.map(at)})
+  const endPlane=e=>{
+    if(!e)return null
+    const axisPoint=at(e.axisPoint)
+    return {...e,axisPoint,outwardTangent:direction(e.outwardTangent),bearingY:axisPoint.y}
+  }
+  const fitting=f=>({...f,position:at(f.position),mountPoint:at(f.mountPoint)})
+  const arch=a=>{
+    const springStart=at(a.springStart),springEnd=at(a.springEnd)
+    const middle=a.clearOutline[(a.clearOutline.length-1)>>1]
+    return {...a,clearOutline:a.clearOutline.map(at),springStart,springEnd,
+      soffit:a.soffit?.map(face=>face.map(at)),springYStart:springStart.y,springYEnd:springEnd.y,
+      springY:(springStart.y+springEnd.y)/2,crownY:at({...middle,y:a.crownY}).y,
+      deckCrownY:at({...middle,y:a.deckCrownY}).y}
+  }
+  const joinery=j=>({
+    ...j,tangent:direction(j.tangent),normal:direction(j.normal),up:direction({x:0,y:1,z:0}),
+    bearings:j.bearings.map(b=>({...b,position:at(b.position),
+      bottomY:at({...b.position,y:b.bottomY}).y,topY:at({...b.position,y:b.topY}).y})),
+    mortises:j.mortises.map(s=>({...s,position:at(s.position)})),
+    contacts:j.contacts.map(c=>({...c,position:at(c.position)})),hinges:j.hinges.map(fitting),
+    ...(j.latch?{latch:fitting(j.latch)}:{}),
+    ...(j.infill?{infill:{...j.infill,from:at(j.infill.from),to:at(j.infill.to),normal:direction(j.infill.normal)}}:{})
+  })
   const colliders=[]
   for(const p of plan.parts) {
     if(!include(p))continue
@@ -43,13 +66,22 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
       columns:plan.columns.map(c=>({...c,position:at(c.position)}))
     } : {}),
     ...(plan.crowns ? {crowns:plan.crowns.map(c=>({...c,from:at(c.from),to:at(c.to)}))} : {}),
+    ...(plan.endPlanes ? {endPlanes:{start:endPlane(plan.endPlanes.start),end:endPlane(plan.endPlanes.end)}} : {}),
+    ...(plan.joinery ? {joinery:joinery(plan.joinery)} : {}),
+    ...(plan.supportAxes ? {supportWidth:plan.supportWidth,clearWidth:plan.clearWidth,
+      supportAxes:plan.supportAxes.map(f=>({...f,left:at(f.left),right:at(f.right)}))} : {}),
+    ...(plan.kind==='wall' && plan.piers ? {piers:plan.piers.map(p=>({...p,position:at(p.position),
+      topY:at({...p.position,y:p.topY}).y}))} : {}),
+    ...(plan.arch ? {arch:arch(plan.arch)} : {}),
     matrix:m,colliders,openings,waterline:(plan.waterline??[]).map(at),
     connectors:(plan.connectors??[]).map(slot),
     fasteners:(plan.fasteners??[]).map(s=>s.mountPoint?{...slot(s),mountPoint:at(s.mountPoint)}:slot(s)),
     wallAnchors:(plan.wallAnchors??[]).map(slot),
     footings:(plan.footings??[]).filter(s=>s.position).map(s=>({...s,position:at(s.position)})),
     surfaces:(plan.surfaces??[]).map(poly),
-    guides:(plan.guides??[]).map(g=>({id:g.id,radius:g.radius,points:g.points.map(at)})),
+    guides:(plan.guides??[]).map(g=>({id:g.id,radius:g.radius,points:g.points.map(at),
+      ...(g.location!==undefined?{location:g.location,row:g.row,sag:g.sag}:{}),
+      ...(g.rowHeight!==undefined?{rowHeight:g.rowHeight}:{})})),
     passages:(plan.passages??[]).map(p=>({...poly(p),direction:direction(p.direction)}))
   }
 }
@@ -144,7 +176,7 @@ export function spanBetween(kind, start, end, options={}) {
   if(delta.dot(vector(start.direction))<.99999||delta.dot(vector(end.direction))>-.99999)
     throw new RangeError('The two sockets must face each other along the span.')
   // Portal posts (including the cap) sit outside the plank edges of a suspension bridge.
-  const margin=kind==='suspensionBridge'?.38:.05
+  const margin=kind==='suspensionBridge'?.38:options.profile==='masonry'?.27:.05
   const limit=Math.min(start.width,end.width)-margin, width=options.width??Math.min(1.25,limit)
   if(!Number.isFinite(width)||width<.8||width>Math.min(3,limit))throw new RangeError('Choose a bridge width that fits both sockets.')
   return {kind,points:[a,b],options:{...options,width,startY:start.position.y,endY:end.position.y}}

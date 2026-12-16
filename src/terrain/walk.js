@@ -6,11 +6,9 @@ import { distance, panels, readSite } from './site.js'
 const floors = new Set(['deck','tread','step','landing','balance','stump','slab',
   'ramp-slab','stepping-stone','coping','floor','ledge','sand'])
 
-function collider(plan) {
+function triangulate(surfaces) {
   const values = [], triangles = [], tags = []
-  if (!Array.isArray(plan?.surfaces)) throw new TypeError('Expected a plan or placement with walking surfaces.')
-  for (const {role, id, points, below=0} of panels(plan.surfaces)) {
-    if (!floors.has(role)) continue
+  for (const {role, id, points, below=0} of surfaces) {
     distance(below,'below')
     if (!Array.isArray(points) || points.length < 3)
       throw new TypeError('Expected a walk polygon with at least three corners.')
@@ -34,7 +32,17 @@ function collider(plan) {
   // Use doubles for CPU queries so a shared landing stays closed even far
   // from the local origin. Physics engines can consume the compact buffers.
   const positions = new Float64Array(values), indices = new Uint32Array(triangles)
-  return { query:spatialIndex(positions,indices), tags, positions:new Float32Array(positions), indices }
+  return { query:spatialIndex(positions,indices), tags, positions, indices }
+}
+
+function collider(plan) {
+  if (!Array.isArray(plan?.surfaces)) throw new TypeError('Expected a plan or placement with walking surfaces.')
+  const floor=triangulate(Array.from(panels(plan.surfaces)).filter(s=>floors.has(s.role)))
+  // The host receives walking triangles only. A second height query follows
+  // the intrados instead of subtracting a flat deck thickness from the path.
+  const soffit=plan.arch?.soffit
+  const ceiling=soffit ? triangulate(soffit.map(points=>({points}))).query : null
+  return {...floor,positions:new Float32Array(floor.positions),ceiling}
 }
 
 /** A local, Y-up point probe. Use a physics controller for horizontal sweeps.
@@ -72,12 +80,14 @@ export function createWalkSurface(terrain, {stepHeight=.32, bodyHeight=1.8, swim
     // At an oblique socket the exact midpoint can round a few ulps outside
     // both adjacent polygons. Keep these edges closed, never widen rock rays.
     const eps=1e-8
-    for (const [key,{query,tags}] of tiles) {
+    for (const [key,{query,tags,ceiling}] of tiles) {
+      let underArch=false
       query(x-eps,z-eps,x+eps,z+eps,(a,b,c,i)=>{
         const y=crossing(a,b,c,point,false,eps)
         if (y===null) return
         if (y>reach) {
-          overhead=Math.min(overhead,y-tags[i].below)
+          if(ceiling)underArch=true
+          else overhead=Math.min(overhead,y-tags[i].below)
         } else if (y>=floorY-1e-7 && (id===null || y>floorY)) {
           floorY=y
           source='structure'
@@ -86,6 +96,15 @@ export function createWalkSurface(terrain, {stepHeight=.32, bodyHeight=1.8, swim
           id=key
         }
       })
+      if(underArch){
+        let bottom=Infinity
+        ceiling(x-eps,z-eps,x+eps,z+eps,(a,b,c)=>{
+          const y=crossing(a,b,c,point,false,eps)
+          if(y!==null)bottom=Math.min(bottom,y)
+        })
+        // Inside a solid abutment there is no opening beneath the deck.
+        overhead=Math.min(overhead,bottom===Infinity?floorY:bottom)
+      }
     }
     // A downward-facing hit is a roof. An upward first hit above our feet
     // means the point is already inside a solid, e.g. stepping into a cliff.

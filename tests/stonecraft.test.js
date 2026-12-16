@@ -118,6 +118,12 @@ test('gabion fragments fit inside the surveyed welded baskets', () => {
       assert.ok(basket.baseY < basket.groundMin);
       assert.ok(basket.topY > basket.groundMax);
       assert.ok(basket.height / basket.divisions[1] <= plan.meshSize + 1e-8);
+      for (const [role, margin] of [['wire', .004], ['frame', .008]]) {
+        const bottom = members.filter(p => p.role === role &&
+          Math.abs(p.from.y - basket.baseY) < margin && Math.abs(p.to.y - basket.baseY) < margin);
+        assert.ok(bottom.some(p => p.from.y < basket.baseY && p.to.y < basket.baseY), role+' outer strand');
+        assert.ok(bottom.some(p => p.from.y > basket.baseY && p.to.y > basket.baseY), role+' inner strand');
+      }
       for (const p of stones) {
         assert.ok(p.bounds.min.y >= basket.baseY && p.bounds.max.y <= basket.topY);
         assert.ok(p.bounds.min.z >= -plan.width / 2 && p.bounds.max.z <= plan.width / 2);

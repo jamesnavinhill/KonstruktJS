@@ -1,9 +1,9 @@
 import { signs, stations, cedar, walnut, moss, ash, clamp } from './frame.js'
 
-export function floor(f,x,z,y,l,w) {
+export function floor(f,x,z,y,l,w,endInset=0) {
   // Unbroken joists under the seams. The boards seat 8 mm into the top of each joist.
   const beams=stations(z-w/2+.11,z+w/2-.11,Math.max(1,Math.ceil((w-.22)/.69)))
-  for(const zz of beams)f.box('joist',[x,y-.11,zz],[l,.136,.096],walnut)
+  for(const zz of beams)f.box('joist',[x,y-.11,zz],[l-2*endInset,.136,.096],walnut)
   const n=Math.max(2,Math.round(l/.145))
   for(let i=0;i<n;i++) {
     const xx=x-l/2+(i+.5)*l/n
@@ -54,11 +54,11 @@ export function roof(f,x,z,top,l,w,rise,finish='verdigris',inset=.42) {
   }
 }
 
-export function header(f,x,z,y,l,w,brace=.42) {
+export function header(f,x,z,y,l,w,brace=.42,depth=.13) {
   const B=Math.min(brace,l*.31,w*.31)
   for(const i of signs) {
     const a=x+i*l/2, b=z+i*w/2
-    f.box('long-header',[x,y-.081,b],[l+.20,.162,.13],cedar)
+    f.box('long-header',[x,y-.081,b],[l+.20,.162,depth],cedar)
     f.beam('cross-header',[a,y-.086,z-w/2-.09],[a,y-.086,z+w/2+.09],.145,.135,ash)
     for(const j of signs) {
       const c=z+j*w/2

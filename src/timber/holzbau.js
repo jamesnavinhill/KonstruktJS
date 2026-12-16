@@ -234,9 +234,12 @@ export function pfostenMitZapfen(THREE, {
     const hoehe = Math.max(0.02, finite(zapfenHoehe, 0.10));
     const breite = Math.max(0.02, Math.min(finite(zapfenBreite, 0.09), finite(staerke, 0.20) * 0.72));
     const zTiefe = Math.max(0.02, Math.min(finite(zapfenTiefe, breite), finite(tiefe, staerke) * 0.72));
+    const zapfenFuss = { x: kopf.x, y: kopf.y - Math.min(0.008, hoehe * 0.08), z: kopf.z };
     const zapfenKopf = { x: kopf.x, y: kopf.y + hoehe, z: kopf.z };
-    const zapfen = stiel(THREE, { fuss: kopf, kopf: zapfenKopf, staerke: breite, tiefe: zTiefe, gierung, art: 'zapfen' });
+    const zapfen = stiel(THREE, { fuss: zapfenFuss, kopf: zapfenKopf, staerke: breite, tiefe: zTiefe, gierung, art: 'zapfen' });
     if (!zapfen) return hauptteil;
+    // House the tenon's lower end inside the shoulder stock. The seat height
+    // remains unchanged, and the tenon cap no longer lies on the beam underside.
     const geometry = verschmelze(THREE, [hauptteil.geometry, zapfen.geometry]);
     const bauteil = bauteilAus(geometry, art, fuss, zapfenKopf, Math.max(staerke, finite(tiefe, staerke)), zapfenKopf.y - fuss.y);
     bauteil.schulterY = kopf.y;

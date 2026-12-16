@@ -165,8 +165,23 @@ export function planeFachwerk({ bauart = 'boardwalk', breite = 1.4, joche = [], 
                     for (let etage = 0; etage < etagen; etage += 1) {
                         const von = (index + etage) % 2 === 0 ? linksKnoten[etage] : rechtsKnoten[etage];
                         const bis = (index + etage) % 2 === 0 ? rechtsKnoten[etage + 1] : linksKnoten[etage + 1];
+                        let strebenVon = von;
+                        let schnittVon;
+                        if (etage === 0 && von.rolle === 'riegelanschluss') {
+                            // Start the diagonal on the tie's top shoulder and
+                            // cut it level there. The brace remains housed in the
+                            // post, while its side no longer doubles the tie face.
+                            const tieStaerke = strebenMass(links, rechts);
+                            strebenVon = setzeKnoten(`${id}-${von.seite}-querstrebenauflager`, {
+                                x: von.x, y: von.y + tieStaerke * 0.5, z: von.z
+                            }, 'strebenauflager', { joch: index, seite: von.seite });
+                            schnittVon = {
+                                punkt: { x: strebenVon.x, y: strebenVon.y, z: strebenVon.z },
+                                normale: { x: 0, y: 1, z: 0 }
+                            };
+                        }
                         setzeMitglied(`${id}-querstrebe-${etage}`, 'querstrebe', 'strebe',
-                            von.id, bis.id, strebenMass(von, bis));
+                            strebenVon.id, bis.id, strebenMass(strebenVon, bis), { schnittVon });
                     }
                 }
             }
@@ -227,6 +242,7 @@ export function planeFachwerk({ bauart = 'boardwalk', breite = 1.4, joche = [], 
             if (!stiel) continue;
             const anschluesse = knoten
                 .filter(knotenpunkt => knotenpunkt.joch === jochIndex && knotenpunkt.seite === seite
+                    && knotenpunkt.rolle !== 'strebenauflager'
                     && Math.hypot(knotenpunkt.x - stiel.fuss.x, knotenpunkt.z - stiel.fuss.z) < 1e-6
                     && knotenpunkt.y >= stiel.fuss.y - 1e-6 && knotenpunkt.y <= stiel.kopf.y + 1e-6)
                 .sort((a, b) => a.y - b.y)
@@ -347,7 +363,10 @@ export function baueFachwerkPlan(THREE, plan) {
                 art: mitglied.art
             });
         } else {
-            gebaut = strebe(THREE, { von, bis, staerke: mitglied.staerke, art: mitglied.art });
+            gebaut = strebe(THREE, {
+                von, bis, staerke: mitglied.staerke, art: mitglied.art,
+                schnittVon: mitglied.schnittVon, schnittBis: mitglied.schnittBis
+            });
         }
         return { gebaut, mitglied };
     }).filter(eintrag => eintrag.gebaut);

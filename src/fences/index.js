@@ -9,6 +9,8 @@ import { kompiliereStaketenzaun } from './staketenzaun-compiler.js';
 import { compileFence as compileSplitRail } from './zaun-gesamt.js';
 import { prepareFencePath } from './zaun-pfad.js';
 import { bounds } from './anschluss-flaechen.js';
+import { fitSection } from './section.js';
+import { readSite } from '../terrain/site.js';
 
 const splitRail = { worm: 'wurm', stake: 'stake', 'post-rail': 'pfosten', skigard: 'skigard', hybrid: 'hybrid' };
 const panels = { picket: 'latte', pointed: 'staket', ranch: 'koppel', privacy: 'sichtschutz', rope: 'seil', cross: 'kreuz', horizontal: 'querstab' };
@@ -145,9 +147,9 @@ function batchParts(group, parts, seed) {
     const vertical = part.buried || part.id.includes('gate-stile');
     const shade = .91 + .09 * Math.cos(seed * 3.71 + index * 8.717);
     const base = Object.hasOwn(colors, part.kind) ? part.kind : 'wood';
-    const name = part.id.replace(/^[LRG]-/, '').split('-')[0];
+    const [name, component] = part.id.replace(/^[LRG]-/, '').split('-');
     part.material = base;
-    part.role = name === 'gate' ? 'gate-' + part.id.split('-gate-')[1].split('-')[0]
+    part.role = name === 'gate' ? 'gate-' + component
       : ({ staur: 'post', ski: 'rail', hybrid: 'transition-post', mortise: 'rail', stone: 'footing', return: 'return-rail' }[name] ?? name);
     part.triangleStart = triangles(base);
     const cutStart = triangles('endgrain');
@@ -187,7 +189,33 @@ function batchParts(group, parts, seed) {
   }
 }
 
+function measured(points, o, heightAt) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new TypeError('Expected fence section options.');
+  checkPath(points);
+  if (points.length !== 2 || points.some(p => Math.max(Math.abs(p.x), Math.abs(p.z)) > 1e5))
+    throw new RangeError('Supply exactly two bearing centres within 100 km of the origin.');
+  if (o.gate || o.gateWidth !== undefined || o.bay !== undefined)
+    throw new RangeError('Use layout and two bearing centres to size a measured fence section.');
+  const form = select(sections, o.section ?? 'square');
+  const rows = within(o.rows ?? 2, 2, 4, true);
+  const height = within(o.height ?? 1.04, .65, 1.5);
+  const seed = within(o.seed ?? 7, 0, 0xffffffff, true);
+  return fitSection(points.map(({x,z})=>({x,z})), o.layout ?? 'bay', o.posts ?? 'both',
+    { form, rows, height, seed, slope:0, measured:true, terrain:heightAt === flat ? null : snapshot(points, heightAt) });
+}
+
+/** Reuse the audited contact geometry without creating any Three.js resources. */
+export function planFenceSection(points, options = {}, terrain) {
+  return measured(points, options, terrain === undefined ? flat : readSite(terrain).ground).joinery;
+}
+
 function split(group, kind, points, o, heightAt) {
+  if (kind === 'post-rail' && (o.layout !== undefined || o.posts !== undefined)) {
+    const plan = measured(points, o, heightAt);
+    if (!plan.joinery.diagnostics.valid) throw new RangeError('The measured supports do not seat the fence section.');
+    batchParts(group, plan.parts, o.seed ?? 7);
+    return plan;
+  }
   const type = splitRail[kind];
   const settings = {
     type, seed: o.seed ?? 7, slope: 0, form: select(sections, o.section ?? 'split'),

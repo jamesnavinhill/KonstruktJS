@@ -13,8 +13,8 @@ export function table(f,o) {
   for(const x of stationsX){
     const run=d/2-.078
     for(const dir of signs){
-      const zz=dir*run
-      f.beam('splayed-leg',[x,f.foot(x,zz,.02),zz],[x,y-.068,-zz*.7],.093,.079,framing,mat)
+      const xx=x+dir*.041,zz=dir*run
+      f.beam('splayed-leg',[xx,f.foot(xx,zz,.02),zz],[xx,y-.068,-zz*.7],.093,.079,framing,mat)
     }
     f.beam('table-bearer',[x,y-.079,-d/2+.028],[x,y-.079,d/2-.028],.084,.111,framing,mat)
   }
@@ -63,7 +63,7 @@ export function parasol(f,o) {
     const a=2*Math.PI*k/n,b=2*Math.PI*(k+1)/n,C=k%2 && o.stripes!==false?canvas:tone
     const times=stations(.02,1,f.low?2:6)
     f.tube('rib',times.map(t=>p(a,t)),.016,ash,'wood',6)
-    f.tube('strut',[[0,h-.23,0],p(a,.52)],.014,ash,'wood',6)
+    f.tube('strut',[[.047*Math.cos(a),h-.23,.047*Math.sin(a)],p(a,.52)],.014,ash,'wood',6)
     const faces=[]
     for(let i=1;i<times.length;i++){
       const lo=times[i-1],hi=times[i]
@@ -109,11 +109,11 @@ export function lounge(f,o) {
   const seats=stations(-l/2+.074,l/2-.074,n)
   const color=o.frame==='charcoal'?0x454239:walnut
   for(const x of seats) {
-    for(const dir of signs)f.post('leg',x,dir*(d/2-.076),y-.131,.076,color,.023)
+    for(const dir of signs)f.post('leg',x,dir*(d/2-.076),y-.235,.076,color,.023)
     f.beam('crosspiece',[x,y-.183,-d/2],[x,y-.183,d/2],.104,.082,color)
     if(o.back!==false)f.post('back-stile',x,-d/2+.052,y+.348,.067,color,.02)
   }
-  for(const dir of signs)f.box('seat-rail',[0,y-.172,dir*(d/2-.044)],[l,.123,.076],color)
+  for(const dir of signs)f.box('seat-rail',[0,y-.172,dir*(d/2-.044)],[l-.148,.123,.076],color)
   slats(f,l,d-.05,y-.101,Math.round(d/.11),cedar)
   if(o.back!==false)f.box('head-rail',[0,y+.298,-d/2+.06],[l,.102,.069],color)
   for(let i=0;i<n;i++){

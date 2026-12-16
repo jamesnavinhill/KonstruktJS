@@ -65,6 +65,24 @@ test('Round and pointed arcades keep every opening clear and carry arch metadata
   }
 })
 
+test('Pier toes step below the wall bed and spring tables lap beneath the arch imposts', () => {
+  const model = buildStructure('arcade', axis, {}, field)
+  const { plan } = model
+  for (const part of plan.parts.filter(p => p.role === 'pier-base')) {
+    const adjacent = [plan.sections[part.pier - 1], plan.sections[part.pier]].filter(Boolean)
+    assert.ok(part.bounds.min.y <= Math.min(...adjacent.map(s => s.baseY)) - .0349, part.id)
+  }
+  for (const part of plan.parts.filter(p => p.role === 'pier-capital')) {
+    const adjacent = [plan.sections[part.pier - 1], plan.sections[part.pier]].filter(Boolean)
+    close(part.bounds.max.y, Math.min(...adjacent.map(s => s.fieldTopY)) + .012)
+  }
+  for (const part of plan.parts.filter(p => p.role === 'spring-table')) {
+    const adjacent = plan.arches.filter(a => a.section === part.pier - 1 || a.section === part.pier)
+    close(part.bounds.max.y, Math.min(...adjacent.map(a => a.springY)) - .012)
+  }
+  model.dispose()
+})
+
 test('Closed curves share the last pier and meet on both edges of a level coping run', () => {
   const path = Array.from({ length: 49 }, (_, i) =>
     ({ x: 3.5 * Math.cos(i * Math.PI / 24), z: 3.5 * Math.sin(i * Math.PI / 24) }))

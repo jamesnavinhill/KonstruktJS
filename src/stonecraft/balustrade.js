@@ -1,5 +1,6 @@
 import { Color, Vector3 } from 'three';
 import { dimension, hash } from './solid.js';
+import { endSupport } from './joints.js';
 
 const stones = { limestone: 0xdcd1bb, sandstone: 0xc9977b, travertine: 0xe7cd9e };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -242,7 +243,10 @@ function junction(before, after, spec) {
       rightEnd(x,y,radius),middle(y,radius),leftEnd(x,y,radius)
     ];
   }
-  return { left,right,arm,shape,bend,origin,seat:arm*(terminal ? 1.88 : .88) };
+  // Keep the fill layout on its established seat; the plinth has its own
+  // full-width bearing cut so its outside face does not lap the pier.
+  return { left,right,arm,shape,bend,origin,seat:arm*(terminal ? 1.88 : .88),
+    bearing:arm*(terminal ? 2 : 1) };
 }
 
 // Carry a single recessed tablet across the mitre of a turned-stone pier.
@@ -279,12 +283,12 @@ function pilaster(make, pier, index, spec, low, mounted) {
   if(mounted && left.base!==right.base) {
     const lo=Math.min(left.base,right.base);
     const indices=left.base<right.base ? [0,1,4,5] : [1,2,3,4];
-    loft(make('pier-step',{pier:index,bottomY:lo,topY:base},.83),[[lo],[base]], y=>{
+    loft(make('pier-step',{pier:index,...(pier.jointEnd?{jointEnd:pier.jointEnd,terminalSupport:true}:{}),bottomY:lo,topY:base},.83),[[lo],[base]], y=>{
       const ring=shape(y,1,w*.5);
       return indices.map(i=>ring[i]);
     });
   }
-  const header={pier:index,position:level(origin,base)};
+  const header={pier:index,...(pier.jointEnd?{jointEnd:pier.jointEnd,terminalSupport:true}:{}),position:level(origin,base)};
   const shaft=[
     [bottom,1,w*.5],[base+.104*h,1,w*.5],[base+.13*h,.956,r*1.04],
     [base+.145*h,.956,r*1.04],[base+.16*h,.9,r],
@@ -313,14 +317,15 @@ function pilaster(make, pier, index, spec, low, mounted) {
   turning(part,right.d,low,profile,radius,radius,(x,y,z)=>flat(origin,right.d,x,y+end,z),true);
 }
 
-function infill(make, span, begin, finish, index, spec, low, compact) {
+function infill(make, span, begin, finish, index, spec, low, compact, jointEnd) {
   const {height:h,width:w,style}=spec;
   const panel=style==='panel';
   const {base,bottom}=span;
   const x0=begin.seat,x1=span.length-finish.seat;
+  const plinthStart=begin.bearing,plinthEnd=span.length-finish.bearing;
   const foot=base+h*(panel ? .108 : .175);
   const top=base+h, head=top-h*(panel ? .106 : .148);
-  const endData={bay:index,from:level(span.a,base),to:level(span.b,base)};
+  const endData={bay:index,from:level(span.a,base),to:level(span.b,base),...(jointEnd?{jointEnd}:{})};
   const bottomProfile=[
     [bottom,w*.5],[base+.39*(foot-base),w*.5],
     [base+.5*(foot-base),w*.438],[base+.57*(foot-base),w*.432,0,.86],
@@ -334,10 +339,10 @@ function infill(make, span, begin, finish, index, spec, low, compact) {
   ];
   const decimate=p=>low ? [p[0],p[2],p.at(-3),p.at(-1)] : p;
   const plinth=make('plinth',{...endData,bottomY:bottom,topY:foot},.87);
-  course(plinth,span,x0,x1,decimate(bottomProfile));
+  course(plinth,span,plinthStart,plinthEnd,decimate(bottomProfile));
   const rail=make('handrail',{...endData,bottomY:head,topY:top},1.065);
   course(rail,span,x0,x1,decimate(railProfile));
-  const fields={bay:index,bottomY:foot,topY:head};
+  const fields={bay:index,...(jointEnd?{jointEnd}:{}),bottomY:foot,topY:head};
   const clear=x1-x0;
   let count;
   if(panel) {
@@ -365,7 +370,12 @@ function assemble(site,spec,bays,mounted) {
   const count=bays.length;
   const piers=Array.from({length:closed ? count : count+1},(_,i)=>
     junction(i ? bays[i-1] : closed ? bays.at(-1) : null,bays[i] ?? null,spec));
+  if(!closed) {
+    piers[0].jointEnd='start';
+    piers.at(-1).jointEnd='end';
+  }
   if (!mounted) for (const pier of piers) {
+    if(pier.jointEnd&&endSupport(plan,pier.jointEnd)!=='terminal')continue;
     const bed=pier.shape(0,1,spec.width/2).map(p=>level(p,site.ground(p)));
     pier.bottom=Math.min(pier.left.bottom,pier.right.bottom,...bed.map(p=>p.y-.08));
     for(const position of bed) plan.footings.push({position,embed:position.y-pier.bottom});
@@ -373,12 +383,16 @@ function assemble(site,spec,bays,mounted) {
   let seed=plan.seed;
   const make=(role,fields,scale=1)=>site.member(role,fields,new Color(stones[spec.stone])
     .multiplyScalar(scale*(.946+.108*hash(++seed)/4294967296)));
-  piers.forEach((p,i)=>pilaster(make,p,i,spec,low,mounted));
+  piers.forEach((p,i)=>{
+    if(p.jointEnd&&endSupport(plan,p.jointEnd)!=='terminal')return;
+    pilaster(make,p,i,spec,low,mounted);
+  });
   // On large combined walls reserve space for all the rails before selecting
   // the turning profile. Material batches allow 500,000 triangles each.
   const cost=plan.parts.reduce((n,p)=>n+p.triangleCount,0);
   const compact=low || (mounted && cost+count*160+plan.length/spec.spacing*24*turned.length>490000);
-  bays.forEach((b,i)=>infill(make,b,piers[i],piers[(i+1)%piers.length],i,spec,low,compact));
+  bays.forEach((b,i)=>infill(make,b,piers[i],piers[(i+1)%piers.length],i,spec,low,compact,
+    !closed&&i===0?'start':!closed&&i===count-1?'end':undefined));
   plan.balustrade=spec;
 }
 

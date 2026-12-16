@@ -5,6 +5,7 @@ const rubble = [0x89887f, 0xaaa18f, 0x82776b, 0xafa89c, 0x807d72, 0x6a6d6a, 0xb1
 const frame = new Color(0x465255), wire = new Color(0x667276);
 const yAxis = new Vector3(0, 1, 0), xAxis = new Vector3(1, 0, 0);
 const boxFaces = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+const rodRadius = heavy => heavy ? .0065 : .00325;
 
 function basis(axis) {
   const u = new Vector3().crossVectors(Math.abs(axis.y) > 0.9 ? xAxis : yAxis, axis).normalize();
@@ -12,7 +13,7 @@ function basis(axis) {
 }
 
 function rod(site, basket, a, b, heavy) {
-  const radius = heavy ? 0.0065 : 0.00325;
+  const radius = rodRadius(heavy);
   const count = site.plan.detail === 'low' ? 4 : 6;
   const axis = b.clone().sub(a).normalize();
   const [u, v] = basis(axis);
@@ -50,9 +51,25 @@ function cage(site, basket, world) {
       const p = [0, 0, 0];
       p[u] = size[u] * i / nu;
       p[v] = size[v] * j / nv;
-      const a = world(...p);
-      p[axis] = size[axis];
-      rod(site, basket, a, world(...p), onU && onV);
+      const heavy = onU && onV;
+      const layer = rodRadius(heavy) * .55;
+      const boundaries = [];
+      if (onU) boundaries.push({ dim: u, outward: i === 0 ? -1 : 1 });
+      if (onV) boundaries.push({ dim: v, outward: j === 0 ? -1 : 1 });
+      const lay = along => {
+        const q = [...p];
+        q[axis] = along;
+        for (const { dim, outward } of boundaries) {
+          // Wires alternate on every face. The heavier perimeter rods use
+          // one consistent axis-priority lap across adjoining baskets.
+          const order = heavy ? (axis < dim ? 1 : -1) : ((axis + 1) % 3 === dim ? 1 : -1);
+          q[dim] += outward * order * layer;
+        }
+        return world(...q);
+      };
+      // Face strands sit on opposite sides of the mesh plane like woven
+      // wire. Perimeter bars use the same axis order as a small lapped weld.
+      rod(site, basket, lay(0), lay(size[axis]), heavy);
     }
   }
 }

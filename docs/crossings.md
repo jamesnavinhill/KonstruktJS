@@ -1,5 +1,7 @@
 # Crossings
 
+For a shallow arch in dressed stone, see the [masonry bridge profile](stone-bridge.md).
+
 Build a span between two deck elevations in world metres.
 
 ```js

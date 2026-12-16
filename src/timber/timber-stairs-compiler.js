@@ -151,18 +151,23 @@ export function compileTimberStairs(THREE, plan) {
 
     // Sawtooth stringers. Both halves of a tread bear on a level shoulder.
     // The underside follows the incline and the two cuts meet at one section.
+    const endPlateReveal = Math.min(0.008, wangenBreite * 0.1);
     for (const { from, to } of konstruktionsPlan.stringerFields) {
         const y0 = nasenY(from) - wangenHoehe;
         const y1 = nasenY(to) - wangenHoehe;
         const top = nasenY(to) - stufenDicke + 0.002;
+        // The end grain steps back under the first and last tread. Each board
+        // keeps its full width; the shoulder remains at the measured tread seat.
+        const geometryFrom = from <= 1e-8 ? from + endPlateReveal : from;
+        const geometryTo = Math.abs(to - stufenLaenge) <= 1e-8 ? to - endPlateReveal : to;
         for (const side of [-1, 1]) {
             const center = side * wangenVersatz, half = wangenBreite / 2;
             const corner = (station, offset) => {
                 const { x, z } = querPunkt(station, offset);
                 return { x, y: top, z };
             };
-            const ecken = [corner(from, center - half), corner(from, center + half),
-                corner(to, center + half), corner(to, center - half)];
+            const ecken = [corner(geometryFrom, center - half), corner(geometryFrom, center + half),
+                corner(geometryTo, center + half), corner(geometryTo, center - half)];
             const member = bohle(THREE, {
                 ecken, dicke: top - Math.min(y0, y1), underside: [y0, y0, y1, y1], art: 'wange'
             });
@@ -205,7 +210,7 @@ export function compileTimberStairs(THREE, plan) {
         tread(vorn, mitte, stufenObenY, 'tread-' + bauteile.length);
         tread(mitte, back, stufenObenY, 'tread-' + (bauteile.length + 1));
         baueTrittbohle(vorn, mitte - fuge * 0.5, 0);
-        baueTrittbohle(mitte + fuge * 0.5, hinten, 1);
+        baueTrittbohle(mitte + fuge * 0.5, next ? hinten + endPlateReveal : hinten, 1);
 
         // Das Setzbrett endet unter der Trittbohle und laesst unten eine schmale
         // Schatten-/Entwaesserungsfuge. Es sitzt hinter der Nase, nicht davor.

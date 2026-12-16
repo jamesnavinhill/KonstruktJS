@@ -131,7 +131,7 @@ export function bed(f,o,kind) {
     for(let i=0;i<n;i++){
       const y=floor+(i+.5)*depth
       f.box('plank',[0,y,sign*(w/2-side/2)],[L,depth-.003,side],color)
-      f.beam('end-plank',[sign*(L/2-side/2),y,-w/2+side-.002],[sign*(L/2-side/2),y,w/2-side+.002],depth-.003,side,color)
+      f.beam('end-plank',[sign*(L/2-side/2),y,-w/2+side],[sign*(L/2-side/2),y,w/2-side],depth-.003,side,color)
     }
   }
   if(pot)f.box('base',[0,floor+.02,0],[L-.04,.04,w-.04],walnut)
@@ -152,7 +152,7 @@ export function poolCoping(f,o) {
   const y=base+clamp(o.height??.15,.095,.55)
   const h=.085, R=r+depth, gap=.006, a=L/2-r,b=w/2-r
   const tone=o.stone==='slate'?0x5d6869:o.stone==='sandstone'?0xc9986b:0xcfc3ab
-  const outline=[], apron=[]
+  const linerEdge=[], apron=[]
   for(let k=0;k<4;k++){
     const x=k===0||k===3?a:-a,z=k<2?b:-b
     const n=Math.max(3,Math.ceil(Math.PI*.5*(r+depth/2)/size))
@@ -165,10 +165,10 @@ export function poolCoping(f,o) {
       const faces=[top,[...bot].reverse()]
       for(let j=0;j<4;j++)faces.push([bot[j],bot[(j+1)%4],top[(j+1)%4],top[j]])
       f.sheet('radius-slab',faces,tone,'stone',false)
-      outline.push(at(edge[i-1],r,y))
+      linerEdge.push(at(edge[i-1],r+.012,y-h+.003))
       apron.push(at(edge[i-1],R-.046,y-h+.012))
     }
-    outline.push(at(edge.at(-1),r,y))
+    linerEdge.push(at(edge.at(-1),r+.012,y-h+.003))
     apron.push(at(edge.at(-1),R-.046,y-h+.012))
     const u=k%2?b:a, count=Math.max(1,Math.round(2*u/size))
     for(let i=0;i<count;i++){
@@ -181,7 +181,7 @@ export function poolCoping(f,o) {
     return [p,q,[q[0],bottom-.03,q[2]],[p[0],bottom-.03,p[2]]]
   })
   f.sheet('pool-surround',skin(apron),granite,'stone')
-  f.sheet('liner',skin(outline.map(([x,yy,z])=>[x,yy-h+.001,z])),0x587b79,'tile')
-  f.plan.waterline=outline.map(([x,yy,z])=>xyz(f.world([x,yy-h-.008,z])))
+  f.sheet('liner',skin(linerEdge),0x587b79,'tile')
+  f.plan.waterline=linerEdge.map(([x,yy,z])=>xyz(f.world([x,yy-.008,z])))
   f.plan.width=w+2*depth
 }

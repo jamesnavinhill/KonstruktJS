@@ -157,7 +157,8 @@ export async function makeViewer(canvas,onRender) {
     const angle=['roseArch','playTower','terraceStairs'].includes(recipe.kind)?1.05:['wall','trellis','post-rail','estateFence','gardenPortal','arcade','vineyardWall','balustrade','terraceRail'].includes(recipe.kind)?.39:.67
     const elevation=recipe.kind==='terraceStairs'?.62:['boardwalk','paving','stoneStairs','platform','ramp','hillside','stepping','edging','steppingLogs','fascine','sandbox','pool','poolCoping','raisedBed','planter','shadeSail','lounge'].includes(recipe.kind)?.76:.425
     const dir=mode==='top'?new V(0,1,.0001):mode==='side'?new V(0,.14,1):
-      mode==='end'?new V(-1,.19,.04):new V(side*Math.sin(angle),elevation,Math.cos(angle)).normalize()
+      mode==='end'?new V(-1,.19,.04):current.plan.arch?new V(.32,.155,1).normalize():
+      new V(side*Math.sin(angle),elevation,Math.cos(angle)).normalize()
     camera.position.copy(focus).add(dir)
     camera.lookAt(focus)
     const inverse=camera.quaternion.clone().invert()

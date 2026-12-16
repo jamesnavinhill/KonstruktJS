@@ -80,6 +80,37 @@ test('Both faces and every bearing close on a stepped, hand-drawn curve',()=>{
   }
 });
 
+test('Plinth bearing cuts meet the pier arrises without changing bay records',()=>{
+  const points=[{x:-4.275,z:0},{x:4.275,z:0}];
+  const model=buildStructure('balustrade',points,{detail:'low'},slope);
+  const {plan}=model,mesh=model.group.children[0],position=mesh.geometry.attributes.position;
+  model.group.updateMatrixWorld(true);
+  const direction=plan.balustrade.bays.map(b=>new Vector3(b.to.x-b.from.x,0,b.to.z-b.from.z).normalize());
+  function stationRange(part,bay,axis) {
+    let min=Infinity,max=-Infinity;
+    for(let i=part.triangleStart*3;i<(part.triangleStart+part.triangleCount)*3;i++) {
+      const p=new Vector3().fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
+      const s=p.sub(new Vector3(bay.from.x,bay.from.y,bay.from.z)).dot(axis);
+      min=Math.min(min,s);max=Math.max(max,s);
+    }
+    return [min,max];
+  }
+  const piers=byRole(plan,'pilaster');
+  for(const [i,bay] of plan.balustrade.bays.entries()) {
+    const plinth=byRole(plan,'plinth')[i],axis=direction[i],length=new Vector3(
+      bay.to.x-bay.from.x,0,bay.to.z-bay.from.z).length();
+    const [plinthStart,plinthEnd]=stationRange(plinth,bay,axis);
+    const [,leftPierEnd]=stationRange(piers.find(p=>p.pier===i),bay,axis);
+    const [rightPierStart]=stationRange(piers.find(p=>p.pier===i+1),bay,axis);
+    close(plinthStart,leftPierEnd,1e-5);
+    close(plinthEnd,rightPierStart,1e-5);
+    assert.deepEqual(plinth.from,bay.from);
+    assert.deepEqual(plinth.to,bay.to);
+    assert.ok(plinthStart>0&&plinthEnd<length);
+  }
+  model.dispose();
+});
+
 test('Loop seam shares a pilaster and invalid turns fail before meshing',()=>{
   const points=Array.from({length:49},(_,i)=>({x:3*Math.cos(i*Math.PI/24),z:3*Math.sin(i*Math.PI/24)}));
   const m=buildStructure('balustrade',points,{spheres:false,detail:'low'});

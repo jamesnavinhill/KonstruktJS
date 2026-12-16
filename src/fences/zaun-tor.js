@@ -6,7 +6,7 @@ import { bounds } from './anschluss-flaechen.js';
 // Straps lie on the timber faces, not embedded in them.
 export function gatePlan(left, right, settings) {
   const f = frame(left, right), inset = settings.inset ?? .55, width = f.l - 2 * inset;
-  if (width < .85 || width > 3.8)
+  if (width < .85 - 1e-9 || width > 3.8 + 1e-9)
     throw Error('Gate requires 0.85–3.8 m clear width between posts.');
   const parts = [], contacts = [], slope = settings.slope, height = settings.height || 1.25;
   const pos = (x, z = 0) => ({ x: left.x + f.t.x * x + f.n.x * z, z: left.z + f.t.z * x + f.n.z * z });
@@ -76,7 +76,22 @@ export function gatePlan(left, right, settings) {
     contacts.push({
       member, support, ...touchDistance(parts.find(p => p.id === member).surface, parts.find(p => p.id === support).surface)
     });
-  return {
+  const result = {
     parts, contacts, points: [pos(lp), pos(rp)], diagnostics: auditParts(parts, contacts, settings), construction: { gateClearWidth: width, gate: 'closed' }
   };
+  if (settings.measured) {
+    const fitting = (id, support, x, at, y) => ({
+      id, support, position: { ...pos(x, -.0025), y }, mountPoint: { ...pos(at, -.08), y }
+    });
+    // The hinges and latch meet the moving leaf at the neck/strap seam.
+    // Reserve the entire strap and keeper zones on the rear board face.
+    result.fittings = {
+      hinges: [base + .045, base + height - .045].map((y,i) =>
+        fitting('hinge-neck-' + i, 'gate-post-L', lp + .095, lp + .0225, y)),
+      latch: fitting('gate-latch', 'gate-post-R', rp - .095, rp - .0325, latchY + .02),
+      infill: { from: { ...pos(x0 + .382, z0), y:base }, to: { ...pos(x1 - .122, z0), y:base },
+        height, normal: { x:-f.n.x, y:0, z:-f.n.z } }
+    };
+  }
+  return result;
 }

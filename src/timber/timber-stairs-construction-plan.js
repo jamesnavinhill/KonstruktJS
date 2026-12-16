@@ -26,7 +26,11 @@ export function planTimberStairsConstruction({ length, startY, endY, settings = 
     const treadThickness = clamp(width * 0.045, 0.035, 0.07);
     const postSize = clamp(width * 0.09, 0.07, 0.16);
     const braceSize = clamp(width * 0.055, 0.045, 0.10);
-    const stringerOffset = width * 0.5 - stringerWidth * 0.5;
+    // Keep the outside stringer face just inside the tread and riser edge. The
+    // small timber reveal removes a coincident seam without shortening either
+    // bearing shoulder or the walking surface.
+    const stringerReveal = clamp(width * 0.005, 0.004, 0.012);
+    const stringerOffset = width * 0.5 - stringerWidth * 0.5 - stringerReveal;
 
     const stringerFields = Array.from({ length: riseCount }, (_, index) => Object.freeze({
         role: 'stringer-field',
@@ -93,6 +97,7 @@ export function planTimberStairsConstruction({ length, startY, endY, settings = 
         treadThickness,
         postSize,
         braceSize,
+        stringerReveal,
         stringerOffset,
         nose,
         stringerFields: Object.freeze(stringerFields),

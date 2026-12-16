@@ -76,6 +76,11 @@ function bevelTemplate(split = false) {
 
 const template = bevelTemplate();
 const bentTemplate = bevelTemplate(true);
+// Square-cut stones share the face template. Skip every strip and corner
+// triangle when the bevel has zero width, even at a bend in a raking course.
+const square = template.filter(t => t[3] === 1);
+const bentSquare = bentTemplate.filter(t => t[3] === 1);
+const facetsOf = p => p.bevel === 0 ? (p.middle ? bentSquare : square) : (p.middle ? bentTemplate : template);
 
 function randomUnit(n) {
   n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
@@ -84,7 +89,7 @@ function randomUnit(n) {
 }
 
 export function compileStone(plan) {
-  const vertexCount = plan.parts.reduce((n, p) => n + (p.middle ? bentTemplate : template).length * 3, 0);
+  const vertexCount = plan.parts.reduce((n, p) => n + facetsOf(p).length * 3, 0);
   const positions = new Float32Array(vertexCount * 3);
   const uv = new Float32Array(vertexCount * 2);
   const colors = new Float32Array(vertexCount * 3);
@@ -101,7 +106,7 @@ export function compileStone(plan) {
     const shade = (0.77 + randomUnit(seed) * 0.27) * (part.role === 'coping' ? 1.08 : 1);
     const warmth = (randomUnit(seed + 19) - 0.5) * 0.09;
     part.triangleStart = vertex / 3;
-    const facets = part.middle ? bentTemplate : template;
+    const facets = facetsOf(part);
     part.triangleCount = facets.length;
     for (let i = 0; i < 8; i++) {
       const origin = part.corners[i];

@@ -81,6 +81,10 @@ For an `InstancedMesh` raycast, use `row.ids[hit.instanceId]` for the plot ID. C
 
 Only applicable arrays have entries. These queries are for broad-phase selection, navigation and placement. A diagonal rail's box also contains empty space. Use the actual opening, tread polygons or your own collision mesh for precise movement. Geometry, controls and saved input recipes remain local. See [the playable example assembly](../demo/playground.js) for cross-module joins.
 
+## Measured connections
+
+A [single rail bay or gate](measured.md#one-fence-section) exposes its bearing centres and fittings through `describe(i).joinery`. [Masonry ends](masonry-joints.md) expose the transformed axis point, outward tangent and bearing elevation in `endPlanes`. A closed path has no free end planes. The [roadside parapet](measured.md#roadside-parapet) also returns `piers` and `crowns`. Use `supportAxes` and `clearWidth` for a [narrow pergola](vines.md#measured-layouts).
+
 ## Repeat a rotunda
 
 <p align="center">

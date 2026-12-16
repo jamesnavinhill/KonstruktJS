@@ -75,6 +75,21 @@ interface SplitRail extends Seed {
   gate?: boolean; gateWidth?: number; height?: number; section?: 'split' | 'round' | 'half' | 'square'
   bay?: number
 }
+export interface FenceSectionOptions extends Seeded {
+  layout?:'bay'|'gate'; posts?:'both'|'start'|'end'|'none'
+  height?:number; rows?:2|3|4; section?:SplitRail['section']
+}
+export interface FenceFitting { id:string; support:string; position:Position; mountPoint:Position }
+export interface FenceJoinery {
+  layout:'bay'|'gate'; span:number; clearWidth:number; tangent:Position; normal:Position
+  bearings:{id:string; end:'start'|'end'; external:boolean; position:Position; width:number; depth:number; bottomY:number; topY:number}[]
+  mortises:{member:string;support:string;external:boolean;position:Position;width:number;height:number;depth:number}[]
+  contacts:{member:string;support:string;external:boolean;position:Position;gap:number}[]
+  hinges:FenceFitting[]; latch?:FenceFitting
+  infill?:{from:Position;to:Position;height:number;normal:Position}
+  diagnostics:{valid:boolean;contactCount:number;maxGap:number;minimumGroundGapM:number;triangles:number}
+}
+export function planFenceSection(points:readonly Point[],options?:FenceSectionOptions,terrain?:HeightAt|Terrain):FenceJoinery
 interface Panels extends Seed {
   height?: number; bay?: number; rows?: number; postWidth?: number
   picketWidth?: number; gap?: number
@@ -114,7 +129,13 @@ export interface EstateFenceOptions extends Seeded {
   gate?:'none'|'single'|'double'; gateWidth?:number; gateAt?:number; gateAngle?:number; secondAngle?:number
 }
 export type RailStyle = 'iron' | 'pipe' | 'cross' | 'lattice'
-export interface VineyardWallOptions extends Size {
+export interface MasonryEnd {
+  flushCut?:boolean
+  copingInset?:number
+  support?:'terminal'|'shared'|'none'
+}
+interface Jointed extends Size { ends?:{start?:MasonryEnd; end?:MasonryEnd} }
+export interface VineyardWallOptions extends Jointed {
   finish?: 'sandstone'|'rubble'; niches?: 'none'|'single'|'each'
   side?: 'left'|'right'; buttresses?:boolean; courseHeight?:number; bay?:number
   passage?:boolean; openingWidth?:number; openingHeight?:number
@@ -126,21 +147,23 @@ export interface OptionsByKind {
   }
   terraceStairs: Size & { rise?: number; wings?:number; targetRiser?:number; railingHeight?:number; railing?: 'none'|'iron'|'pipe'|'cross'; stone?:'limestone'|'sandstone' }
   rotunda: Seeded & { radius?:number; height?:number; columns?:6|8|10; steps?:1|2|3; stone?:'limestone'|'sandstone'; roof?:'none'|'verdigris'|'slate' }
-  arcade: Size & { bay?:number; shape?:'round'|'pointed'; condition?:'intact'|'ruin'; finish?:'sandstone'|'rubble'; sill?:number }
+  arcade: Jointed & { bay?:number; shape?:'round'|'pointed'; condition?:'intact'|'ruin'; finish?:'sandstone'|'rubble'; sill?:number }
   vineyardWall: VineyardWallOptions
-  balustrade: Size & { style?:'turned'|'panel'; bay?:number; spacing?:number; stone?:'limestone'|'sandstone'|'travertine'; spheres?:boolean }
+  balustrade: Jointed & { style?:'turned'|'panel'; bay?:number; spacing?:number; stone?:'limestone'|'sandstone'|'travertine'; spheres?:boolean }
   terraceRail: Seeded & { style?: RailStyle; bay?: number; height?: number; spacing?: number }
   deadHedge: Size & { style?: 'brush'|'prunings'; stakes?: 'wood'|'metal'; spacing?: number; density?: number }
   wattle: Rods
   hurdle: Omit<Rods,'spacing'> & { bay?: number }
   livingWillow: Rods & { sprouts?: boolean }
   fascine: Omit<Rods,'height'> & { layers?: number }
-  dryStone: Masonry & { blockLength?: number; courseHeight?: number; batter?: number }
+  dryStone: Size & { blockLength?: number; courseHeight?: number; batter?: number
+    coping?: boolean | 'flat'; capThickness?: number; capOverhang?: number }
   gabion: Size & { bay?: number; stoneSize?: number; meshSize?: number }
   boulders: Size & { spacing?: number; sizeVariation?: number; geology?: 'granite'|'limestone'|'sandstone' }
   polygonal: Masonry & { stoneSize?: number; gap?: number }
   courtWall: Masonry & { field?: 'plaster'|'brick'; capStyle?: 'stone'|'tile'; bay?: number; plinthHeight?: number; capOverhang?: number }
-  archBridge: Bridge & { rise?: number; railing?: Side }
+  archBridge: Bridge & { rise?: number; railing?: Side; profile?:'timber'|'masonry'
+    clearSpan?:number; clearRise?:number; parapet?:'none'|'stone'|'balusters'; parapetHeight?:number }
   suspensionBridge: Bridge & { sag?: number; towerHeight?: number }
   steppingLogs: Rods & { scatter?: number; sizeVariation?: number; heightVariation?: number }
   ropeRail: Omit<Rods,'spacing'> & { bay?: number; ropeDiameter?: number; sag?: number; rows?: number; infill?: 'net'|'rails' }
@@ -165,15 +188,18 @@ export interface OptionsByKind {
   compostBin: Size & { fill?: number; open?: boolean; bays?: number }
   clothesline: Size & { rows?: number; sag?: number }
   bedEdge: Seeded & { height?: number; spacing?: number; finish?: 'corten'|'black'|'zinc' }
-  wireTrellis: Wires & { mount?: 'posts'|'wall'; standOff?: number; side?: 'left'|'right' }
-  vineArbor: Wires & { width?: number }
+  wireTrellis: Wires & { mount?: 'posts'|'wall'; standOff?: number; side?: 'left'|'right'
+    rowHeights?:readonly number[]; rowSags?:readonly number[] }
+  vineArbor: Wires & { width?: number; sideRows?:number; overhang?:number; supportWidth?:number
+    mount?:'posts'|'wall'; projection?:number; mountHeight?:number; bracketStations?:readonly number[]; side?:'left'|'right' }
   estateFence: EstateFenceOptions
   yardFence: Seeded & { style?: 'picket'|'stake'|'board'|'paddock'; rows?: 2|3|4; height?: number; bay?: number; gap?: number; gate?: 'none'|'single'|'double'; gateWidth?: number; gateAt?: number; gateAngle?: number; secondAngle?: number }
-  pergola: Lattice & { width?: number; height?: number; spacing?: number; trellis?: Side; plinth?: Side; braces?: 'all' | 'alternate' | 'ends' | 'none' }
+  pergola: Lattice & { width?: number; supportWidth?: number; postWidth?:number; height?: number; spacing?: number; trellis?: Side; plinth?: Side; braces?: 'all' | 'alternate' | 'ends' | 'none' }
   trellis: Lattice & { plinth?: 'left' | 'none' }
   boardwalk: Railings & { deckRise?: number; freeboard?: number; maxGrade?: number; headroom?:number; plankWidth?: number; plankGap?: number; pattern?: 'across' | 'along' }
   stairs: Railings & { rise?: number; targetRiser?: number }
-  wall: Seed & { width?: number; height?: number; courseHeight?: number; blockLength?: number; openingWidth?: number; coping?: boolean }
+  wall: Masonry & { courseHeight?: number; blockLength?: number; openingWidth?: number
+    profile?:'coursed'|'parapet'; bay?:number; pierCapWidth?:number; pierHeight?:number; endPierHeight?:number }
   paving: Slabs & { gap?: number }
   stoneStairs: Seed & { width?: number; steps?: number } & ({rise?:number;endY?:never}|{rise?:never;endY:number})
   platform: Slabs & { height?: number }
@@ -183,7 +209,8 @@ export interface OptionsByKind {
   edging: Seed & { width?: number; blockLength?: number; height?: number; gap?: number }
   worm: SplitRail & { layers?: number; spread?: number }
   stake: SplitRail & { layers?: number; spread?: number }
-  'post-rail': SplitRail & { rows?: number; height?: number }
+  'post-rail': (SplitRail & { rows?: number; layout?:never; posts?:never }) |
+    (FenceSectionOptions & {layout:'bay'|'gate'; gate?:never; gateWidth?:never; bay?:never})
   skigard: SplitRail & { spacing?: number; height?: number; density?: number; direction?: 1 | -1 }
   hybrid: SplitRail & { layers?: number; height?: number; transition?: number }
   picket: Panels
@@ -211,19 +238,65 @@ export interface Part {
   cutCount?: number
   from?: Position
   to?: Position
+  stationStart?: number
+  stationEnd?: number
+  bottomY?: number
+  topY?: number
+  jointEnd?: 'start'|'end'
+  jointEnds?: ('start'|'end')[]
+  terminalSupport?: boolean
   [key: string]: unknown
 }
 export interface Connector { id:string; position:Position; direction:Position; width:number }
 export interface Footing { id?:string; position:Position; embed:number }
 export interface Surface { id?:string; role:string; points:Position[]; joint?:boolean; below?:number }
-export interface Guide { id:string; points:Position[]; radius:number }
+export interface Guide { id:string; points:Position[]; radius:number; rowHeight?:number; sag?:number; location?:string; row?:number }
+export interface SupportAxis {station:number; left:Position; right:Position}
+/** Pole positions are at grade, wall and roof positions on the mount face,
+ * socket positions at the existing wire seat. Optional across fixes strand order. */
+export type WireAnchor = { id:string; position:Position; across?:Position } & (
+  {mount:'pole'; height?:number} |
+  {mount:'roof'; normal:Position; height?:number} |
+  {mount:'wall'|'socket'; normal:Position}
+)
+export interface WireOptions {
+  up?:Position; detail?:Detail; strands?:number; spacing?:number; wireDiameter?:number
+  /** Maximum departure below each straight chord, in metres. */
+  sag?:number|readonly number[]
+}
+export interface WireAttachment {
+  id:string; supportId:string; strand:number; position:Position; mountPoint:Position; direction:Position
+}
+export interface WireGuide extends Guide {
+  spanId:string; strand:number; startId:string; endId:string; sag:number; lowest:Position; bounds:Part['bounds']
+}
+export interface WireSupport {
+  id:string; mount:WireAnchor['mount']; position:Position; normal:Position; across:Position
+  center:Position; attachments:WireAttachment[]; bounds:Part['bounds']
+}
+export interface WireSpan {
+  id:string; startId:string; endId:string; guides:WireGuide[]; bounds:Part['bounds']; lowest:Position
+}
+export interface WireSurvey {
+  up:Position; supports:WireSupport[]; attachments:WireAttachment[]; spans:WireSpan[]; guides:WireGuide[]
+}
+export interface WireRun extends Omit<Structure,'plan'> {
+  plan:WireSurvey & {kind:'wireRun';closed:false;anchors:Position[];parts:(Part & {instanceIndex?:number})[]}
+  /** Translate a mount, keeping its orientation. Returns the changed span IDs. */
+  moveAnchor(id:string,position:Position):string[]
+}
+export function planWireRun(anchors:readonly WireAnchor[],options?:WireOptions):WireSurvey
+export function buildWireRun(anchors:readonly WireAnchor[],options?:WireOptions):WireRun
 export interface WillowGuide extends Guide {
   origin:[number,number,number]; normal:[number,number,number]; path:[number,number][]; depth:number[]
 }
 export interface Fastener extends Omit<Connector,'width'> {
   partId:string; guideId:string; sampleIndex:number; mountPoint:Position; hostId:string; stemId:string
 }
-export interface WallAnchor extends Omit<Connector,'width'> { plate:string }
+export interface WallAnchor extends Omit<Connector,'width'> { plate:string; bracket?:number }
+export interface VineBracket {
+  id:string; station:number; plateId:string; braceId:string; wallLedgerId:string; eavesLedgerId:string; anchorIds:string[]
+}
 export interface Passage { id:string; station:number; width:number; height:number; points:Position[]; direction:Position }
 export interface Hinge extends Omit<Connector,'width'> {
   member:string; support:string; bracket:string; barrel:string; neck:string; strap:string
@@ -236,6 +309,20 @@ export interface WallSection<F extends WallFace=WallFace & {plinthTopY:number; b
   index:number; fromStation:number; toStation:number; topY:number; left:F; right:F
 }
 export interface CrownSpan { from:Position; to:Position; width:number }
+export interface ParapetPier {
+  id:string; end:'start'|'end'|null; station:number; position:Position; width:number; height:number
+  capWidth:number; topY:number
+}
+export interface EndPlane {
+  axisPoint:Position; outwardTangent:Position; leftFaceDistance:number; rightFaceDistance:number
+  bearingY:number; decorativeOverhang:number; supportOwner:'piece'|'assembly'|'none'
+  flushCut:boolean; support:'terminal'|'shared'|'none'; copingInset:number
+}
+export interface StoneArch {
+  profile:'masonry'; clearSpan:number; clearRise:number; springY:number; crownY:number; springStart:Position; springEnd:Position
+  clearOutline:Position[]; soffit:Position[][]; keystoneId:string; fitLift:number; clearanceLift:number; deckCrownY:number
+  startStation:number;endStation:number;springYStart:number;springYEnd:number;footingStations:{start:number;end:number}
+}
 export interface RailRun {
   style:RailStyle; height:number; bays:{from:Position;to:Position}[]
   posts:{position:Position;base:number;top:number}[]
@@ -278,7 +365,7 @@ export interface Plan<K extends Kind = Kind> {
   wallAnchors?: WallAnchor[]
   surfaces?: Surface[]
   clearance?:{lift:number;headroom:number;freeboard:number}
-  profile?:{startY:number;endY:number;rise?:number;sag?:number}
+  profile?:{startY:number;endY:number;rise?:number;sag?:number;type?:'masonry';clearSpan?:number;clearRise?:number;maxGrade?:number;deckRise?:number;fitLift?:number}
   startY?:number
   endY?:number
   deckRise?:number
@@ -294,6 +381,16 @@ export interface Plan<K extends Kind = Kind> {
   stepHeights?:number[]
   stair?:{steps:number; riser:number; going:number; landing:number; rise:number; wings:number; run:number}
   crowns?:CrownSpan[]
+  endPlanes?:{start:EndPlane|null;end:EndPlane|null}
+  arch?:StoneArch
+  supportWidth?:number
+  supportAxes?:SupportAxis[]
+  clearWidth?:number
+  projection?:number
+  mountHeight?:number
+  bracketStations?:number[]
+  brackets?:VineBracket[]
+  joinery?:FenceJoinery
   balustrade?:Balustrade
   rail?:RailRun
   rails?:K extends 'terraceStairs' ? (RailRun & {side:1|-1})[] : unknown
@@ -304,9 +401,13 @@ export interface Plan<K extends Kind = Kind> {
   posts?:K extends 'yardFence'|'estateFence' ? FencePost[] : unknown
   bays?:K extends 'yardFence'|'estateFence' ? FenceBay[] : unknown
   courseHeight?:number
+  copingStyle?:'flat'
+  capThickness?:number
+  capOverhang?:number
+  copingWidth?:number
   field?:'plaster'|'brick'
   capStyle?:'stone'|'tile'
-  piers?: (WallSection<WallFace> & {end:'start'|'end'|null})[]
+  piers?: K extends 'wall' ? ParapetPier[] : (WallSection<WallFace> & {end:'start'|'end'|null})[]
   sections?: K extends 'courtWall' ? WallSection[] :
     K extends 'vineyardWall'|'gardenPortal'|'arcade' ? (WallSection<WallFace> & {baseY:number; fieldTopY:number})[] :
     K extends 'dryStone'|'polygonal' ?
@@ -346,7 +447,7 @@ export interface AssemblyRig {
   setProgress(progress: number): void
   dispose(): void
 }
-export function createAssemblyRig(model: Structure, options?: AssemblyOptions): AssemblyRig
+export function createAssemblyRig(model: Structure|WireRun, options?: AssemblyOptions): AssemblyRig
 export interface CoverRig {
   group:Group
   readonly progress:number
@@ -379,6 +480,13 @@ export interface SiteData {
   rotunda?:Rotunda & {up:Position; steps:Position[]}
   columns?:Column[]
   crowns?:CrownSpan[]
+  endPlanes?:{start:EndPlane|null;end:EndPlane|null}
+  arch?:StoneArch
+  piers?:ParapetPier[]
+  supportWidth?:number
+  clearWidth?:number
+  supportAxes?:SupportAxis[]
+  joinery?:FenceJoinery & {up:Position}
   openings:(YardGate | ((Arch|Portal|ArcadeOpening) & {spring:Position; crown:Position}) | {atM:number; widthM:number; leafMode:string; swingDeg:number; position:Position; direction:Position})[]
 }
 type Filter=(part:Part)=>boolean

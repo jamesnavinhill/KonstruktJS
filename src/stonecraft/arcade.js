@@ -1,5 +1,6 @@
 import { clamp, dimension, hash, random, survey } from './solid.js'
 import { measure, seat, archwork, block, field, coping, articulation, sandstone, rubble, ashlar } from './vineyard.js'
+import { endSupport } from './joints.js'
 
 const point = (p, y) => ({ x: p.x, y, z: p.z })
 const dot = (a, b) => a.x * b.x + a.z * b.z
@@ -189,22 +190,29 @@ function pilaster(bays, i) {
       toes.push(point(foot, site.ground(foot)))
     }
   }
-  const bottom = Math.min(...adjacent.map(b => b.section.baseY), ...toes.map(p => p.y - .095))
+  // The dressed pier footing steps below the wall bed so both members do
+  // not finish on the same exposed soil-facing plane.
+  const bottom = Math.min(...adjacent.map(b => b.section.baseY), ...toes.map(p => p.y - .095)) - .035
   for (const p of toes) plan.footings.push({ position: p, embed: p.y - bottom })
   const spring = Math.min(...adjacent.map(b => b.arch.springY))
   const top = Math.min(...adjacent.map(b => b.section.fieldTopY))
   const key = hash(plan.seed + i * 211)
+  const springSeat = spring - .012
+  const jointEnd = !plan.closed && i === 0 ? 'start' : !plan.closed && i === bays.length ? 'end' : undefined
+  const fields = { pier: i, ...(jointEnd ? { jointEnd, terminalSupport: true } : {}) }
   const shaft = (role, from, to, w, projection) => {
     const a = station - w / 2, b = station + w / 2, t = plan.width / 2 + projection
     block(frame, role, [[a, from], [b, from], [b, to], [a, to]], [-t, t],
-      hash(key + plan.parts.length), ashlar, .115, { pier: i }, .95)
+      hash(key + plan.parts.length), ashlar, .115, fields, .95)
   }
   const start = Math.min(spring - .24, Math.max(...toes.map(p => p.y)) + .29)
   const cap = top - Math.min(.143, (top - spring) * .22)
   shaft('pier-base', bottom, start, width * 1.16, .089)
-  shaft('spring-table', spring - .084, spring, width * 1.15, .101)
-  shaft('pier-capital', cap, top, width * 1.19, .107)
-  for (const [from, to] of [[start, spring - .084], [spring, cap]]) {
+  shaft('spring-table', spring - .084, springSeat, width * 1.15, .101)
+  // Key the capital slightly into the coping bed instead of leaving two
+  // broad, coincident bearing faces at the crown.
+  shaft('pier-capital', cap, top + .012, width * 1.19, .107)
+  for (const [from, to] of [[start, spring - .084], [springSeat, cap]]) {
     const n = Math.max(1, Math.round((to - from) / .32))
     for (let j = 0; j < n; j++)
       shaft('pier-shaft', mix(from, to, j / n), mix(from, to, (j + 1) / n), width, .057)
@@ -235,5 +243,9 @@ export function arcade(input, options = {}) {
     }
   }
   if (condition === 'intact')
-    for (let i = 0; i < bays.length + (plan.closed ? 0 : 1); i++) pilaster(bays, i)
+    for (let i = 0; i < bays.length + (plan.closed ? 0 : 1); i++) {
+      const end = !plan.closed && i === 0 ? 'start' : !plan.closed && i === bays.length ? 'end' : null
+      if (end && endSupport(plan, end) !== 'terminal') continue
+      pilaster(bays, i)
+    }
 }

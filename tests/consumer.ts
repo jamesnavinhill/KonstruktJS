@@ -1,9 +1,42 @@
 import {Matrix4} from 'three'
+import {planFenceSection,buildWireRun,planWireRun,type WireAnchor} from 'konstruktjs'
 import {createAssemblyRig,type AssemblyStep} from 'konstruktjs'
 import {createWetness as wetGPU} from 'konstruktjs/webgpu'
 import {createTerrainMesh,createWalkSurface,createWetness,type Terrain} from 'konstruktjs'
 import {createCoverRig,createGateRig,prepareStructure,describePlacement,spanBetween,approachTo,axisLimits,buildStructure,createFinishes,kinds,type Kind} from 'konstruktjs'
 const path = [{x:0,z:0},{x:8,z:0}] as const
+const wireAnchors:WireAnchor[]=[
+  {id:'p',mount:'pole',position:{x:1,y:0,z:2},height:4},
+  {id:'w',mount:'wall',position:{x:7,y:3,z:1},normal:{x:-1,y:0,z:0}}
+]
+const span=buildWireRun(wireAnchors,{strands:3,sag:[.4]})
+const moved:string[]=span.moveAnchor('w',{x:8,y:4,z:1})
+const lowest:number=planWireRun(wireAnchors).guides[0].lowest.y
+createAssemblyRig(span).dispose()
+span.dispose()
+const fitPoints=[{x:0,z:0},{x:1.72,z:0}]
+const leaf=planFenceSection(fitPoints,{layout:'gate',posts:'none'})
+const band:number=leaf.hinges[0].position.y
+const bay=buildStructure('post-rail',fitPoints,{layout:'bay',height:.803,rows:2,posts:'start'})
+const mortise:number|undefined=bay.plan.joinery?.mortises[0].height
+const parapet=buildStructure('wall',path,{profile:'parapet',height:.61,bay:5.6,pierCapWidth:.45})
+const pierWidth:number|undefined=parapet.plan.piers?.[0].capWidth
+const capped=buildStructure('dryStone',path,{coping:'flat',capThickness:.11,capOverhang:.05,height:.66,width:.46})
+const capWidth:number|undefined=capped.plan.crowns?.[0].width
+capped.dispose()
+// @ts-expect-error Flat caps are specific to dry stone.
+buildStructure('polygonal',path,{coping:'flat'})
+const canal=buildStructure('archBridge',path,{profile:'masonry',width:2,clearSpan:4,clearRise:.36})
+const spring:number|undefined=canal.plan.arch?.springStart.y
+const join=prepareStructure('vineyardWall',path,{ends:{start:{flushCut:true,support:'shared'}}})
+const plane:number|undefined=join.plan.endPlanes?.start?.bearingY
+const canopy=buildStructure('vineArbor',path,{mount:'wall',projection:.76,mountHeight:2.52,bracketStations:[.2,2.7,5.3,7.8]})
+const anchor:string|undefined=canopy.plan.brackets?.[0].anchorIds[0]
+const vines=buildStructure('wireTrellis',path,{mount:'wall',rowHeights:[.83,3.02,5.24],rowSags:[.04,.02,.05]})
+const vineHeight:number|undefined=vines.plan.guides?.[1].rowHeight
+const narrow=buildStructure('pergola',path,{supportWidth:1.16,postWidth:.12})
+canopy.dispose();vines.dispose();narrow.dispose()
+join.dispose();canal.dispose();parapet.dispose();bay.dispose()
 const model = buildStructure('pergola',path,{trellis:'both', height:2.55},(x,z)=>x*.02+z*.03)
 const assembly=createAssemblyRig(model,{progress:.1,timing:(part,step)=>part.role==='rafter'?{lift:step.lift*.8}:undefined})
 const phase:AssemblyStep=assembly.steps[0]

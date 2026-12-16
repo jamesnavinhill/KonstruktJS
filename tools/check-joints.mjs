@@ -1,0 +1,140 @@
+import { Box3, Matrix4, Raycaster, Vector3 } from 'three'
+import { buildStructure } from '../src/index.js'
+import { catalog, example, terrain } from '../demo/catalog.js'
+import { presets } from '../demo/presets.js'
+import { buildStudy, studies } from '../demo/fit-cases.js'
+import { crossing } from '../demo/gorge-site.js'
+
+// Geometric screen for z-fighting between different members. Opposite
+// bearing faces are intentional. Clip nearly coplanar, co-oriented triangles
+// in their strongest projection and test visibility from the overlapped patch.
+const EPS = 2e-5
+const MIN_AREA = 1e-6
+const NORMAL_DOT = .99999
+const area2 = poly => {
+  let sum = 0
+  for (let i=0,j=poly.length-1;i<poly.length;j=i++) sum += poly[j][0]*poly[i][1]-poly[i][0]*poly[j][1]
+  return sum/2
+}
+const project = (v, drop) => drop===0?[v.y,v.z]:drop===1?[v.x,v.z]:[v.x,v.y]
+function overlap2(subject, clip) {
+  let output=subject
+  if(area2(clip)<0)clip=clip.slice().reverse()
+  for(let i=0;i<clip.length;i++){
+    const a=clip[i], b=clip[(i+1)%clip.length], input=output; output=[]
+    if(!input.length)break
+    const side=p=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])
+    let prev=input.at(-1), ds=side(prev)
+    for(const cur of input){
+      const de=side(cur), pin=ds>=-1e-10, cin=de>=-1e-10
+      if(pin!==cin){const t=ds/(ds-de);output.push([prev[0]+(cur[0]-prev[0])*t,prev[1]+(cur[1]-prev[1])*t])}
+      if(cin)output.push(cur)
+      prev=cur;ds=de
+    }
+  }
+  return output
+}
+const ray = new Raycaster()
+function exposed(a,b,meshes) {
+  const normal=a.n
+  if(normal.dot(b.n)<NORMAL_DOT || !a.box.intersectsBox(b.box))return false
+  const d=normal.dot(a.v[0])
+  if(b.v.some(v=>Math.abs(normal.dot(v)-d)>EPS))return false
+  const weights=normal.toArray().map(Math.abs), drop=weights.indexOf(Math.max(...weights))
+  const poly=overlap2(a.v.map(p=>project(p,drop)),b.v.map(p=>project(p,drop)))
+  if(poly.length<3||Math.abs(area2(poly))<MIN_AREA*weights[drop])return false
+  const center=poly.reduce(([u,v],[x,y])=>[u+x/poly.length,v+y/poly.length],[0,0])
+  center.splice(drop,0,0)
+  const p=new Vector3(...center)
+  p.setComponent(drop,(d-normal.dot(p))/normal.getComponent(drop))
+  ray.set(p.addScaledVector(normal,.0001),normal)
+  return !ray.intersectObjects(meshes,false).length
+}
+
+function members(models) {
+  const rows=[],meshes=[]
+  for(const [i,m] of models.entries()){
+    if(m.plan.kind==='hedge')continue
+    m.group.updateMatrixWorld(true)
+    meshes.push(...m.group.children)
+    const byName=new Map(m.group.children.map(o=>[o.name,o]))
+    for(const p of m.plan.parts){
+      const o=byName.get(p.material)??(byName.size===1?m.group.children[0]:null)
+      if(!o)throw new Error('Missing material for '+p.id)
+      const row={id:i+'/'+p.id,role:p.role,triangles:[],box:new Box3()}
+      function add(mesh,start,count) {
+        const {attributes:{position},index}=mesh.geometry
+        const world=mesh.matrixWorld.clone()
+        if(mesh.isInstancedMesh){
+          const local=new Matrix4()
+          mesh.getMatrixAt(p.instanceIndex,local);world.multiply(local)
+          start=0;count=index.count/3
+        }
+        if(!Number.isInteger(start)||!Number.isInteger(count))throw new Error('Invalid range on '+row.id)
+        const point=k=>new Vector3().fromBufferAttribute(position,index?index.getX(k):k).applyMatrix4(world)
+        for(let j=start*3;j<(start+count)*3;j+=3){
+          const v=[point(j),point(j+1),point(j+2)]
+          const n=v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0])).normalize()
+          const box=new Box3().setFromPoints(v).expandByScalar(EPS/2)
+          row.box.union(box)
+          row.triangles.push({v,n,box})
+        }
+      }
+      add(o,p.triangleStart,p.triangleCount)
+      if(p.cutCount)add(byName.get('endgrain'),p.cutStart,p.cutCount)
+      rows.push(row)
+    }
+  }
+  return {rows:rows.sort((a,b)=>a.box.min.x-b.box.min.x),meshes}
+}
+
+const failures=new Map()
+let tested=0
+function check(name,models){
+  tested++
+  const {rows,meshes}=members(models)
+  for(const [i,a] of rows.entries())for(let j=i+1;j<rows.length;j++){
+    const b=rows[j]
+    if(b.box.min.x>a.box.max.x)break
+    if(!a.box.intersectsBox(b.box))continue
+    const key=name+' / '+[a.role,b.role].sort().join(' × ')
+    if(failures.has(key))continue
+    for(const x of a.triangles){
+      if(!x.box.intersectsBox(b.box))continue
+      if(b.triangles.some(y=>exposed(x,y,meshes))){
+        failures.set(key,[a.id,b.id])
+        break
+      }
+    }
+  }
+}
+
+const selected=process.argv.slice(2)
+const wants=k=>!selected.length||selected.includes(k)
+for(const {kind} of catalog)if(wants(kind)){
+  for(const [id] of presets[kind]??[['original']]){
+    for(const detail of ['full','low']){
+      const r=example(kind,id)
+      const m=buildStructure(kind,r.points,{...r.options,detail},terrain(r.slope,kind))
+      try{
+        // Even equal triangle counts can use different bevels or contacts.
+        check([kind,id,detail].join('/'),[m])
+      }finally{m.dispose()}
+    }
+  }
+}
+if(wants('gorge')){
+  const gorge=crossing([],0)
+  try{check('gorge',[gorge.bridge])}finally{gorge.dispose()}
+}
+for(const study of studies)if(wants(study[0])){
+  const option=study[5][1],values=Array.isArray(option)?option:[option]
+  for(const value of values)for(const detail of ['full','low']){
+    const s=buildStudy(study,value,detail)
+    try{check([study[0],value,detail].join('/'),s.models)}finally{s.dispose()}
+  }
+}
+if(!tested)throw new RangeError('Choose a generator or field study ID.')
+for(const [name,ids] of failures)console.error(name,ids.join(' ↔ '))
+console.log(tested,'assemblies checked at 20 µm and 1 mm².',failures.size,'exposed role pairs.')
+if(failures.size)process.exitCode=1

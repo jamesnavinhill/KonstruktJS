@@ -1,6 +1,7 @@
 import { Color, Vector3 } from 'three'
 import { crownSpans } from './balustrade.js'
 import { dimension, swatch } from './solid.js'
+import { endSupport } from './joints.js'
 
 const iron=new Color(0x334240), edge=new Color(0x46534c), zinc=new Color(0x89918c)
 const acacia=[0xa17851,0x956948,0x8a6243,0x886047,0xad875f]
@@ -88,42 +89,62 @@ export function railRun(site,options,bays,mounted=true) {
     const N=normal(next??prev)
     if(prev&&next)N.add(normal(prev)).normalize()
     if(N.lengthSq()<.95)throw new RangeError('The railing turns back on itself.')
-    posts.push({p:xyz(p),base,seat,top,N})
+    const jointEnd=!plan.closed&&i===0?'start':!plan.closed&&i===bays.length?'end':undefined
+    posts.push({p:xyz(p),base,seat,top,N,jointEnd})
   }
-  const report={style,height:h,bays,posts:posts.map(({p,base,seat,top})=>({position:{...p,y:seat},base,top}))}
+  const report={style,height:h,bays,posts:posts.map(({p,base,seat,top,jointEnd})=>({position:{...p,y:seat},base,top,...(jointEnd?{jointEnd}:{})}))}
   plan.footings??=[]
   const wood=i=>swatch(style==='lattice'?acacia:oak,plan.seed+i*773)
   const rod=(d,n=8)=>round(d/2,low?5:n)
   const id=i=>i%posts.length
   for(const [i,{p,base,seat,top,N}] of posts.entries()) {
+    const jointEnd=posts[i].jointEnd
+    if(jointEnd&&endSupport(plan,jointEnd)!=='terminal')continue
     const embed=mounted ? .062 : .16
     const pt=y=>new Vector3(p.x,y,p.z)
     const tint=timber?wood(i):pipe?zinc:iron
-    member(site,'rail-post',pt(base-embed),pt(top),N,pipe?rod(size,12):rect(size,size),tint,mat,{post:i,seatY:seat,embed})
+    const joint=jointEnd?{jointEnd,terminalSupport:true}:{}
+    member(site,'rail-post',pt(base-embed),pt(top),N,pipe?rod(size,12):rect(size,size),tint,mat,{post:i,seatY:seat,embed,...joint})
     if(!mounted)plan.footings.push({position:xyz(pt(seat)),embed})
     if(mounted||!low&&!timber) {
       const d=size+ .055
-      member(site,'rail-shoe',pt(seat-.01),pt(seat+.024),N,pipe?rod(d,12):rect(d,d),pipe?zinc:iron,'metal',{post:i})
-      if(!low)member(site,'ferrule',pt(seat+.02),pt(seat+.068),N,pipe?rod(size+.018):rect(size+.014,size+.014),edge,'metal',{post:i})
+      member(site,'rail-shoe',pt(seat-.01),pt(seat+.024),N,pipe?rod(d,12):rect(d,d),pipe?zinc:iron,'metal',{post:i,...joint})
+      if(!low)member(site,'ferrule',pt(seat+.02),pt(seat+.068),N,pipe?rod(size+.018):rect(size+.014,size+.014),edge,'metal',{post:i,...joint})
     }
     if(!low&&!pipe) {
       const a=size+.025
-      member(site,'post-cap',pt(top-.012),pt(top+.014),N,rect(a,a),timber?wood(19+i):edge,mat,{post:i})
+      member(site,'post-cap',pt(top-.012),pt(top+.014),N,rect(a,a),timber?wood(19+i):edge,mat,{post:i,...joint})
     }
   }
 
   for(const [i,span] of bays.entries()) {
     const {from:a,to:b}=span
+    const jointEnd=!plan.closed&&i===0?'start':!plan.closed&&i===bays.length-1?'end':undefined
+    const joint=jointEnd?{jointEnd}:{}
     const N=normal(span),L=length(a,b)
     if(L<.18)throw new RangeError('The rail seats are too close. Use a longer bay.')
     const pos=(x,rise,z=0)=>point(a).lerp(b,x/L).addScaledVector(N,z).add(new Vector3(0,rise,0))
-    const emit=(role,p,q,profile,tint,extra)=>member(site,role,p,q,N,profile,tint,mat,{bay:i,...extra})
-    const cut=size*.33, color=timber?wood(101+i):pipe?zinc:iron
-    const rail=(y,profile,z=0)=>emit('rail',pos(cut,y,z),pos(L-cut,y,z),profile,color,{supports:[i,id(i+1)]})
+    const emit=(role,p,q,profile,tint,extra)=>member(site,role,p,q,N,profile,tint,mat,{bay:i,...joint,...extra})
+    const color=timber?wood(101+i):pipe?zinc:iron
+    // The bisector is also the centre plane of a corner post. Stop
+    // square rail ends before their inner edges can cross that plane.
+    const cut=(j,r)=>{
+      const cos=Math.max(.01,N.dot(posts[j].N))
+      const overlap=r*Math.sqrt(Math.max(0,1-cos*cos))/cos
+      return Math.max(size*.33,Math.min(size*.51,overlap+.0005))
+    }
+    const rail=(y,profile,z=0)=>{
+      const half=Math.max(...profile.map(p=>Math.abs(p[1])))
+      emit('rail',pos(cut(i,half),y,z),pos(L-cut(id(i+1),half),y,z),profile,color,{supports:[i,id(i+1)]})
+    }
     if(pipe) {
       rail(h,rod(.048,12));rail(h*.51,rod(.033))
-      if(!low)for(const y of [h,h*.51])for(const x of [0,L])
-        emit('socket',pos(x-.039,y),pos(x+.039,y),rod(.063),zinc)
+      // Each incoming pipe has its own ferrule on its side of the post.
+      // A full through-sleeve at both ends duplicated the shared fitting.
+      if(!low)for(const y of [h,h*.51]){
+        emit('socket',pos(.012,y),pos(.057,y),rod(.063),zinc)
+        emit('socket',pos(L-.057,y),pos(L-.012,y),rod(.063),zinc)
+      }
     } else if(style==='cross') {
       const bottom=h*.17,top=h-.045
       rail(bottom,rect(.073,.073));rail(top,rect(.09,.084))

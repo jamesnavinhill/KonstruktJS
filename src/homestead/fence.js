@@ -411,7 +411,7 @@ export function hinge(f, bay, leaf, y, reach, face) {
   const pivot = local.pos(0, y)
   const mount = bay.frame.pos(sign === 1 ? bay.a.size / 2 - .012 : bay.span - bay.b.size / 2 + .012, y - .056)
   const bracket = f.beam('hinge-bracket', mount, local.pos(0, y - .056), .028, .034, iron, 'metal')
-  const pin = f.tube('hinge-pin', [local.pos(0, y - .073), local.pos(0, y + .064)], .011, iron)
+  const pin = f.tube('hinge-pin', [local.pos(0, y - .073), local.pos(0, y + .056)], .011, iron)
   const barrel = f.tube('hinge-barrel', [local.pos(0, y - .043), local.pos(0, y + .043)],
     .021, iron, 'metal', undefined, undefined, local.tangent)
   const neck = f.beam('hinge-neck', local.pos(0, y, .012), local.pos(sign * .04, rise(sign * .04), face),
@@ -464,7 +464,7 @@ function timberLeaf(f, o, leaf, local, pos, grade) {
   const low = h * .21, high = h * .76
   for (const d of [start + stile / 2, width - stile / 2]) {
     f.beam('gate-stile', pos(d, .017, -.02), pos(d, h - .084, -.02),
-      stile, .058, chestnut, 'wood', local.tangent)
+      stile, .064, chestnut, 'wood', local.tangent)
   }
   const a = start + stile - .016, b = width - stile + .016
   for (const y of [low, high]) {
@@ -472,7 +472,8 @@ function timberLeaf(f, o, leaf, local, pos, grade) {
   }
   f.beam('gate-brace', pos(a, low + .063, -.02), pos(b, high - .063, -.02),
     Math.min(.075, stile), .052, chestnut)
-  const min = sign > 0 ? start : -width, max = sign > 0 ? width : -start
+  // Set the paling edges just inside the two stiles on either handed leaf.
+  const min = (sign > 0 ? start : -width) + .004, max = (sign > 0 ? width : -start) - .004
   const crown = d => {
     const u = (d - start) / (width - start)
     return Math.sin(Math.PI * u * (o.gate === 'double' ? .5 : 1)) * (o.style === 'board' ? .076 : .108)

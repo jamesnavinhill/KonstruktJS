@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import { clamp, dimension, hash, random, survey, swatch } from './solid.js'
+import { endCopingInset, endSupport } from './joints.js'
 
 const sandstone = [0xc19d6b, 0xb69b77, 0xcbb390, 0xd1bb93, 0xb19a79, 0x9d8c72, 0xc1aa86,
   0xc6a069, 0xa99980, 0xb89569, 0xd0b077, 0xa68862, 0x887965, 0xbda989, 0xc5ac84]
@@ -195,7 +196,14 @@ function block(site, role, outline, depths, seed, palette, rough, fields, value 
   const stationStart = Math.min(...outline.map(p => p[0]))
   const stationEnd = Math.max(...outline.map(p => p[0]))
   const bottomY = Math.min(...outline.map(p => p[1])), topY = Math.max(...outline.map(p => p[1]))
-  const batch = site.member(role, { stationStart, stationEnd, bottomY, topY, ...fields }, swatch(palette, seed, value))
+  const jointWindow = Math.max(.6, Math.min(1.25, plan.width * 2))
+  const jointEnds = fields.jointEnd ? [] : [
+    ...(!plan.closed && stationStart <= jointWindow ? ['start'] : []),
+    ...(!plan.closed && stationEnd >= plan.length - jointWindow ? ['end'] : []),
+  ]
+  const jointFields = fields.jointEnd ? {} : jointEnds.length > 1 ? { jointEnds } :
+    jointEnds.length ? { jointEnd: jointEnds[0] } : {}
+  const batch = site.member(role, { stationStart, stationEnd, bottomY, topY, ...jointFields, ...fields }, swatch(palette, seed, value))
   const normal = offset(at, center[0])
   const scale = Math.min(stationEnd - stationStart, topY - bottomY, .23)
   function face(side) {
@@ -321,7 +329,7 @@ export function archwork(site, section, arch) {
   if (sill) {
     const h = Math.min(.13, plan.courseHeight * .74, (sillY - section.baseY) * .52)
     field(site, section, a, b, section.baseY, sillY - h)
-    if (!through) field(site, section, a, b, sillY, arch.top, true)
+    if (!through) field(site, section, start + .004, end - .004, sillY, arch.top, true)
     const n = Math.ceil((b - a) / .64)
     for (let i = 0; i < n; i++) {
       block(site, through ? 'window-sill' : 'niche-sill', box(mix(a, b, i / n), mix(a, b, (i + 1) / n), sillY - h, sillY),
@@ -394,7 +402,7 @@ export function archwork(site, section, arch) {
   }
 }
 
-function buttress(site, station, width, adjacent, index) {
+function buttress(site, station, width, adjacent, index, jointEnd) {
   const { plan, sign, ground } = site
   const normal = offset(site.at, station)
   const anchor = site.at(station)
@@ -412,7 +420,8 @@ function buttress(site, station, width, adjacent, index) {
       feet.push(point(p, y))
     }
   }
-  const baseY = Math.min(low - .104, ...adjacent.map(s => s.baseY))
+  // Buttresses carry a deeper toe than the wall beds they strengthen.
+  const baseY = Math.min(low - .104, ...adjacent.map(s => s.baseY)) - .035
   const topY = Math.min(...adjacent.map(s => s.fieldTopY)) - .084
   if (topY - baseY > 10) throw new RangeError('Reduce the height difference at the buttress.')
   for (const p of feet) plan.footings.push({ position: p, embed: p.y - baseY })
@@ -430,7 +439,8 @@ function buttress(site, station, width, adjacent, index) {
     const corners = [[station - lo, y], [station + lo, y], [station + hi, top], [station - hi, top]]
     const palette = cap ? ashlar : plan.finish === 'rubble' ? rubble : sandstone
     block(support, cap ? 'buttress-cap' : 'buttress', corners, [half - .082, cap ? h => face(h) + .038 : face],
-      hash(key + i * 2729), palette, cap ? .12 : .72, { buttress: index, course: i }, cap ? 1 : .84)
+      hash(key + i * 2729), palette, cap ? .12 : .72,
+      { buttress: index, course: i, ...(jointEnd ? { jointEnd } : {}) }, cap ? 1 : .84)
   }
 }
 
@@ -439,16 +449,23 @@ function buttress(site, station, width, adjacent, index) {
 // a grade from the endpoints of the original path.
 export function coping(site, section) {
   const { plan, at } = site
-  const { index, fromStation: a, toStation: b, fieldTopY: base, topY: top } = section
+  const { index, fromStation, toStation, fieldTopY: base, topY: top } = section
+  const trimStart = !plan.closed && fromStation <= 1e-8 ? endCopingInset(plan, 'start') : 0
+  const trimEnd = !plan.closed && toStation >= plan.length - 1e-8 ? endCopingInset(plan, 'end') : 0
+  const a = fromStation + trimStart, b = toStation - trimEnd
+  if (b - a < .12) throw new RangeError('Leave at least .12 m of coping between end cuts.')
   const width = plan.width + .09
   const n = Math.max(1, Math.round((b - a) / .62))
   const bevel = plan.detail === 'low' ? 0 : .012
   for (let i = 0; i < n; i++) {
     const l = i ? mix(a, b, i / n) : a
     const r = i === n - 1 ? b : mix(a, b, (i + 1) / n)
+    const jointEnd = !plan.closed && l <= 1e-8 ? 'start' :
+      !plan.closed && r >= plan.length - 1e-8 ? 'end' : undefined
     const from = at(l), to = at(r)
     plan.crowns.push({ from: point(from, top), to: point(to, top), width })
-    const batch = site.member('coping', { section: index, stationStart: l, stationEnd: r, bottomY: base, topY: top },
+    const batch = site.member('coping', { section: index, stationStart: l, stationEnd: r, bottomY: base, topY: top,
+      ...(jointEnd ? { jointEnd } : {}) },
       swatch(ashlar, hash(plan.seed + index * 1129 + i * 13), .92))
     function ring(y, cut, tone) {
       const h = width / 2 - cut
@@ -497,6 +514,8 @@ export function vineyardWall(input, options = {}) {
   for (let i = 0; i < bays.length + (plan.closed ? 0 : 1); i++) {
     const left = bays[i - 1] ?? (plan.closed ? bays.at(-1) : null)
     const right = bays[i]
+    const end = !plan.closed && i === 0 ? 'start' : !plan.closed && i === bays.length ? 'end' : null
+    if (end && endSupport(plan, end) !== 'terminal') continue
     const adjacent = [left, right].filter(Boolean)
     const target = clamp(.25 * plan.height, .32, .72)
     const limit = Math.min(...adjacent.map(({ section: s, arch }) => {
@@ -507,6 +526,6 @@ export function vineyardWall(input, options = {}) {
     const width = Math.min(target, limit)
     if (width < .14) continue
     const station = !left ? width / 2 : !right ? plan.length - width / 2 : right.section.fromStation
-    buttress(site, station, width, adjacent.map(b => b.section), i)
+    buttress(site, station, width, adjacent.map(b => b.section), i, end)
   }
 }

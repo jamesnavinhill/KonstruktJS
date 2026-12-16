@@ -138,6 +138,8 @@ async function start() {
       if(plan.stair)summary=plan.stair.steps+' steps · '+(plan.stair.riser*100).toFixed(1)+' cm per rise'
       if(plan.niches&&!plan.portal)summary=plan.sections.length+(plan.sections.length===1?' bay':' bays')+' · '+(plan.buttresses.length||'no')+(plan.buttresses.length===1?' buttress':' buttresses')
       if(plan.portal)summary=plan.portal.width.toFixed(2)+' m span · '+(plan.portal.crownY-plan.portal.sillY).toFixed(2)+' m at crown'
+      if(plan.arch)summary=plan.arch.clearSpan.toFixed(2)+' m clear · '+plan.arch.clearRise.toFixed(2)+' m rise'
+      if(next.kind==='dryStone'&&next.options.coping==='flat')summary=plan.crowns.length+' slabs · '+plan.crowns[0].width.toFixed(2)+' m wide'
       if(plan.pool)summary=plan.pool.volume.toFixed(1)+' m³ · '+plan.pool.area.toFixed(1)+' m² water surface'
       if(plan.gates?.[0]?.leaves?.length) {
         const gate=plan.gates[0]
@@ -192,7 +194,7 @@ async function start() {
     terraceRail:'lattenzaun kreuzzaun jägerzaun jaegerzaun lattice iron pipe metal railing geländer ufer handrail',
     yardFence:'paddock round pen koppel pferdezaun roundpen pferdekoppel picket garden gate zaun hoftor gartenpforte lattenzaun staketenzaun',picket:'garden gate garden fence',
     courtWall:'mauer plaster sandstone retaining brick ziegel ziegelmauer backstein dachziegel klinker tile',dryStone:'trockenmauer drystone',boulders:'rock stones felsen',
-    ropeRail:'geländer railing net',archBridge:'brücke bridge holzbrücke',suspensionBridge:'hängebrücke rope bridge',
+    ropeRail:'geländer railing net',archBridge:'brücke bridge holzbrücke steinbrücke masonry canal',suspensionBridge:'hängebrücke rope bridge',
     playTower:'spielplatz tower playground',slide:'rutsche playground',ladder:'leiter playground',climbingNet:'netz playground',
     roseArch:'rosenbogen',vineArbor:'laubengang weinreben',wireTrellis:'spalier rankhilfe',raisedBed:'hochbeet',
     bench:'bank garden seat',lounge:'sofa couch',parasol:'umbrella sonnenschirm',shadeSail:'sonnensegel',
@@ -279,7 +281,7 @@ async function start() {
         }
         clearTimeout(timeout)
         const rebuild=()=>{
-          if(!commit(draft,['axis','width','wings','rise','height','radius','roof','steps','parapet'].includes(key))) {
+          if(!commit(draft,['axis','width','wings','rise','height','radius','roof','steps','parapet','profile','clearRise','capOverhang'].includes(key))) {
             if(final)settings(details.open)
           } else {
             for(const f of fields)box.querySelector('[data-key="'+f.key+'"]').hidden=!visible(f,draft.options)
@@ -290,9 +292,10 @@ async function start() {
         else timeout=setTimeout(rebuild,selected(recipe.kind).family==='Split rail'?200:75)
       }
       if(values) {
-        for(const v of values)input.add(new Option(key==='plinth'&&recipe.kind==='trellis'&&v==='left'?'On':title(v),v))
+        for(const [i,v] of values.entries())input.add(new Option(field.labels?.[i]??
+          (key==='plinth'&&recipe.kind==='trellis'&&v==='left'?'On':title(v)),v))
         input.value=valuesFor[key]
-        input.onchange=()=>update(input.value,true)
+        input.onchange=()=>update(values[input.selectedIndex],true)
       } else if(min!==undefined) {
         row.classList.add('slider')
         const out=document.createElement('output')

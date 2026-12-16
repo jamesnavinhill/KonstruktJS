@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Field studies · KonstruktJS</title>
+  <meta name="description" content="Inspect measured fittings, terrain and connected structures in live Three.js studies.">
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./fits.css">
+  <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="../" aria-label="KonstruktJS studio"><img src="./mark.svg" alt="">Konstrukt<span>JS</span></a>
+    <nav id="cases" aria-label="Field studies"></nav>
+    <a class="studio" href="../">Studio ↗</a>
+  </header>
+  <main>
+    <section aria-labelledby="title">
+      <div id="folio"></div>
+      <h1 id="title"></h1>
+      <p id="caption"></p>
+    </section>
+    <div id="stage">
+      <canvas aria-label="Orbit the study with a drag. Scroll to zoom and right-drag to pan." tabindex="0"></canvas>
+      <div id="tags" aria-hidden="true"></div>
+    </div>
+    <div class="tools">
+      <div class="group" role="group" aria-label="Mesh detail">
+        <button id="full" aria-pressed="true">Full</button>
+        <button id="low" aria-pressed="false">Low</button>
+      </div>
+      <button id="survey" data-icon="path" aria-pressed="false">Survey</button>
+    </div>
+    <div class="cameras group" role="group" aria-label="Camera">
+      <button data-icon="fit" id="home">Fit</button>
+      <button data-icon="zoom" id="close">Detail</button>
+      <button data-icon="undo" id="reverse">Reverse</button>
+    </div>
+    <output id="metrics"></output>
+    <p id="error" role="alert" hidden></p>
+  </main>
+  <footer>
+    <div class="assembly">
+      <button id="play" data-icon="play" aria-label="Play assembly"></button>
+      <label for="progress">Assembly</label>
+      <input id="progress" type="range" min="0" max="1000" step="1" value="1000">
+      <output for="progress" id="fraction">100%</output>
+    </div>
+    <div id="control"></div>
+  </footer>
+  <script type="module" src="./fits.js"></script>
+</body>
+</html>

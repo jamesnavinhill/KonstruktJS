@@ -9,7 +9,8 @@ export function postRailPlan(prepared, settings) {
   const table = createArcTable(prepared.compilerReadyPoints);
   const count = Math.max(1, Math.round(table.totalLength / (settings.bay || 2.5)));
   const closed = prepared.closed;
-  const points = Array.from({ length: closed ? count : count + 1 }, (_, i) => sampleArc(table, i * table.totalLength / count));
+  const points = settings.measured ? prepared.compilerReadyPoints :
+    Array.from({ length: closed ? count : count + 1 }, (_, i) => sampleArc(table, i * table.totalLength / count));
   const rows = settings.rows || 3, parts = [], contacts = [], posts = [], height = settings.height || 1.25;
   const terrain = terrainSampler(settings), terraced = !!settings.terrain;
   const levels = Array.from({ length: rows }, (_, i) => .22 + i * (terraced ? Math.max(.14, Math.round((height - .4) / (rows - 1) / .14) * .14) : (height - .4) / (rows - 1)));
@@ -47,7 +48,7 @@ export function postRailPlan(prepared, settings) {
   }
   for (let i = 0; i < count; i++) {
     const j = (i + 1) % points.length, a = points[i], b = points[j], f = frame(a, b);
-    if (f.l < 1.2)
+    if (f.l < 1.2 - 1e-9)
       throw Error('Post bay too short.');
     for (let row = 0; row < rows; row++) {
       // Use exactly the seat datum stored by the post. A quotient such as

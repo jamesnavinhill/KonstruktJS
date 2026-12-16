@@ -33,6 +33,12 @@ test('Both faces and projecting toes reach their own hillside levels, with horiz
     assert.equal(plan.closed, points === circle)
     assert.equal(plan.buttresses.length, plan.sections.length + (plan.closed ? 0 : 1))
     assert.ok(new Set(plan.sections.map(s => s.topY)).size > 1)
+    for (const [i,buttress] of plan.buttresses.entries()) {
+      const adjacent = plan.closed
+        ? [plan.sections[(i + plan.sections.length - 1) % plan.sections.length], plan.sections[i]]
+        : [plan.sections[i - 1], plan.sections[i]].filter(Boolean)
+      assert.ok(buttress.baseY <= Math.min(...adjacent.map(s => s.baseY)) - .0349)
+    }
     for (const s of plan.sections) for (const face of [s.left, s.right]) {
       assert.ok(s.baseY < face.groundMin)
       for (const p of face.samples) {

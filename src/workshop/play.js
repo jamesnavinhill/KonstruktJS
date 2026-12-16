@@ -8,7 +8,8 @@ export function playTower(f,o) {
   const base=f.levels(L,w).base, y=o.endY??base+clamp(o.height??1.35,.35,2.8)
   if(y-base<.24)throw new RangeError('Raise the platform above the ground.')
   const roofed=o.roof!=='none',h=y+clamp(o.headroom??2.03,1.9,3.2), guard=clamp(o.railingHeight??.91,.56,1.25)
-  floor(f,0,0,y,L,w)
+  // Joist ends seat into the transverse end joists instead of sharing the rim's end plane.
+  floor(f,0,0,y,L,w,.08)
   for(const a of signs)for(const b of signs){
     const x=a*l/2,z=b*d/2
     f.post('tower-post',x,z,roofed?h-.061:y+guard+.078,.13,cedar,.2)
@@ -37,7 +38,8 @@ export function playTower(f,o) {
       f.beam('guard-slat',pos(t,y+.097),pos(t,y+guard),transverse?.046:.093,transverse?.093:.046,i%4?ash:ochre)
   }
   if(roofed){
-    header(f,0,0,h,l,d,.295)
+    // Keep a 5 mm shoulder on the 130 mm posts while the header is lowered.
+    header(f,0,0,h,l,d,.295,.12)
     roof(f,0,0,h,L+.37,w+.37,Math.min(.83,.39*Math.min(L,w)),o.roof??'clay',.265)
   }
   f.plan.width=w+(roofed?.37:0)
@@ -121,7 +123,7 @@ export function slide(f,o) {
   }
   for(const t of [.09,.84]){
     for(const s of signs) {
-      const [x,y,z]=pt(t,s*d*.86)
+      const [x,y,z]=pt(t,s*d*.86,-.018)
       const foot=f.foot(x,z)
       if(y<=foot)throw new RangeError('Slide intersects the slope. Adjust the height or grade.')
       f.tube('slide-leg',[[x,foot,z],[x,y,z]],.032,iron)
@@ -151,7 +153,8 @@ export function sandbox(f,o) {
   const {base,bottom}=f.levels(L,w),y=base+h
   for(const s of signs){
     f.box('sleeper',[0,(y+bottom)/2-.024,s*(w/2-.055)],[L,y-bottom+.048,.11],cedar)
-    f.box('return',[s*(L/2-.055),(y+bottom)/2-.024,0],[.11,y-bottom+.048,w-.21],walnut)
+    // Fit the return between the sleepers and recess its ends 20 mm for a clear shoulder.
+    f.box('return',[s*(L/2-.075),(y+bottom)/2-.024,0],[.11,y-bottom+.048,w-.22],walnut)
     f.box('seat-board',[0,y+.021,s*(w/2-.054)],[L+.12,.048,.224],ash)
     for(const k of signs)f.box('cap',[k*(L/2-.078),y+.051,s*(w/2-.071)],[.255,.02,.223],teal)
   }

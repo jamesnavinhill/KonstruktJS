@@ -66,7 +66,7 @@ export function plinth(f, o, bay, low, high) {
       }
     }
   }
-  const coping = block('coping', start, end, top - cap * .5, cap, depth + .034, sandstone)
+  const coping = block('coping', start + .005, end - .005, top - cap * .5, cap, depth + .034, sandstone)
   coping.supports = [a.id, b.id]
   return {courses, plinthTop: top}
 }

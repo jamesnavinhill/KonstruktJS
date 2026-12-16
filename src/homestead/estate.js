@@ -29,7 +29,8 @@ const curl = [[0,1],[.025,.68],[.105,.4],[.245,.19],[.42,.065],[.57,.026],[.72,.
 function scroll(f, pos, normal, x, pitch, top, drop, parent, support) {
   const size = Math.min(.009, Math.abs(pitch) * .056, drop * .046)
   const path = curl.map(([dx, dy]) => {
-    const d = x + pitch * dx
+    // Paired curls start on opposite sides of the 24 mm upright.
+    const d = x + pitch * dx + Math.sign(pitch) * .009 * (1 - dx)
     return pos(d, top(d) - .014 - dy * drop)
   })
   const member = f.tube('scroll', path, size, forge, 'metal', 5, size * .72, normal)
@@ -146,7 +147,10 @@ export function estateLeaf(f, o, leaf, local, pos) {
   const crest = f.tube('gate-crown', path, .021, iron, 'metal', f.low ? 5 : 8, .021, local.normal)
   rails.push(crest.id)
   if (ornate) {
-    f.beam('kick-plate', pos(x0, .102), pos(x1, .102), .13, .018, forge, 'metal')
+    // House the kick plate in the lower rail and shoe. Stop its ends
+    // within the stiles, clear of the two rails' end faces.
+    const bottom=.038+.031/2-.002, top=low-.053/2+.002, middle=(bottom+top)/2
+    f.beam('kick-plate', pos(x0+.006, middle), pos(x1-.006, middle), top-bottom, .018, forge, 'metal')
     f.beam('gate-foot', pos(x0, .038), pos(x1, .038), .031, .035, iron, 'metal')
   }
   bars(f, o, local, pos, sign, x0, x1, () => low, top, top(x0) - high - .025, id, rails, true)

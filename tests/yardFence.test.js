@@ -16,6 +16,23 @@ const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, a + ' vers
 const near = (a, b) => close(vec(a).distanceTo(vec(b)), 0)
 const horizontal = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
+test('rails sit inside the gate stiles and the pins end inside their heads', () => {
+  const { plan, dispose } = model(straight, { gate: 'double', style: 'picket', secondAngle: 90 })
+  const members = role => plan.parts.filter(p => p.role === role)
+  const pins = members('hinge-pin'), heads = members('hinge-head')
+  assert.equal(heads.length, 4)
+  for (const [i, pin] of pins.entries()) {
+    assert.ok(pin.to.y > heads[i].from.y && pin.to.y < heads[i].to.y)
+  }
+  for (const leaf of plan.gates[0].leaves) {
+    const stile = members('gate-stile').find(p => p.parent === leaf.id)
+    const rails = members('gate-rail').filter(p => p.parent === leaf.id)
+    assert.equal(rails.length, 2)
+    for (const rail of rails) assert.ok(rail.depth < stile.depth)
+  }
+  dispose()
+})
+
 test('a hillside return has one upright corner post and two raked rails per bay', () => {
   for (const style of ['picket', 'stake', 'board']) {
     const {plan, dispose} = model(corner, {style})

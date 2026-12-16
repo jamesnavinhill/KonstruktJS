@@ -209,3 +209,77 @@ test('a broad loop shares its seam, a returning hairpin fails explicitly', () =>
   assert.throws(() => build('stairs', ring), /distinct/);
   assert.throws(() => build('boardwalk', line, {}, () => NaN), /heightAt/);
 });
+
+test('pergola, trellis, and boardwalk seats keep their construction reveals', () => {
+  const pergola = build('pergola', line, { trellis: 'both', plinth: 'both' });
+  try {
+    assert.equal(parts(pergola.plan, 'post').length, 8);
+    const upperCourse = pergola.plan.parts.find(part => part.id === 'mauer-rechts-0-2-0');
+    const lowerCourse = pergola.plan.parts.find(part => part.id === 'mauer-rechts-0-3-0');
+    near(upperCourse.bounds.min.y, lowerCourse.bounds.max.y);
+    assert.ok(upperCourse.bounds.min.y < 0, 'the first course beds below grade');
+    const post = pergola.plan.parts.find(part => part.id === 'r0-pfosten-links');
+    const frame = pergola.plan.parts.find(part => part.id === 'gitterrahmen-links-0-unten');
+    assert.ok(frame.bounds.min.z > post.bounds.min.z + 0.004, 'the panel is recessed from the post face');
+    const rail = pergola.plan.frame.mitglieder.find(member => member.id === 'gitterrahmen-links-0-unten');
+    const stile = pergola.plan.frame.mitglieder.find(member => member.id === 'gitterrahmen-links-0-links');
+    assert.ok(rail.breite > stile.hoehe + 0.007, 'horizontal frame members seat proud of the recessed stiles');
+  } finally {
+    for (const child of pergola.group.children) { child.geometry.dispose(); child.material.dispose(); }
+  }
+
+  const trellis = build('trellis', line, { plinth: 'left' });
+  try {
+    const post = parts(trellis.plan, 'post')[0];
+    const frame = parts(trellis.plan, 'panel-frame').find(part => part.id === 'gitterrahmen-links-0-unten');
+    assert.ok(frame.bounds.min.z > post.bounds.min.z + 0.004);
+    const upperCourse = trellis.plan.parts.find(part => part.id === 'mauer-links-0-2-0');
+    const lowerCourse = trellis.plan.parts.find(part => part.id === 'mauer-links-0-3-0');
+    near(upperCourse.bounds.min.y, lowerCourse.bounds.max.y);
+  } finally {
+    for (const child of trellis.group.children) { child.geometry.dispose(); child.material.dispose(); }
+  }
+
+  const boardwalk = build('boardwalk', line);
+  try {
+    const bearers = parts(boardwalk.plan, 'bearer'), piles = parts(boardwalk.plan, 'pile');
+    for (const bearer of bearers) {
+      const housedHeads = piles.filter(pile =>
+        pile.bounds.min.x <= bearer.bounds.max.x && pile.bounds.max.x >= bearer.bounds.min.x
+        && pile.bounds.min.z <= bearer.bounds.max.z && pile.bounds.max.z >= bearer.bounds.min.z
+        && pile.bounds.max.y > bearer.bounds.min.y);
+      assert.ok(housedHeads.some(pile => pile.bounds.max.y < bearer.bounds.max.y), bearer.id + ' houses the pile head');
+    }
+  } finally {
+    for (const child of boardwalk.group.children) { child.geometry.dispose(); child.material.dispose(); }
+  }
+});
+
+test('stair tread ends lap the stringer stations and braces start on tie shoulders', () => {
+  const stairs = build('stairs', line);
+  try {
+    const stringers = parts(stairs.plan, 'stringer'), treads = parts(stairs.plan, 'tread');
+    assert.ok(stringers[0].bounds.min.x > treads[0].bounds.min.x + 0.004, 'the first stringer end grain steps back');
+    const rearLaps = stringers.flatMap(stringer => treads.map(tread => tread.bounds.max.x - stringer.bounds.max.x))
+      .filter(overhang => overhang > 0.006 && overhang < 0.010);
+    assert.ok(rearLaps.length, 'a rear tread board laps each exposed stringer end plate');
+
+    const members = stairs.plan.frame.mitglieder;
+    const joints = new Map(stairs.plan.frame.knoten.map(node => [node.id, node]));
+    const brace = members.find(member => member.rolle === 'querstrebe' && member.schnittVon);
+    assert.ok(brace, 'a transverse brace has a cut seat');
+    const braceStart = joints.get(brace.von);
+    const tie = members.find(member => member.rolle === 'querriegel'
+      && [member.von, member.bis].some(id => {
+        const node = joints.get(id);
+        return Math.abs(node.x - braceStart.x) < 1e-5 && Math.abs(node.z - braceStart.z) < 1e-5;
+      }));
+    assert.ok(tie, 'the brace is housed at a transverse tie end');
+    const bearing = [joints.get(tie.von), joints.get(tie.bis)].find(node =>
+      Math.abs(node.x - braceStart.x) < 1e-5 && Math.abs(node.z - braceStart.z) < 1e-5);
+    assert.ok(bearing);
+    near(brace.schnittVon.punkt.y, bearing.y + tie.staerke * 0.5);
+  } finally {
+    for (const child of stairs.group.children) { child.geometry.dispose(); child.material.dispose(); }
+  }
+});

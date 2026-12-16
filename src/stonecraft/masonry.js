@@ -140,13 +140,77 @@ function uprightCaps(site, run, y, height, seed) {
   }
 }
 
+function flatCopingDimensions(plan, options) {
+  const thickness = options.capThickness === undefined ? 0.11 : options.capThickness;
+  const overhang = options.capOverhang === undefined ? 0.05 : options.capOverhang;
+  if (!Number.isFinite(thickness)) throw new TypeError('Expected a finite cap thickness in metres.');
+  if (thickness < 0.05 || thickness > 0.24)
+    throw new RangeError('Choose a flat coping thickness between 0.05 and 0.24 m.');
+  if (!Number.isFinite(overhang)) throw new TypeError('Expected a finite cap overhang in metres.');
+  if (overhang < 0 || overhang > Math.min(0.16, plan.width * 0.5))
+    throw new RangeError('Choose a flat coping overhang between 0 and half the wall width, up to 0.16 m.');
+  if (thickness > plan.height * 0.45)
+    throw new RangeError('Keep flat coping thinner than 45% of the dry-stone wall height.');
+  return { thickness, overhang, width: plan.width + 2 * overhang };
+}
+
+// Flat coping is split only at the section bearings and its own regular slab
+// joints. Every slab stays a closed, chamfered solid with matching end planes.
+function flatCaps(site, run, section, dimensions, seed) {
+  const { plan, at, member } = site;
+  const { thickness, overhang, width } = dimensions;
+  const targetLength = Math.max(0.72, Math.min(1.22, plan.blockLength * 2.15));
+  const count = Math.max(1, Math.ceil((run.to - run.from) / targetLength));
+  const bottomY = run.topY, topY = bottomY + thickness;
+  const bevel = Math.min(plan.detail === 'low' ? 0.006 : 0.010, thickness * 0.18, width * 0.035);
+
+  for (let i = 0; i < count; i++) {
+    const start = i ? run.from + (run.to - run.from) * i / count : run.from;
+    const end = i === count - 1 ? run.to : run.from + (run.to - run.from) * (i + 1) / count;
+    if (!(end > start)) throw new RangeError('A flat coping slab needs a positive station length.');
+    const stationStart = start, stationEnd = end;
+    plan.crowns.push({ from: { ...at(start), y: topY }, to: { ...at(end), y: topY }, width });
+    const batch = member('coping', { section, slab: i, stationStart, stationEnd, bottomY, topY, width,
+      thickness, overhang }, swatch(fieldstone, hash(seed + i * 811), 1.04));
+
+    function ring(y, stationInset, sideInset) {
+      const half = width / 2 - sideInset;
+      return [[start + stationInset, -half], [start + stationInset, half],
+        [end - stationInset, half], [end - stationInset, -half]].map(([s, lateral]) => {
+        const p = at(s, lateral), v = new Vector3(p.x, y, p.z);
+        v.tone = y === bottomY ? 0.78 : y === topY ? 1.04 : 0.94;
+        return v;
+      });
+    }
+
+    const rings = [
+      ring(bottomY, bevel, bevel),
+      ring(bottomY + bevel, 0, 0),
+      ring(topY - bevel, 0, 0),
+      ring(topY, bevel, bevel),
+    ];
+    const bottom = rings[0], top = rings.at(-1);
+    batch.quad(bottom[3], bottom[2], bottom[1], bottom[0]);
+    for (let layer = 1; layer < rings.length; layer++) {
+      const lower = rings[layer - 1], upper = rings[layer];
+      for (let edge = 0; edge < 4; edge++) {
+        const next = (edge + 1) % 4;
+        batch.quad(lower[edge], lower[next], upper[next], upper[edge]);
+      }
+    }
+    batch.quad(top[0], top[1], top[2], top[3]);
+  }
+}
+
 export function dryStone(site, options) {
   const { plan } = site;
   const batter = dimension(options.batter, 0.18, 0, 0.3);
   const target = dimension(options.courseHeight, 0.17, 0.10, 0.28);
   const blockLength = dimension(options.blockLength, 0.44, 0.24, 0.82);
   const coping = options.coping !== false;
-  const cap = coping ? Math.min(plan.height * 0.31, target * 1.36, 0.26) : 0;
+  const flat = options.coping === 'flat';
+  const flatDimensions = flat ? flatCopingDimensions(plan, options) : null;
+  const cap = coping ? flat ? flatDimensions.thickness : Math.min(plan.height * 0.31, target * 1.36, 0.26) : 0;
   const body = plan.height - cap;
   const count = Math.max(2, Math.round(body / target)), pitch = body / count;
   const { origin, cells } = wallSurvey(site, pitch, Math.min(0.28, blockLength * 0.6));
@@ -160,6 +224,8 @@ export function dryStone(site, options) {
   const first = Math.min(...cells.map(c => c.first)), last = Math.max(...cells.map(c => c.last));
   if (last - first > 1800) throw new RangeError('This terrain change is too large for dry masonry.');
   Object.assign(plan, { batter, blockLength, courseHeight: pitch, coping, cells });
+  if (flat) Object.assign(plan, { copingStyle: 'flat', capThickness: flatDimensions.thickness,
+    capOverhang: flatDimensions.overhang, copingWidth: flatDimensions.width, crowns: [] });
   for (let row = first; row < last; row++) {
     const y0 = bed(row), y1 = bed(row + 1);
     const bands = spans(cells, c => row >= c.first && row < c.last, plan.closed, plan.length);
@@ -194,7 +260,8 @@ export function dryStone(site, options) {
   plan.sections = spans(cells, c => c.last, plan.closed, plan.length);
   for (const [i, run] of plan.sections.entries()) {
     run.topY = bed(run.value);
-    if (coping) uprightCaps(site, run, run.topY, cap, hash(plan.seed + i * 5431));
+    if (flat) flatCaps(site, run, i, flatDimensions, hash(plan.seed + i * 5431));
+    else if (coping) uprightCaps(site, run, run.topY, cap, hash(plan.seed + i * 5431));
   }
 }
 

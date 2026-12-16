@@ -126,6 +126,8 @@ if (!hit.blocked) {
 
 Register a plan in its own survey frame or pass the result of `describePlacement(plan, matrix)` or `batch.describe(index)` for a placed model. Use unique string IDs. `remove(id)` deletes one registration and `clear()` removes all of them. Keep one set for the active region of a large world.
 
+On a [dressed-stone arch](stone-bridge.md), `plan.arch.soffit` supplies an independent ceiling beneath the path. A sample at the riverbed has more headroom at the crown than near a springing. A sample inside a solid abutment is blocked. The returned walking mesh includes only the upper surface.
+
 Omit the third coordinate for a top-down spawn. During movement pass the current foot elevation. This lets a character pass below a bridge without snapping to its deck. `stepHeight` limits upward reach. A height field steeper than that reach or a ceiling too low for the character sets `blocked`. For swimmers the occupied height rises with the water column. Respect `blocked` before moving.
 
 | Result | Meaning |

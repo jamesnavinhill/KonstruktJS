@@ -12,9 +12,14 @@ const sag = (value, max) => range('sag', 'Sag', value, .02, max, .01)
 
 export const crossings = [
   ['archBridge', 'Arch bridge', 'Crossings', 7.4, [
+    choice('profile', 'Construction', 'timber', 'timber', 'masonry'),
     deck(1.55), range('rise', 'Arch rise', .88, .08, 1.65, .01),
+    range('clearSpan', 'Clear span', 3.6, 1.2, 6.8, .05),
+    range('clearRise', 'Clear rise', .55, .1, 1.55, .01),
     range('deckRise', 'End clearance', .28, .12, 1.6, .01),
     choice('railing', 'Railings', 'both', 'both', 'left', 'right', 'none'),
+    choice('parapet', 'Parapet', 'stone', 'stone', 'balusters', 'none'),
+    range('parapetHeight', 'Parapet height', .52, .38, 1.3, .01),
     guards, bay(1.2), boards, gap(.012), detail
   ]],
   ['suspensionBridge', 'Suspension bridge', 'Crossings', 8.6, [
