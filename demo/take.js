@@ -1,7 +1,6 @@
 // Capture-only camera. Loaded by tools/reel.mjs from the source server.
 import * as T from 'three'
-import { buildStructure, createFinishes, createCoverRig } from '../src/index.js'
-import { assembly } from './sequence.js'
+import { buildStructure, createFinishes, createCoverRig, createAssemblyRig } from '../src/index.js'
 import { example, terrain } from './catalog.js'
 
 const V=T.Vector3
@@ -60,7 +59,7 @@ function workshop(s){
   if(viewer.garden===!!s.bend)viewer.setGarden(!s.bend)
   const m=viewer.build(input,true)
   const {scene,camera,renderer,lot}=viewer.stage
-  const rig=s.build?assembly(m):s.cover?createCoverRig(m):null
+  const rig=s.build?createAssemblyRig(m):s.cover?createCoverRig(m):null
   if(rig){scene.add(rig.group);m.group.visible=false}
   const move=s.arc?orbit(camera,lot.box,s.arc):null
   const finishes=s.bend?createFinishes():null
@@ -92,7 +91,7 @@ function workshop(s){
         m.group.visible=false
         scene.add(change.group)
       }
-      if(s.build)rig.set(Math.min(1,(s.start??.04)+u*1.15))
+        if(s.build)rig.setProgress(Math.min(1,(s.start??.04)+u*1.15))
       if(s.cover){
         const v=mix(s.cover[0],s.cover[1],travel(u))
         rig.setProgress(v)

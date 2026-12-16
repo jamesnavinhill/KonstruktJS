@@ -335,7 +335,10 @@ export function compileTimberStairs(THREE, plan) {
         podestLaengeM: Number(podestLaenge.toFixed(3)),
         topY: obenY + hebung,
         baseY: Math.min(...bauteile.map(teil => teil.untenY)),
-        triangles: dreiecke,
+        // The build wrapper merges these railing meshes immediately after the
+        // stair body, so report the same triangle total as the final wood batch.
+        triangles: dreiecke + gelaender.reduce((sum, railing) =>
+            sum + (railing.index?.count ?? railing.attributes.position.count) / 3, 0),
         sampleCount: punkte.length
     };
 }

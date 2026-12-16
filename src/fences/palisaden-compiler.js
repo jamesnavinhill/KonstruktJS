@@ -23,7 +23,8 @@ function buildGeometry(THREE, plan, { radialSegments = 12, record } = {}) {
   };
 
   for (const [index, post] of plan.palisades.entries()) {
-    const start = positions.length;
+    const vertexStart = positions.length;
+    const triangleStart = indices.length / 3;
     const radius = post.diameterM / 2;
     const pointed = post.kopfForm === 'spitz';
     const chamfer = clamp(post.diameterM * .075, .005, .016);
@@ -81,7 +82,7 @@ function buildGeometry(THREE, plan, { radialSegments = 12, record } = {}) {
       }
       v = next;
     }
-    record?.(post, positions, start);
+    record?.(post, positions, vertexStart, triangleStart, indices.length / 3 - triangleStart);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));

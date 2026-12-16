@@ -38,6 +38,10 @@ walk.sample(7, 0).mode       // 'wade' on the flooded deck
 
 The two typed arrays form an upward-facing, indexed triangle collider for the walking surface. Supply them to your physics engine if it needs its own ground queries. Changing the live gauge leaves the built model and its collider fixed. To change the design, build a replacement and swap the model and its registration together. When removing it, call `walk.remove('pier')`, `wet.dispose()`, then `pier.dispose()`.
 
+Try [Refit pier](https://maxliebscher.github.io/KonstruktJS/gorge.html?level=1.71) in Sandstone Gorge. The demo first surveys the replacement at the requested gauge. It removes the two lower walking surfaces during the [assembly](API.md#assembly-animation), then registers both finished decks in the same frame. The bridge stays open. Moving the slider mid-build changes the water and wetness while the new pile lengths stay fixed. **Rebuild pier** repeats the sequence at the same design level. Skip with the arrow button or Escape. Reduced motion uses the immediate swap.
+
+The [site recipe](https://github.com/maxliebscher/KonstruktJS/blob/main/demo/gorge-site.js) owns the walk surfaces. The [refit sequence](https://github.com/maxliebscher/KonstruktJS/blob/main/demo/refit.js) shows how two assembly rigs can share one clock.
+
 ### Construction survey
 
 `buildStructure(kind, points, options, terrain)` accepts the original height callback or an object. All kinds can use the surveyed ground. A fence can pass through water with every post planted in the bed.

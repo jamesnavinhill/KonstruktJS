@@ -1,9 +1,19 @@
 import {Matrix4} from 'three'
+import {createAssemblyRig,type AssemblyStep} from 'konstruktjs'
 import {createWetness as wetGPU} from 'konstruktjs/webgpu'
 import {createTerrainMesh,createWalkSurface,createWetness,type Terrain} from 'konstruktjs'
 import {createCoverRig,createGateRig,prepareStructure,describePlacement,spanBetween,approachTo,axisLimits,buildStructure,createFinishes,kinds,type Kind} from 'konstruktjs'
 const path = [{x:0,z:0},{x:8,z:0}] as const
 const model = buildStructure('pergola',path,{trellis:'both', height:2.55},(x,z)=>x*.02+z*.03)
+const assembly=createAssemblyRig(model,{progress:.1,timing:(part,step)=>part.role==='rafter'?{lift:step.lift*.8}:undefined})
+const phase:AssemblyStep=assembly.steps[0]
+assembly.setProgress(phase.start)
+const ratio:number=assembly.placed/assembly.total
+// @ts-expect-error Progress changes are synchronised with the mesh by setProgress
+assembly.progress=1
+// @ts-expect-error Timing uses a normalised numeric fraction
+createAssemblyRig(model,{timing:()=>({duration:'1s'})})
+assembly.dispose()
 const finishes = createFinishes({size:256})
 finishes.apply(model.group, {wood:'#a67233'})
 for (const part of model.plan.parts) console.log(part.role,part.bounds?.max.y)

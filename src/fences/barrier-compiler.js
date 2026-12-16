@@ -228,7 +228,9 @@ export function compileFence(THREE, plan) {
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * achse.laenge, uv.getY(i) * Math.PI * achse.breite);
     } else if (achse?.von && achse?.bis) setzeHolzUv(THREE, geometry, achse.von, achse.bis);
     else setzeWeltUv(THREE, geometry);
-    dreiecke += (geometry.index ? geometry.index.count : geometry.attributes.position.count) / 3;
+    const triangleStart = dreiecke;
+    const triangleCount = (geometry.index ? geometry.index.count : geometry.attributes.position.count) / 3;
+    dreiecke += triangleCount;
     geometry.computeBoundingBox();
     const box = geometry.boundingBox;
     // WO das Bauteil am hoechsten ist, nicht nur WIE hoch.
@@ -250,6 +252,8 @@ export function compileFence(THREE, plan) {
     bauteile.push({
       id: art + '-' + bauteile.length,
       art,
+      triangleStart,
+      triangleCount,
       // Die ACHSE, wenn das Bauteil ueber ein Primitiv aus holzbau.js gesetzt wurde.
       // Ohne sie kann der Konstruktionsvertrag nur die Huelle pruefen - und eine Huelle
       // hat keine Richtung.

@@ -58,9 +58,8 @@ export function crossing(banks, level=0) {
     {bay:1.35,style:'iron',height:.96})
   const fixed=builds.length
   let pier, shelter, design
-  // Stage changes are hydrology only. An explicit rebuild surveys a new pair
-  // of structures and publishes their walking planes together in one frame.
-  function fitPier(y=level) {
+  // Survey a replacement before the old structure is taken out of service.
+  function planPier(y=level) {
     const terrain={...river,waterAt:y}
     const next=buildStructure('boardwalk',jetty,{width:1.5,bay:1.88,deckRise:.18,
       railing:'both',railStyle:'cross',railingHeight:.91,freeboard:.63,maxGrade:.13,seed:28},terrain)
@@ -70,16 +69,24 @@ export function crossing(banks, level=0) {
       house=buildStructure('pavilion',[socket,{x:socket.x+3.26,z:socket.z}],
         {width:2.84,height:2.06,roof:'verdigris',rise:.86,deckRise:.22,freeboard:socket.y-y,seed:19},terrain)
     } catch (error) { next.dispose(); throw error }
-    for (const [id,model] of [['pier',next],['shelter',house]]) {
-      walk.remove(id)
-      colliders.set(id,walk.add(id,model.plan))
-    }
-    const old=builds.splice(fixed,2,next,house)
-    pier=next; shelter=house; design=y
-    for (const model of old)model.dispose()
+    return {pier:next,shelter:house,design:y}
   }
-  fitPier()
-  return {builds,bridge,rail,walk,colliders,ground,meshes,river,fitPier,
+  function closePier() {
+    for (const id of ['pier','shelter']) {
+      walk.remove(id)
+      colliders.delete(id)
+    }
+  }
+  function installPier(next) {
+    closePier()
+    const old=builds.splice(fixed,2,next.pier,next.shelter)
+    pier=next.pier; shelter=next.shelter; design=next.design
+    colliders.set('pier',walk.add('pier',pier.plan))
+    colliders.set('shelter',walk.add('shelter',shelter.plan))
+    for (const model of old)if(model!==pier&&model!==shelter)model.dispose()
+  }
+  installPier(planPier())
+  return {builds,bridge,rail,walk,colliders,ground,meshes,river,planPier,closePier,installPier,
     get pier(){return pier},get shelter(){return shelter},get design(){return design},
     get level(){return level},setLevel(y){level=y},
     dispose(){walk.clear();for(const m of builds)m.dispose()}}

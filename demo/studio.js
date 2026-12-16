@@ -83,10 +83,29 @@ function asLink(recipe,viewer) {
   if(!viewer.garden)url.searchParams.set('garden','off')
   return url.href
 }
-function snippet({kind,points,options,slope},style) {
+function snippet({kind,points,options,slope},style,progress) {
   const tint=style==='smoked'?'0x836452, stone: 0x9ca5b3':style==='honey'?'0xffd69a, stone: 0xffdfa8':
     ['stairs','boardwalk'].includes(kind)?'0xc0ad99':'0xffffff'
-  return `import { buildStructure, createFinishes } from 'konstruktjs'
+  const animated=progress!==null
+  const placement=animated?`const assembly = createAssemblyRig(model, { progress: ${+progress.toFixed(3)} })
+scene.add(assembly.group)
+
+// Call once per update with the frame interval in seconds.
+function advanceAssembly(dt) {
+  if (assembly.progress === 1) return
+  assembly.setProgress(Math.min(1, assembly.progress + dt / 4))
+  if (assembly.progress === 1) {
+    assembly.dispose()
+    scene.add(model.group)
+  }
+}
+
+// On removal, stop calling advanceAssembly and dispose both.
+// assembly.dispose()
+// model.dispose()`:`scene.add(model.group)
+
+// On removal: model.dispose()`
+  return `import { buildStructure, createFinishes${animated?', createAssemblyRig':''} } from 'konstruktjs'
 
 const points = [
   ${points.map(p=>'{ x: '+p.x+', z: '+p.z+' }').join(',\n  ')}
@@ -96,9 +115,7 @@ const heightAt = (x, z) => ${slope?'x * '+slope+' / 100':'0'}${kind==='courtWall
 const model = buildStructure('${kind}', points, options, heightAt)
 const finishes = createFinishes()
 finishes.apply(model.group, { wood: ${tint} })
-scene.add(model.group)
-
-// On removal: model.dispose()
+${placement}
 // After the last model: finishes.dispose()`
 }
 
@@ -380,8 +397,15 @@ async function start() {
   })
   $('edit').onclick=()=>{clearTimeout(timeout);viewer.stop();edit(recipe,viewer.current.plan)}
   $('code').onclick=()=>{
+    const progress=viewer.assemblyProgress
     viewer.stop();viewer.invalidate(true)
-    $('snippet').textContent=snippet(recipe,viewer.style)
+    const input=$('includeAssembly')
+    input.checked=progress!==null
+    const refresh=()=>{
+      $('snippet').textContent=snippet(recipe,viewer.style,input.checked?progress??0:null)
+    }
+    input.onchange=refresh
+    refresh()
     $('source').showModal()
   }
   async function copy(btn,text) {

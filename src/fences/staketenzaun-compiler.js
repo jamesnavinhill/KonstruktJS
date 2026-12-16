@@ -30,10 +30,13 @@ function createTriangleWriter(THREE, record) {
     geometry.computeBoundingSphere();
     return geometry;
   };
-  let start = 0;
+  let vertexStart = 0;
+  let triangleStart = 0;
   function complete(part) {
-    record?.(part, positions, start);
-    start = positions.length;
+    const triangleCount = (positions.length - vertexStart) / 9;
+    record?.(part, positions, vertexStart, triangleStart, triangleCount);
+    vertexStart = positions.length;
+    triangleStart += triangleCount;
   }
   return { addTriangle, addQuad, finish, complete, get triangleCount() { return positions.length / 9; } };
 }

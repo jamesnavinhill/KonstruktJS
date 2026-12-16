@@ -5,6 +5,7 @@ import { bankGeometry, crossing, checkDetail } from './gorge-site.js'
 import { bed, createRiver } from './gorge-river.js'
 import { landscape, woodland } from './gorge-land.js'
 import { bakeAmbient } from './ambient.js'
+import { pierMotion } from './refit.js'
 
 const V=T.Vector3, $=id=>document.getElementById(id)
 const {clamp,lerp}=T.MathUtils
@@ -45,7 +46,8 @@ function survey(site) {
       m.onBeforeRender=(_renderer,_scene,camera)=>{m.material.opacity=camera.position.y<underside?.23:.69}
     }
   }
-  const feet=site.builds.flatMap(b=>b.plan.footings??[])
+  const feet=site.builds.filter(b=>site.colliders.has('pier')||b!==site.pier&&b!==site.shelter)
+    .flatMap(b=>b.plan.footings??[])
   $('contacts').textContent=feet.length+' footing contacts'
   const points=new T.InstancedMesh(new T.SphereGeometry(.082,10,7),new T.MeshBasicMaterial({
     color:0xffbd3d,transparent:true,opacity:1,depthTest:false,depthWrite:false}),feet.length)
@@ -107,18 +109,20 @@ async function start(){
   world.add(built)
   const ao=params.has('flat')?null:bakeAmbient(built,spanModels,bed)
   const damp=createWetness(world,0,{band:.32})
-  const shore=new T.Group()
-  scene.add(shore)
-  let overlay,coating,shoreAO
-  function dressPier(){
-    const lower=[site.pier,site.shelter]
-    for(const s of lower)shore.add(finishes.apply(s.group,{wood:0xf9e1c4}))
-    shoreAO=params.has('flat')?null:bakeAmbient(shore,lower,bed,{size:new V(120,72,64),origin:new V(-13,-3.6,-.6)})
-    coating=createWetness(shore,site.level,{band:.32})
-    overlay=survey(site)
-    scene.add(overlay)
+  function dressPier({pier,shelter}){
+    const lower=[pier,shelter], group=new T.Group()
+    for(const s of lower)group.add(finishes.apply(s.group,{wood:0xf9e1c4}))
+    const ao=params.has('flat')?null:bakeAmbient(group,lower,bed,{size:new V(120,72,64),origin:new V(-13,-3.6,-.6)})
+    const coating=createWetness(group,site.level,{band:.32})
+    return {group,coating,dispose(){
+      group.removeFromParent()
+      coating.dispose()
+      ao?.dispose()
+    }}
   }
-  dressPier()
+  let shore=dressPier(site),overlay=survey(site),work=null
+  scene.add(shore.group,overlay)
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   $('status').querySelector('span').textContent='Planting the banks…'
   await woodland(scene,site)
   const water=createRiver(renderer,scene,camera,sun,params.get('debug'))
@@ -143,7 +147,8 @@ async function start(){
   const snap=new V(),aim=new V()
   const caption=$('walk').querySelector('span')
   const diag={seed,preview:preview.map(b=>b.metrics),site,renderer,water,
-    stats:()=>({frames,quality,seconds,travel,view,layer,playing,flow,selected,...water.stats()})}
+    stats:()=>({frames,quality,seconds,travel,view,layer,playing,flow,selected,...water.stats(),
+      assembly:work&&{phase:work.motion.phase,placed:work.motion.placed,total:work.motion.total}})}
   const actions={bridge:'Walk the bridge',pier:'Walk the pier',river:'Enter the river'}
   if(params.has('qa'))window.gorge=Object.assign(diag,{camera,controls,scene,schedule,sun,rocks,views})
   const labels={walk:'Walking',wade:'Wading',swim:'Swimming'}
@@ -163,7 +168,12 @@ async function start(){
     if(pose)return
     if(view==='river')report(site.walk.sample(3.6,6.82))
     else if(view==='bridge')report(site.walk.sample(0,-4.4,layer==='under'?site.level:undefined))
-    else report(site.walk.sample(-1.47,2.91))
+    else if(work){
+      selected=site.walk.sample(-1.47,2.91)
+      $('state').textContent='Pier closed'
+      $('state').dataset.mode='wade'
+      $('reading').textContent='Refitting'
+    }else report(site.walk.sample(-1.47,2.91))
   }
   function move(dt=0,cut=false){
     const curve=routes[route],length=curve.getLength()
@@ -203,6 +213,7 @@ async function start(){
     if(travel===length&&playing)play(false)
   }
   function follow(){
+    if(work&&route==='pier')finishRefit()
     if(pose)return
     if(layer){layer='';$('layer').textContent='Below the bridge ↓';locationBar()}
     pose=true;feet=eye=undefined
@@ -257,6 +268,7 @@ async function start(){
   }
   function select(id,side=''){
     view=id
+    refitButton()
     layer=id==='bridge'&&['deck','under'].includes(side)?side:''
     $('layer').textContent=layer==='under'?'On the bridge ↑':'Below the bridge ↓'
     route=layer==='under'?'river':id==='pier'||id==='river'?id:'bridge'
@@ -274,8 +286,9 @@ async function start(){
   function level(y) {
     site.setLevel(y)
     damp.update(y)
-    coating.update(y)
-    $('refit').hidden=Math.abs(y-site.design)<.005
+    shore.coating.update(y)
+    if(work&&work.appearance!==shore)work.appearance.coating.update(y)
+    refitButton()
     $('stage').value=y
     $('stage').style.setProperty('--fraction',(y+1.7)/3.55*100+'%')
     $('value').textContent=(y>0?'+':'')+y.toFixed(2)+' m'
@@ -284,19 +297,70 @@ async function start(){
     else readStation()
     schedule()
   }
-  function refit() {
-    if(site.design===site.level)return
-    coating.dispose()
-    shoreAO?.dispose()
-    site.fitPier()
+  function refitButton(){
+    const changed=site.design!==site.level
+    $('refit').hidden=!!work||(!changed&&(reduced.matches||view==='bridge'))
+    $('refit').querySelector('span').textContent=changed?'Refit pier':'Rebuild pier'
+    $('refit').title=changed?'Rebuild at this river level':'Replay the pier and pavilion assembly'
+    $('construction').hidden=!work
+  }
+  function refreshSurvey(){
     overlay.removeFromParent()
     overlay.children.forEach(m=>{m.geometry.dispose();m.material.dispose();if(m.isInstancedMesh)m.dispose()})
-    dressPier()
+    overlay=survey(site)
+    scene.add(overlay)
     overlay.visible=inspect
+  }
+  function finishRefit(){
+    const {motion,next,appearance}=work
+    const focus=document.activeElement===$('skip')
+    work=null
+    motion?.dispose()
+    if(shore!==appearance){
+      shore.dispose()
+      shore=appearance
+      scene.add(shore.group)
+    }
+    site.installPier(next)
+    shore.group.visible=true
+    refreshSurvey()
+    routes.pier=trails(site).pier
     renderer.shadowMap.needsUpdate=true
     if(route==='pier')feet=undefined
     level(site.level)
     locationBar()
+    if(focus)($('refit').hidden?$('walk'):$('refit')).focus({preventScroll:true})
+  }
+  function advanceRefit(dt){
+    const {motion}=work
+    if(motion.advance(dt)){finishRefit();return}
+    if($('phase').textContent!==motion.phase)$('phase').textContent=motion.phase
+    const text=motion.placed+' / '+motion.total
+    if($('members').textContent!==text)$('members').textContent=text
+    $('construction').style.setProperty('--placed',motion.placed/motion.total)
+    renderer.shadowMap.needsUpdate=true
+    dirty=true
+  }
+  function refit(instant=false) {
+    if(work||(instant&&site.design===site.level))return
+    if(!instant&&(pose||view==='bridge'))select('gorge')
+    // Keep the requested design elevation even if the user moves the water
+    // slider mid-build. Only the two finished decks enter the walk surface.
+    const next=site.design===site.level?site:site.planPier()
+    const appearance=next===site?shore:dressPier(next)
+    const motion=instant||reduced.matches?null:pierMotion(site,next)
+    work={next,appearance,motion}
+    if(!motion){finishRefit();return}
+    site.closePier()
+    refreshSurvey()
+    shore.group.visible=false
+    scene.add(motion.group)
+    const focus=document.activeElement===$('refit')
+    refitButton()
+    if(focus)$('skip').focus({preventScroll:true})
+    advanceRefit(0)
+    readStation()
+    schedule()
   }
   function surveyMode(on){
     inspect=on
@@ -327,12 +391,16 @@ async function start(){
   }
   function frame(time){
     queued=false
-    if(document.hidden||stopped)return
+    if(document.hidden||stopped||(!dirty&&!playing&&!manual&&!flow&&!work)){
+      previous=null
+      return
+    }
     if(time-before<1000/30-.6){schedule(false);return}
     const dt=previous===null?0:Math.min(.075,(time-previous)/1000)
     before=time
+    if(work)advanceRefit(dt)
     if(playing||manual)move(dt)
-    if(flow||playing)seconds+=dt
+    if(flow||playing||work)seconds+=dt
     if(camera.position.y<site.level+.16){
       camera.position.y=site.level+.16
       camera.lookAt(controls.target)
@@ -342,7 +410,7 @@ async function start(){
     water.render(site.level,seconds,dirty,inspect)
     dirty=false
     document.body.dataset.frames=String(++frames)
-    if(playing||manual||flow){previous=time;schedule(false)}
+    if(playing||manual||flow||work){previous=time;schedule(false)}
     else previous=null
   }
   controls.addEventListener('change',()=>schedule())
@@ -353,8 +421,10 @@ async function start(){
   $('detail').onclick=()=>detail(quality==='preview'?'fine':'preview')
   $('stage').oninput=e=>level(e.target.valueAsNumber)
   $('stage').onchange=locationBar
-  $('reset').onclick=()=>{level(0);refit();locationBar()}
-  $('refit').onclick=refit
+  $('reset').onclick=()=>{if(work)finishRefit();level(0);refit(true);locationBar()}
+  $('refit').onclick=()=>refit()
+  $('skip').onclick=()=>{if(work)finishRefit()}
+  reduced.onchange=()=>{if(reduced.matches&&work)finishRefit();refitButton()}
   $('expand').hidden=!document.fullscreenEnabled
   $('expand').onclick=async()=>{
     if(document.fullscreenElement)await document.exitFullscreen()
@@ -362,6 +432,7 @@ async function start(){
   }
   buttons.forEach(b=>b.onclick=()=>select(b.dataset.view))
   addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&work){finishRefit();return}
     if(e.target.matches('input')||e.ctrlKey||e.altKey||e.metaKey)return
     if(e.key==='Escape'){select(view);return}
     const dir=({ArrowUp:1,ArrowDown:-1,KeyW:1,KeyS:-1})[e.code]
@@ -394,8 +465,15 @@ async function start(){
     controls.dispose()
     water.dispose()
     damp.dispose()
-    coating.dispose()
-    shoreAO?.dispose()
+    if(work){
+      work.motion.dispose()
+      if(work.appearance!==shore){
+        work.appearance.dispose()
+        work.next.pier.dispose()
+        work.next.shelter.dispose()
+      }
+    }
+    shore.dispose()
     finishes.dispose()
     ao?.dispose()
     const objects=new Set([...base,...fine??[]])

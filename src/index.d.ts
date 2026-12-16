@@ -206,6 +206,9 @@ export interface Part {
   bounds: {min: Position; max: Position}
   triangleStart?: number
   triangleCount?: number
+  /** Optional second range in the endgrain batch, in triangles. */
+  cutStart?: number
+  cutCount?: number
   from?: Position
   to?: Position
   [key: string]: unknown
@@ -320,6 +323,30 @@ export interface Structure<K extends Kind = Kind> {
 }
 export function buildStructure<K extends Kind>(kind: K, points: readonly Point[], options?: OptionsByKind[K], terrain?: HeightAt|Terrain): Structure<K>
 export function axisLimits(kind:Kind): [number,number] | undefined
+export interface AssemblyStep {
+  /** Normalised time. The part is seated at start + duration. */
+  readonly start: number
+  readonly duration: number
+  /** Initial offset along local Y, in metres. */
+  readonly lift: number
+}
+export interface AssemblyOptions {
+  progress?: number
+  lift?: number
+  /** Override selected steps once when the rig is created. */
+  timing?: (part: Readonly<Part>, proposed: AssemblyStep) => Partial<AssemblyStep> | void
+}
+export interface AssemblyRig {
+  group: Group
+  readonly progress: number
+  readonly placed: number
+  readonly total: number
+  /** One entry per member, in plan.parts order. */
+  readonly steps: readonly AssemblyStep[]
+  setProgress(progress: number): void
+  dispose(): void
+}
+export function createAssemblyRig(model: Structure, options?: AssemblyOptions): AssemblyRig
 export interface CoverRig {
   group:Group
   readonly progress:number

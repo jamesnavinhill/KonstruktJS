@@ -123,21 +123,22 @@ const roles = {
 
 // Capture each member while it is still distinct, before material batching.
 function recorder(parts) {
-  return (part, positions, start) => {
+  return (part, positions, vertexStart, triangleStart, triangleCount) => {
     const min = { x: Infinity, y: Infinity, z: Infinity }, max = { x: -Infinity, y: -Infinity, z: -Infinity };
-    for (let i = start; i < positions.length; i += 3) {
+    for (let i = vertexStart; i < positions.length; i += 3) {
       min.x = Math.min(min.x, positions[i]); max.x = Math.max(max.x, positions[i]);
       min.y = Math.min(min.y, positions[i+1]); max.y = Math.max(max.y, positions[i+1]);
       min.z = Math.min(min.z, positions[i+2]); max.z = Math.max(max.z, positions[i+2]);
     }
     const role = roles[part.rolle];
     const material = role === 'wire' ? 'metal' : role === 'rope' ? 'binding' : 'wood';
-    parts.push({ ...part, role, material, bounds: { min, max } });
+    parts.push({ ...part, role, material, triangleStart, triangleCount, bounds: { min, max } });
   };
 }
 
 function batchParts(group, parts, seed) {
   const batches = new Map();
+  const triangles = role => (batches.get(role)?.positions.length ?? 0) / 9;
   const colors = { stone: 0x9f9e91, binding: 0x705238, metal: 0x454846, wood: 0xb48b5d, endgrain: 0xd0a776 };
   for (const [index, part] of parts.entries()) {
     part.bounds = bounds(part.surface);
@@ -148,6 +149,8 @@ function batchParts(group, parts, seed) {
     part.material = base;
     part.role = name === 'gate' ? 'gate-' + part.id.split('-gate-')[1].split('-')[0]
       : ({ staur: 'post', ski: 'rail', hybrid: 'transition-post', mortise: 'rail', stone: 'footing', return: 'return-rail' }[name] ?? name);
+    part.triangleStart = triangles(base);
+    const cutStart = triangles('endgrain');
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     for (const triangle of part.surface) {
       const role = triangle.endGrain ? 'endgrain' : base;
@@ -164,6 +167,12 @@ function batchParts(group, parts, seed) {
         else if (vertical) batch.uvs.push(v.y, v[horizontalAxis] + index * .173);
         else batch.uvs.push(triangle.uv[k][1] + index * .173, triangle.uv[k][0] + index * .317);
       }
+    }
+    part.triangleCount = triangles(base) - part.triangleStart;
+    const cutCount = triangles('endgrain') - cutStart;
+    if (cutCount) {
+      part.cutStart = cutStart;
+      part.cutCount = cutCount;
     }
   }
   for (const [role, batch] of batches) {
@@ -303,7 +312,9 @@ export function build(kind, points, options = {}, heightAt = flat) {
     add(group, result.woodGeometry, 'wood');
     add(group, result.foundationGeometry, 'stone');
     if (result.foundationGeometry) parts.push({
-      id: 'gravel-bed', role: 'foundation', material: 'stone', bounds: result.foundationGeometry.boundingBox
+      id: 'gravel-bed', role: 'foundation', material: 'stone',
+      triangleStart: 0, triangleCount: (result.foundationGeometry.index?.count ?? result.foundationGeometry.attributes.position.count) / 3,
+      bounds: result.foundationGeometry.boundingBox
     });
     plan = { ...plan, parts };
   } else if (kind === 'chestnut') {

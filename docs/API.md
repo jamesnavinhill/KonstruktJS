@@ -5,6 +5,7 @@ All distances are in metres. The path lies in the XZ plane and Y points up. With
 - [Build a structure](#build-a-structure)
 - [Terrain, water, collision and wet materials](terrain.md)
 - [Read the plan](#read-the-plan)
+- [Assembly animation](#assembly-animation)
 - [Wood and stone finishes](#wood-and-stone-finishes)
 - [Timber](#timber)
 - [Walls, paths and grade changes](#walls-paths-and-grade-changes)
@@ -65,6 +66,64 @@ const heights = posts.map(({ bounds }) => bounds.max.y - bounds.min.y)
 ```
 
 Timber parts with an axis expose `from` and `to`. Stone blocks carry `triangleStart` and `triangleCount` in the stone batch. The stone compiler may translate a mesh to keep its vertices near zero. Apply its matrix before comparing raw positions with plan coordinates. Additional family-specific diagnostics and legacy field names are implementation details. Save your input recipe to rebuild after an upgrade.
+
+## Assembly animation
+
+Use `createAssemblyRig(model, options?)` with any standalone result of `buildStructure`. The [studio](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) uses the same API. Select **Assemble** and drag the timeline to inspect a joint. Open **Code** to copy the current pose and an update function.
+
+```js
+import { buildStructure, createAssemblyRig } from 'konstruktjs'
+
+const model = buildStructure('pergola', [{ x: 0, z: 0 }, { x: 7, z: 0 }])
+const rig = createAssemblyRig(model)
+scene.add(rig.group)
+
+// Call from an existing frame loop, a scrubber or a replicated game clock.
+function showAt(elapsedSeconds) {
+  rig.setProgress(Math.max(0, Math.min(1, elapsedSeconds / 4)))
+  return rig.placed
+}
+
+showAt(2)   // halfway through the build
+showAt(1)   // seek back to inspect the supports
+showAt(4)   // fully seated
+
+rig.dispose()
+scene.add(model.group)
+// When the finished structure leaves the scene, call model.dispose().
+```
+
+| Value | Meaning |
+| --- | --- |
+| `progress` | Absolute fraction in [0, 1], initially 0 unless supplied in the options. Use `setProgress(t)` to seek. Decreasing values take the build apart. |
+| `placed`, `total` | Number of completed plan members and total members. Several parts can land together. |
+| `steps[i]` | Immutable timing of `model.plan.parts[i]`. A part starts at `start` and seats at `start + duration`. Both values use fractions of the full sequence. |
+| `options.lift` | Override the initial local Y offset in metres. A negative value approaches from below. Zero reveals parts in place. |
+| `options.timing(part, proposed)` | Return any of `{ start, duration, lift }` to override the proposed values, or return nothing. The interval must have positive duration and fit in [0, 1]. |
+
+The rig resolves timing once per independently moving member. Attached cuts, forks and leaves follow their parent. A trimmed hedge is one continuous crown with its leaves, so it rises as one unit. On paths, parts follow the authored direction through bends. The sequence illustrates how the design fits together. It does not simulate loads, curing or worksite safety.
+
+For example, to make the roof arrive during the last quarter of the sequence, reserve the first three quarters for all other parts.
+
+```js
+const build = createAssemblyRig(model, {
+  timing(part, step) {
+    const roof = part.role === 'rafter'
+    const span = roof ? 0.25 : 0.75
+    return {
+      start: (roof ? 0.75 : 0) + step.start * span,
+      duration: step.duration * span,
+      lift: roof ? 0.45 : step.lift
+    }
+  }
+})
+```
+
+**Ownership.** The rig copies local transforms and owns independent geometry. It borrows the current materials. Apply finishes and wetness first. Keep the model and any material effects alive until you call `rig.dispose()`. Show one group at a time under the same parent. If you already display the model, create the rig before hiding the original. Disposal detaches the animated group and releases its geometry. A disposed rig cannot seek again.
+
+**Rendering.** No timer or render loop starts. The rig reorders triangle ranges within the existing batches and moves whole parts along local Y. The final pose restores the original triangle order. With cached shadows, request a shadow update when progress changes. For a gate or rolling pool cover, switch from assembly to its operating rig after the build completes. For repeated instances, animate a standalone copy and add its completed placement to your batch.
+
+**Gameplay.** The plan, GLB export and walk surfaces still describe the finished structure. Decide when to register collision in your game. The [flood example](terrain.md#build-for-one-level-and-play-through-another) closes just the pier during the changeover.
 
 ## Wood and stone finishes
 

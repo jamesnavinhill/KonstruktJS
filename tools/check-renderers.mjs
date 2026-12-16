@@ -18,7 +18,7 @@ try {
   const report=await page.evaluate(async()=>{
     const T=await import('three')
     const {WebGPURenderer}=await import('three/webgpu')
-    const {createFinishes,buildStructure,kinds,createWetness}=await import('konstruktjs')
+    const {createFinishes,buildStructure,kinds,createWetness,createAssemblyRig}=await import('konstruktjs')
     const {createWetness:wetNodes}=await import('../src/terrain/webgpu.js')
     const {example,terrain}=await import('./demo/catalog.js')
     const w=260,h=164,columns=7
@@ -38,7 +38,7 @@ try {
     ctx.fillStyle='#faf8f1'
     ctx.fillRect(0,0,sheet.width,sheet.height)
     const finishes=createFinishes({size:256})
-    let worst=1,minimum=Infinity,largestError=0
+    let worst=1,minimum=Infinity,largestError=0,assemblyError=0
     for(const [i,kind] of kinds.entries()){
       const e=example(kind)
       const model=buildStructure(kind,e.points,e.options,terrain(e.slope,kind))
@@ -48,11 +48,12 @@ try {
       camera.lookAt(c)
       scene.add(finishes.apply(model.group))
       const x=(i%columns)*w,y=Math.floor(i/columns)*(h+22)
-      const [a,b]=renderers.map(renderer=>{
+      function draw(renderer){
         renderer.render(scene,camera)
         ctx.drawImage(renderer.domElement,x,y)
         return ctx.getImageData(x,y,w,h).data
-      })
+      }
+      const [a,b]=renderers.map(draw)
       let union=0,both=0,luma=0
       for(let j=0;j<a.length;j+=4){
         const hit=a[j]+a[j+1]+a[j+2]<700, found=b[j]+b[j+1]+b[j+2]<700
@@ -65,6 +66,31 @@ try {
       minimum=Math.min(minimum,both)
       worst=Math.min(worst,ratio)
       largestError=Math.max(largestError,luma/(w*h*3))
+      const rig=createAssemblyRig(model)
+      scene.remove(model.group)
+      scene.add(rig.group)
+      function difference(left,right){
+        let sum=0
+        for(let j=0;j<left.length;j++)sum+=Math.abs(left[j]-right[j])
+        return sum/(w*h*3)
+      }
+      // Exercise drawRange and partial buffer uploads, including a reverse
+      // seek, on each renderer. Compare each backend to its own static draw.
+      for(const [j,renderer] of renderers.entries()){
+        rig.setProgress(.38)
+        const partial=draw(renderer)
+        rig.setProgress(.82)
+        const later=draw(renderer)
+        rig.setProgress(.38)
+        const replay=draw(renderer)
+        rig.setProgress(1)
+        const final=draw(renderer)
+        const delta=difference(partial,later)
+        const error=Math.max(difference(partial,replay),difference(final,j?b:a))
+        if(delta<.003||error>.15)throw Error(kind+' assembly '+j+' motion '+delta+' error '+error)
+        assemblyError=Math.max(assemblyError,error)
+      }
+      rig.dispose()
       ctx.fillStyle='#203a29'
       ctx.fillRect(x,y+h,w,22)
       ctx.fillStyle='#f6f7ed'
@@ -124,7 +150,7 @@ try {
     post.geometry.dispose(); post.material.dispose()
     finishes.dispose()
     for(const r of renderers)r.dispose()
-    return {backend,models:kinds.length,minimum,worst,largestError,pixels,image:sheet.toDataURL('image/webp',.94).split(',')[1]}
+    return {backend,models:kinds.length,minimum,worst,largestError,assemblyError,pixels,image:sheet.toDataURL('image/webp',.94).split(',')[1]}
   })
   const {image,...stats}=report
   await writeFile('test-results/renderer-gallery.webp',Buffer.from(image,'base64'))

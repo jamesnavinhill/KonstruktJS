@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { buildStructure, createFinishes } from '../src/index.js'
+import { buildStructure, createAssemblyRig, createFinishes } from '../src/index.js'
 import { garden, loadPlants } from './garden.js'
 import { motionFor, motionName } from './motion.js'
 import { terrain } from './catalog.js'
@@ -37,45 +37,93 @@ export async function makeViewer(canvas,onRender) {
   const finishes=createFinishes()
   let current,lot,recipe,green=true,style='natural',view='design',pending=false,last=-Infinity,frames=0
   let buildMs=0,lost=false,preview=null
-  const sequence=document.getElementById('sequence')
+  const $=id=>document.getElementById(id)
+  const timeline=$('timeline'), motions=$('motions'), operate=$('operate'), sequence=$('sequence')
+  const seek=$('seek'), pause=$('pauseBuild')
   function stop(){
     if(!preview)return
+    const focus=timeline.contains(document.activeElement)
     preview.motion.group.removeFromParent()
     preview.motion.dispose()
     preview=null
+    if(lot.surface)lot.surface.visible=true
     lot.water?.setTime(0)
     current.group.visible=true
+    timeline.hidden=true
+    motions.hidden=false
     sequence.setAttribute('aria-pressed','false')
-    sequence.querySelector('span').textContent=motionName(current)
+    operate.setAttribute('aria-pressed','false')
+    operate.querySelector('span').textContent=motionName(current)
+    if(focus)sequence.focus({preventScroll:true})
     renderer.shadowMap.needsUpdate=true
   }
-  sequence.onclick=()=>{
-    if(preview)stop()
-    else {
-      const motion=motionFor(current)
-      preview={motion,elapsed:0,last:null}
-      scene.add(motion.group)
-      current.group.visible=false
+  function setPaused(value){
+    preview.paused=value
+    preview.last=null
+    pause.classList.toggle('paused',value)
+    pause.title=value?'Resume assembly':'Pause assembly'
+    pause.setAttribute('aria-label',pause.title)
+    invalidate()
+  }
+  function start(assembly) {
+    stop()
+    const motion=assembly?createAssemblyRig(current):motionFor(current)
+    const duration=assembly?Math.min(5,2.4+Math.log2(motion.total)*.2):motion.duration
+    preview={motion,assembly,duration,elapsed:0,last:null,paused:false}
+    scene.add(motion.group)
+    current.group.visible=false
+    if(assembly){
+      motions.hidden=true
+      timeline.hidden=false
+      $('built').style.setProperty('--count-width',(2*String(motion.total).length+3)+'ch')
       sequence.setAttribute('aria-pressed','true')
-      sequence.querySelector('span').textContent='Stop'
+      const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+      if(reduced)preview.elapsed=duration*.5
+      setPaused(reduced)
+      pause.focus({preventScroll:true})
+    }else{
+      operate.setAttribute('aria-pressed','true')
+      operate.querySelector('span').textContent='Stop'
     }
     invalidate(true)
   }
+  sequence.onclick=()=>start(true)
+  operate.onclick=()=>{if(preview){stop();invalidate(true)}else start(false)}
+  pause.onclick=()=>{
+    if(preview.elapsed>=preview.duration)preview.elapsed=0
+    setPaused(!preview.paused)
+  }
+  seek.oninput=()=>{
+    preview.elapsed=seek.valueAsNumber*preview.duration
+    setPaused(true)
+  }
+  $('finish').onclick=()=>{stop();invalidate(true)}
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&preview){stop();invalidate(true)}})
+  document.addEventListener('visibilitychange',()=>{if(preview)preview.last=null})
   function render(now) {
     if(now-last<1000/30-.5){requestAnimationFrame(render);return}
     pending=false
     if(lost||!current)return
     last=now
     if(preview) {
-      preview.elapsed+=preview.last==null?0:Math.min(.1,(now-preview.last)/1000)
-      preview.last=now
-      const u=preview.elapsed/preview.motion.duration
-      if(u>=1)stop()
+      if(!preview.paused){
+        preview.elapsed+=preview.last==null?0:Math.min(.1,(now-preview.last)/1000)
+        preview.last=now
+      }
+      const {assembly,paused,motion,elapsed,duration}=preview
+      const u=Math.min(1,elapsed/duration)
+      if(u>=1&&!paused)stop()
       else {
-        preview.motion.set(u)
-        lot.water?.setTime(preview.elapsed,preview.motion.tip)
+        motion.setProgress(u)
+        if(assembly){
+          seek.value=u
+          const count=motion.placed+' / '+motion.total
+          $('built').textContent=count
+          seek.setAttribute('aria-valuetext',count+' parts placed')
+          if(lot.surface)lot.surface.visible=motion.placed===motion.total
+        }else lot.water?.setTime(elapsed,motion.tip)
         renderer.shadowMap.needsUpdate=true
-        invalidate()
+        if(!paused)invalidate()
       }
     }
     const t=performance.now()
@@ -178,9 +226,9 @@ export async function makeViewer(canvas,onRender) {
     lot?.dispose()
     current=fresh
     const name=motionName(current)
-    sequence.querySelector('span').textContent=name
-    sequence.hidden=!name
-    sequence.setAttribute('aria-pressed','false')
+    operate.querySelector('span').textContent=name
+    operate.hidden=!name
+    motions.hidden=false
     lot=site
     recipe=structuredClone(next)
     scene.add(current.group,lot.group)
@@ -198,6 +246,7 @@ export async function makeViewer(canvas,onRender) {
   await loadPlants()
   return {build,frame,invalidate,
     get current(){return current},
+    get assemblyProgress(){return preview?.assembly?preview.motion.progress:null},
     get stage(){return {camera,scene,renderer,lot,recipe}},
     get garden(){return green},
     setGarden(value){green=value;build(recipe)},

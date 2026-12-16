@@ -32,8 +32,14 @@ nav button[aria-pressed=true]:after{background:var(--gold)}
 nav button:hover:after{background:var(--paper)}
 .walk{position:absolute;left:50%;bottom:var(--bottom);transform:translateX(-50%)}
 .walk button{height:44px;padding-inline:20px;white-space:nowrap;gap:9px;font-size:14px}
-#refit{position:fixed;left:var(--pad);top:calc(max(env(safe-area-inset-top),var(--pad)*.72) + 56px);background:#193a31ec;color:white;box-shadow:0 2px 15px #051b142b;padding:0 16px;z-index:2}
-#refit:hover{background:#2b5748}
+#refit,#construction{position:fixed;left:var(--pad);top:calc(max(env(safe-area-inset-top),var(--pad)*.72) + 56px);background:#193a31f5;color:white;box-shadow:0 2px 15px #051b142b;padding:0 16px;z-index:2}
+#refit:hover,#skip:hover{background:#2b5748}
+#construction{display:flex;align-items:center;gap:12px;padding:3px 4px 4px 16px;font-size:13px;font-weight:600;overflow:hidden;border-radius:22px}
+#construction:after{content:'';position:absolute;inset:auto 0 0;height:3px;background:var(--gold);transform-origin:left;transform:scaleX(var(--placed,0))}
+#phase{min-width:6em}
+#members{min-width:9ch;font-variant-numeric:tabular-nums;color:#ffe0a6;text-align:right}
+#skip{padding:0 8px;outline-offset:-3px}
+#skip svg{fill:currentColor;width:17px}
 .level{width:clamp(240px,21vw,360px);display:flex;flex-direction:column;justify-content:center;gap:5px;font-weight:550;font-size:15px;text-shadow:0 1px 5px #061d1a70}
 .meter,.gauge{display:flex;align-items:center;justify-content:space-between}
 #value{margin-left:auto;font-variant-numeric:tabular-nums}
@@ -66,7 +72,7 @@ aside div:nth-child(3) i{background:#9cd8ff}
 #status{position:fixed;inset:0;background:#f4f3e8;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--ink);gap:10px}
 #status strong{font:normal 32px Georgia,serif;letter-spacing:-1.3px}
 #status img{width:44px;margin-bottom:8px}
-[hidden],.plate header,.plate main,.plate aside,.plate #refit{display:none!important}
+[hidden],.plate header,.plate main,.plate aside,.plate #refit,.plate #construction{display:none!important}
 @media(max-width:1040px){
   .walk{left:auto;right:var(--pad);transform:none;bottom:calc(var(--bottom) + 111px)}
   .walk button{height:39px;font-size:13px;padding:0 15px}
@@ -94,6 +100,8 @@ aside div:nth-child(3) i{background:#9cd8ff}
   #reset{margin-left:1px;padding:0 5px}
   aside{font-size:12px;padding:13px 15px 7px;top:63px}
   #refit{top:63px;padding:0 12px;font-size:12px}
+  #construction{top:63px;gap:8px;font-size:12px}
+  body:has(#construction:not([hidden])) aside{top:113px}
 }
 @media(max-width:374px){
   :root{--pad:12px}

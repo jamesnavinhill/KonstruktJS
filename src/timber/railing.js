@@ -121,8 +121,18 @@ export function buildRailings(THREE, { points, topAt, surfaceAt, edgeAt, width, 
     };
     const gelaender = compileFence(THREE, teilPlan);
     if (gelaender?.geometry) {
+      // The fence compiler numbers each part inside this side's merged geometry.
+      // Walkways merge that geometry after their own members (and after any earlier
+      // railing side), so expose the same ranges in the final wood batch.
+      const last = parts?.at(-1);
+      const triangleOffset = last ? last.triangleStart + last.triangleCount : 0;
       geometrien.push(gelaender.geometry);
-      for (const part of gelaender.bauteile) parts?.push({ ...part, role: 'railing', side: seite === -1 ? 'left' : 'right' });
+      for (const part of gelaender.bauteile) parts?.push({
+        ...part,
+        role: 'railing',
+        side: seite === -1 ? 'left' : 'right',
+        triangleStart: triangleOffset + part.triangleStart
+      });
     }
   }
   return geometrien;

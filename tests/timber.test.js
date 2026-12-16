@@ -50,6 +50,40 @@ function inspect({ group, plan }) {
   return plan;
 }
 
+function inspectWoodRanges({ group, plan }) {
+  const wood = group.children.find(child => child.name === 'wood');
+  assert.ok(wood?.geometry?.index, 'timber assembly has one indexed wood batch');
+  const { geometry } = wood;
+  const totalTriangles = geometry.index.count / 3;
+  let cursor = 0;
+  const axes = ['x', 'y', 'z'];
+  for (const part of plan.parts) {
+    assert.equal(part.material, 'wood', part.id);
+    assert.ok(Number.isInteger(part.triangleStart), part.id + ' triangleStart');
+    assert.ok(Number.isInteger(part.triangleCount) && part.triangleCount > 0, part.id + ' triangleCount');
+    assert.equal(part.triangleStart, cursor, part.id + ' starts at the next emitted triangle');
+
+    const min = { x: Infinity, y: Infinity, z: Infinity };
+    const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+    const firstIndex = part.triangleStart * 3;
+    const lastIndex = (part.triangleStart + part.triangleCount) * 3;
+    for (let i = firstIndex; i < lastIndex; i += 1) {
+      const vertex = geometry.index.getX(i);
+      for (const axis of axes) {
+        const value = geometry.attributes.position.getComponent(vertex, axes.indexOf(axis));
+        min[axis] = Math.min(min[axis], value);
+        max[axis] = Math.max(max[axis], value);
+      }
+    }
+    for (const axis of axes) {
+      near(part.bounds.min[axis], min[axis]);
+      near(part.bounds.max[axis], max[axis]);
+    }
+    cursor += part.triangleCount;
+  }
+  assert.equal(cursor, totalTriangles, 'part ranges cover the final wood batch exactly');
+}
+
 test('pergola preserves anchors, samples each footing, and seats rafters on a level roof', () => {
   const plan = inspect(build('pergola', arc, { trellis: 'both', seed: 12 }, slope));
   assert.deepEqual(plan.anchors[0], arc[0]);
@@ -99,23 +133,29 @@ test('standalone trellis uses one post row and a removable, stepped plinth', () 
 });
 
 for (const kind of ['boardwalk', 'stairs']) {
-  test(kind + ' maps five infills and four sides to actual railing parts', () => {
-    const counts = {};
+  test(kind + ' maps every railing style and side to exact final-batch part ranges', () => {
     for (const railStyle of ['rail', 'cross', 'rope', 'picket', 'horizontal']) {
-      const plan = inspect(build(kind, line, { railStyle, railing: 'left' }));
-      const rails = parts(plan, 'railing');
-      counts[railStyle] = rails.length;
-      assert.ok(rails.length && rails.every(p => p.side === 'left' && p.bounds.max.z < 0));
-      for (const p of rails.filter(p => p.component === 'post')) near(p.spanneX, p.spanneZ);
-      const key = { rope: 'rope', cross: 'cross-brace', picket: 'picket' }[railStyle] ?? 'rail';
-      assert.ok(rails.some(p => p.component === key));
-    }
-    assert.ok(counts.horizontal > counts.rail);
-    for (const railing of ['none', 'right', 'both']) {
-      const plan = inspect(build(kind, line, { railing }));
-      const rails = parts(plan, 'railing');
-      assert.equal(rails.length, counts.rail * ({ none: 0, right: 1, both: 2 })[railing]);
-      if (railing === 'right') assert.ok(rails.every(p => p.bounds.min.z > 0));
+      let oneSideCount = 0;
+      for (const railing of ['none', 'left', 'right', 'both']) {
+        const result = build(kind, line, { railStyle, railing });
+        const plan = inspect(result);
+        inspectWoodRanges(result);
+        const rails = parts(plan, 'railing');
+        if (railing === 'none') assert.equal(rails.length, 0);
+        if (railing === 'left') {
+          oneSideCount = rails.length;
+          assert.ok(rails.length && rails.every(p => p.side === 'left' && p.bounds.max.z < 0));
+          for (const p of rails.filter(p => p.component === 'post')) near(p.spanneX, p.spanneZ);
+          const key = { rope: 'rope', cross: 'cross-brace', picket: 'picket' }[railStyle] ?? 'rail';
+          assert.ok(rails.some(p => p.component === key));
+        }
+        if (railing === 'right') assert.ok(rails.length === oneSideCount && rails.every(p => p.side === 'right' && p.bounds.min.z > 0));
+        if (railing === 'both') {
+          assert.equal(rails.length, oneSideCount * 2);
+          assert.equal(rails.filter(p => p.side === 'left').length, oneSideCount);
+          assert.equal(rails.filter(p => p.side === 'right').length, oneSideCount);
+        }
+      }
     }
   });
 }
@@ -132,13 +172,26 @@ test('both deck patterns have bearing members and each pile reaches the terrain'
 
 test('stair shoulders support both tread boards, including on a descending path', () => {
   for (const rise of [2.4, -2.4]) {
-    const plan = inspect(build('stairs', line, { rise, railing: 'left' }));
+    const result = build('stairs', line, { rise, railing: 'left' });
+    const plan = inspect(result);
+    inspectWoodRanges(result);
     near(plan.stairs.riser * plan.stairs.riseCount, rise);
     const boards = parts(plan, 'tread');
     const cheeks = parts(plan, 'stringer');
     assert.equal(boards.length, 2 * plan.stairs.riseCount);
     for (const [i, board] of boards.entries()) near(cheeks[i].bearingY, board.bounds.min.y + 0.002);
     assert.ok(parts(plan, 'railing').every(p => p.side === 'left' && p.bounds.max.z < 0));
+  }
+});
+
+test('descending stairs retain exact member ranges for every railing style', () => {
+  for (const railStyle of ['rail', 'cross', 'rope', 'picket', 'horizontal']) {
+    const result = build('stairs', line, { rise: -2.4, railing: 'both', railStyle });
+    const plan = inspect(result);
+    inspectWoodRanges(result);
+    const rails = parts(plan, 'railing');
+    assert.ok(rails.some(part => part.side === 'left'));
+    assert.ok(rails.some(part => part.side === 'right'));
   }
 });
 

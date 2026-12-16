@@ -284,18 +284,20 @@ export function garden(build,recipe,heightAt,green) {
     wall.position.set((a.x+b.x)/2+sign*.09*Math.sin(angle),depth+height/2,(a.z+b.z)/2-sign*.09*Math.cos(angle))
   }
   let water
+  let surface
   if(green && plan.pool) {
     water=poolWater(build)
-    group.add(water.mesh)
+    surface=water.mesh
+    group.add(surface)
   } else if(green && plan.waterline) {
     const poly=new T.Shape(plan.waterline.map(p=>new T.Vector2(p.x,-p.z)))
     const water=new T.ShapeGeometry(poly).rotateX(-Math.PI/2)
     water.translate(0,plan.waterline[0].y,0)
-    add(group,water,new T.MeshStandardMaterial({color:0x5ca7a6,roughness:.21}))
+    surface=add(group,water,new T.MeshStandardMaterial({color:0x5ca7a6,roughness:.21}))
   }
   if(green)plantGarden(group,centre.x,centre.z,w,d,heightAt,recipe,plan)
   const box=new T.Box3(new T.Vector3(centre.x-w/2,depth,centre.z-d/2),new T.Vector3(centre.x+w/2,bounds.max.y,centre.z+d/2))
-  return {group,box,water,dispose(){
+  return {group,box,water,surface,dispose(){
     group.removeFromParent()
     for (const m of group.children) {
       if(m.isInstancedMesh)m.dispose()

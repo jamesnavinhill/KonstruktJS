@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile,stat } from 'node:fs/promises'
-import { buildStructure,kinds,axisLimits } from 'konstruktjs'
+import { buildStructure,createAssemblyRig,kinds,axisLimits } from 'konstruktjs'
 import { presets } from '../demo/presets.js'
 import { catalog,example,terrain } from '../demo/catalog.js'
 
@@ -16,7 +16,7 @@ for(const {kind,fields} of catalog) {
   assert.ok(types.includes('  '+(kind.includes('-')?"'"+kind+"'":kind)+':'),kind+' has no options type')
   assert.ok((await stat('docs/media/'+kind+'.webp')).size>1000)
   function check(input,label){
-    let model
+    let model,rig
     try {
       model=buildStructure(kind,input.points,input.options,terrain(input.slope,kind))
       assert.ok(model.stats.batches<=5)
@@ -28,10 +28,14 @@ for(const {kind,fields} of catalog) {
       for(const mesh of model.group.children){
         for(const attribute of Object.values(mesh.geometry.attributes))assert.ok(attribute.array.every(Number.isFinite))
       }
+      rig=createAssemblyRig(model,{progress:.53})
+      assert.equal(rig.group.children.length,model.stats.batches)
+      rig.setProgress(1)
+      assert.equal(rig.placed,model.stats.members)
       checks++
     } catch(e) {
       throw new Error(kind+' / '+label+' / '+e.message,{cause:e})
-    } finally {model?.dispose()}
+    } finally {rig?.dispose();model?.dispose()}
   }
   function checkControl(field,value,label) {
     const key=kind+' / '+label+' / '+field.key

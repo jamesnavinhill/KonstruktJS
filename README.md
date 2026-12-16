@@ -25,6 +25,12 @@ Draw a fence across a slope. The posts stay upright, the rails follow the grade 
 
 KonstruktJS turns a path, dimensions and terrain samples into a Three.js group and a plan of named parts. A [bench](https://maxliebscher.github.io/KonstruktJS/?kind=bench) takes two points. A [willow fence](https://maxliebscher.github.io/KonstruktJS/?kind=livingWillow) can follow an entire garden boundary. The same geometry runs in a browser, a worker or Node.js.
 
+## Assembly animation · 0.6
+
+[Open the flooded gorge](https://maxliebscher.github.io/KonstruktJS/gorge.html?level=1.71) and press **Refit pier**. The old deck comes apart. Longer piles go in, boards follow the bend and the pavilion closes with a copper ridge. Press **Rebuild pier** to see it again.
+
+All 73 generators support **Assemble** in the [studio](https://maxliebscher.github.io/KonstruktJS/?kind=boardwalk). Pause, drag the timeline in either direction and open **Code** to copy that pose into your project. [`createAssemblyRig`](docs/API.md#assembly-animation) runs on your clock. The moving parts stay in their material batches.
+
 ## Terrain & water · 0.5
 
 <p align="center">
@@ -40,7 +46,7 @@ KonstruktJS turns a path, dimensions and terrain samples into a Three.js group a
   <a href="https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge&amp;level=1.71&amp;design=1.71"><img src="docs/media/gorge-refit.webp" width="49%" alt="The replacement pier and pavilion stand above the same flood level on longer piles"></a>
 </p>
 
-Try [the flood](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge&amp;level=1.71). Raising the river leaves the original deck 1.08 m underwater. Press **Refit pier** to build for that level. The new boards sit 63 cm above the water and the piles still reach the bed.
+At [high water](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge&amp;level=1.71) the original deck lies 1.08 m below the surface. The 451 parts of the replacement pier and pavilion bring the deck 63 cm above the water. Lower the river again to see the new piles reach the bed.
 
 [Terrain and game integration](docs/terrain.md) · [Scene recipe](demo/gorge-site.js) · [Procedural Rock & Cliff Lab](https://github.com/maxliebscher/threejs-procedural-rocks-cliffs)
 
@@ -313,10 +319,10 @@ Open [the studio](http://127.0.0.1:4878/), [Sandstone Gorge](http://127.0.0.1:48
 | `npm test` | Tests geometry, joints, terrain contact, hinges, rollers, placement, disposal and TypeScript imports. |
 | `npm run check:catalog` | Sweeps studio controls, slopes and axis limits. Checks coverage in the docs and the gallery. |
 | `npm run build` | Writes the studio, three gardens, gorge and minimal scene to `dist/`. |
-| `npm run check:gorge` | Checks bridge and pier traversal, the three movement states, water levels, refitting, LOD, mobile layouts and idle rendering. |
+| `npm run check:gorge` | Checks bridge and pier traversal, refit animation, temporary path closures, water levels, LOD, mobile layouts and idle rendering. |
 | `npm run qa` | Runs desktop and mobile checks of editing, navigation, motion and idle rendering. Install Chromium with `npx playwright install chromium` first. |
 | `node tools/qa.mjs --dist --exports` | Compares every exported GLB with its source geometry after a build. |
-| `npm run check:renderers` | Draws all generators in Chrome using WebGLRenderer and WebGPURenderer, checks the silhouettes and reports the active backend. |
+| `npm run check:renderers` | Draws every generator in WebGLRenderer and WebGPURenderer, checks assembly, reverse seeks and silhouettes, and reports the active backend. |
 | `npm run check:pages` | Serves the built site under the repository path and checks the published examples locally in Chrome. |
 | `npm run gallery` | Regenerates the studio thumbnails. Add `-- gardenPortal-preset-loschwitz` for one variant, `-- --terrace passage temple` for two garden views or `-- --gorge` for the river comparison. |
 | `npm run reel -- --preview` · `npm run reel` | Renders a contact sheet or a 1080p60 film to `test-results/`. Requires Chrome, FFmpeg and ffprobe. Use `--loop` for the README and `--poster` for the cover. After rendering, `npm run reel -- --post` makes a smaller H.264 copy. |
