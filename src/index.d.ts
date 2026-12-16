@@ -65,7 +65,30 @@ export interface PoolCover {
   type:'slatted'; progress:number; radius:number; coreRadius:number; pitch:number; count:number
   width:number; tip:Position; drum:Position; direction:Position
 }
+export interface EstateFenceOptions extends Seeded {
+  style?:'scroll'|'plain'|'timber'
+  masonry?:'stone'|'brick'|'none'
+  finial?:'flat'|'ball'|'pyramid'
+  height?:number; plinth?:number; bay?:number; spacing?:number
+  gate?:'none'|'single'|'double'; gateWidth?:number; gateAt?:number; gateAngle?:number; secondAngle?:number
+}
+export type RailStyle = 'iron' | 'pipe' | 'cross' | 'lattice'
+export interface VineyardWallOptions extends Size {
+  finish?: 'sandstone'|'rubble'; niches?: 'none'|'single'|'each'
+  side?: 'left'|'right'; buttresses?:boolean; courseHeight?:number; bay?:number
+  passage?:boolean; openingWidth?:number; openingHeight?:number
+  parapet?: 'none'|RailStyle|'turned'|'panel'; railingHeight?:number; railBay?:number
+}
 export interface OptionsByKind {
+  gardenPortal: Omit<VineyardWallOptions,'passage'> & {
+    gate?: 'none'|'single'|'double'; door?: 'iron'|'oak'|'green'; gateAngle?: number; secondAngle?: number
+  }
+  terraceStairs: Size & { rise?: number; wings?:number; targetRiser?:number; railingHeight?:number; railing?: 'none'|'iron'|'pipe'|'cross'; stone?:'limestone'|'sandstone' }
+  rotunda: Seeded & { radius?:number; height?:number; columns?:6|8|10; steps?:1|2|3; stone?:'limestone'|'sandstone'; roof?:'none'|'verdigris'|'slate' }
+  arcade: Size & { bay?:number; shape?:'round'|'pointed'; condition?:'intact'|'ruin'; finish?:'sandstone'|'rubble'; sill?:number }
+  vineyardWall: VineyardWallOptions
+  balustrade: Size & { style?:'turned'|'panel'; bay?:number; spacing?:number; stone?:'limestone'|'sandstone'|'travertine'; spheres?:boolean }
+  terraceRail: Seeded & { style?: RailStyle; bay?: number; height?: number; spacing?: number }
   deadHedge: Size & { style?: 'brush'|'prunings'; stakes?: 'wood'|'metal'; spacing?: number; density?: number }
   wattle: Rods
   hurdle: Omit<Rods,'spacing'> & { bay?: number }
@@ -75,7 +98,7 @@ export interface OptionsByKind {
   gabion: Size & { bay?: number; stoneSize?: number; meshSize?: number }
   boulders: Size & { spacing?: number; sizeVariation?: number; geology?: 'granite'|'limestone'|'sandstone' }
   polygonal: Masonry & { stoneSize?: number; gap?: number }
-  courtWall: Masonry & { bay?: number; plinthHeight?: number; capOverhang?: number }
+  courtWall: Masonry & { field?: 'plaster'|'brick'; capStyle?: 'stone'|'tile'; bay?: number; plinthHeight?: number; capOverhang?: number }
   archBridge: Bridge & { rise?: number; railing?: Side }
   suspensionBridge: Bridge & { sag?: number; towerHeight?: number }
   steppingLogs: Rods & { scatter?: number; sizeVariation?: number; heightVariation?: number }
@@ -103,7 +126,8 @@ export interface OptionsByKind {
   bedEdge: Seeded & { height?: number; spacing?: number; finish?: 'corten'|'black'|'zinc' }
   wireTrellis: Wires & { mount?: 'posts'|'wall'; standOff?: number; side?: 'left'|'right' }
   vineArbor: Wires & { width?: number }
-  yardFence: Seeded & { style?: 'picket'|'stake'|'board'; height?: number; bay?: number; gap?: number; gate?: 'none'|'single'|'double'; gateWidth?: number; gateAt?: number; gateAngle?: number; secondAngle?: number }
+  estateFence: EstateFenceOptions
+  yardFence: Seeded & { style?: 'picket'|'stake'|'board'|'paddock'; rows?: 2|3|4; height?: number; bay?: number; gap?: number; gate?: 'none'|'single'|'double'; gateWidth?: number; gateAt?: number; gateAngle?: number; secondAngle?: number }
   pergola: Lattice & { width?: number; height?: number; spacing?: number; trellis?: Side; plinth?: Side; braces?: 'all' | 'alternate' | 'ends' | 'none' }
   trellis: Lattice & { plinth?: 'left' | 'none' }
   boardwalk: Railings & { deckRise?: number; plankWidth?: number; plankGap?: number; pattern?: 'across' | 'along' }
@@ -164,11 +188,40 @@ export interface WallFace {
   groundY:number; groundMin:number; groundMax:number; exposedHeight:number
   samples:(Point & {station:number; groundY:number; exposedHeight:number})[]
 }
-export interface WallSection<F extends WallFace=WallFace & {plinthTopY:number}> {
+export interface WallSection<F extends WallFace=WallFace & {plinthTopY:number; brickCourses?:number; brickHeight?:number}> {
   index:number; fromStation:number; toStation:number; topY:number; left:F; right:F
 }
+export interface CrownSpan { from:Position; to:Position; width:number }
+export interface RailRun {
+  style:RailStyle; height:number; bays:{from:Position;to:Position}[]
+  posts:{position:Position;base:number;top:number}[]
+}
+export interface Balustrade {
+  style:'turned'|'panel'; stone:'limestone'|'sandstone'|'travertine'
+  height:number; width:number; bay:number; spacing:number; spheres:boolean
+  bays:(CrownSpan & {count:number})[]
+}
+export interface Arch {
+  position:Position; direction:Position; width:number; center:number; springY:number; crownY:number
+}
+export interface Portal extends Arch {
+  section:number; from:Position; to:Position; depth:number; sillY:number; radius:number; centerY:number
+}
+export interface ArcadeOpening extends Portal { shape:'round'|'pointed'; centerOffset:number }
+export interface Column { id:string; position:Position; radius:number; height:number }
+export interface Rotunda {
+  center:Position; entrance:Position; radius:number; deckRadius:number; outerRadius:number
+  stepRadii:number[]; height:number; roof:'none'|'verdigris'|'slate'; stone:'limestone'|'sandstone'
+}
+export interface FencePost extends Point {
+  id:string; groundY:number; station:number; topY:number; footY:number; size:number; jamb:boolean
+}
+export interface FenceBay {
+  id:string; from:string; to:string; length:number; slope:number; rails:string[]; members:string[]
+  plinthTop?:number; courses?:number
+}
 export interface Leaf { id:string; partIds:string[]; hinge:Position; angle:number; tip:Position; width:number }
-export interface YardGate { id:string; mode:'single'|'double'; position:Position; direction:Position; clearWidth:number; lift:number; width:number; at:number; leaves:Leaf[]; clearance:number }
+export interface YardGate { id:string; mode:'single'|'double'; position:Position; direction:Position; clearWidth:number; lift:number; width:number; at:number; leaves:Leaf[]; clearance:number; maxAngle?:number }
 export interface Plan<K extends Kind = Kind> {
   kind: K
   anchors: Point[]
@@ -177,7 +230,7 @@ export interface Plan<K extends Kind = Kind> {
   connectors?: Connector[]
   footings?: Footing[]
   guides?: K extends 'livingWillow' ? WillowGuide[] : Guide[]
-  fasteners?: K extends 'yardFence' ? Hinge[] : Fastener[]
+  fasteners?: K extends 'yardFence'|'estateFence'|'gardenPortal' ? Hinge[] : Fastener[]
   wallAnchors?: WallAnchor[]
   surfaces?: Surface[]
   planting?: Surface
@@ -185,12 +238,31 @@ export interface Plan<K extends Kind = Kind> {
   pool?: PoolPlan
   cover?: PoolCover
   passages?: Passage[]
-  gates?: K extends 'yardFence' ? YardGate[] : {atM:number; widthM:number; leafMode:string; swingDeg:number; position:Position; direction:Position}[]
+  gates?: K extends 'yardFence'|'estateFence'|'gardenPortal' ? YardGate[] : {atM:number; widthM:number; leafMode:string; swingDeg:number; position:Position; direction:Position}[]
   deckY?: number
+  rotunda?:Rotunda
+  columns?:Column[]
+  stepHeights?:number[]
+  stair?:{steps:number; riser:number; going:number; landing:number; rise:number; wings:number; run:number}
+  crowns?:CrownSpan[]
+  balustrade?:Balustrade
+  rail?:RailRun
+  rails?:K extends 'terraceStairs' ? (RailRun & {side:1|-1})[] : unknown
+  portal?:Portal
+  niches?:Portal[]
+  arches?:ArcadeOpening[]
+  buttresses?:{station:number; width:number; projection:number; baseY:number; topY:number}[]
+  posts?:K extends 'yardFence'|'estateFence' ? FencePost[] : unknown
+  bays?:K extends 'yardFence'|'estateFence' ? FenceBay[] : unknown
+  courseHeight?:number
+  field?:'plaster'|'brick'
+  capStyle?:'stone'|'tile'
   piers?: (WallSection<WallFace> & {end:'start'|'end'|null})[]
-  sections?: K extends 'courtWall' ? WallSection[] : K extends 'dryStone'|'polygonal' ?
+  sections?: K extends 'courtWall' ? WallSection[] :
+    K extends 'vineyardWall'|'gardenPortal'|'arcade' ? (WallSection<WallFace> & {baseY:number; fieldTopY:number})[] :
+    K extends 'dryStone'|'polygonal' ?
     {from:number; to:number; low:number; high:number; value:number; topY:number; baseY?:number}[] : { profileId: 'stairs' | 'ramp' | 'platform'; fromStation: number; toStation: number; startY: number; endY: number; steps?: number; riser?: number; going?: number }[]
-  opening?: { position:Position; direction:Position; width: number; center: number; springY: number; crownY: number }
+  opening?: Arch
   [key: string]: unknown
 }
 export interface Structure<K extends Kind = Kind> {
@@ -220,7 +292,7 @@ export interface GateRig {
   setAngles(first:number,second?:number):void
   dispose():void
 }
-export function createGateRig(model:Structure<'yardFence'>):GateRig
+export function createGateRig(model:Structure<'yardFence'|'estateFence'|'gardenPortal'>):GateRig
 export interface Placement { id:string; matrix:Matrix4 }
 export interface Collider {
   id:string; role:string; material:string
@@ -231,7 +303,10 @@ export interface SiteData {
   matrix:Matrix4; colliders:Collider[]; waterline:Position[]; cover?:PoolCover
   connectors:Connector[]; guides:Guide[]; footings:Footing[]; surfaces:Surface[]
   passages:Passage[]; fasteners:(Fastener|Hinge)[]; wallAnchors:WallAnchor[]
-  openings:(YardGate | (NonNullable<Plan['opening']> & {spring:Position; crown:Position}) | {atM:number; widthM:number; leafMode:string; swingDeg:number; position:Position; direction:Position})[]
+  rotunda?:Rotunda & {up:Position; steps:Position[]}
+  columns?:Column[]
+  crowns?:CrownSpan[]
+  openings:(YardGate | ((Arch|Portal|ArcadeOpening) & {spring:Position; crown:Position}) | {atM:number; widthM:number; leafMode:string; swingDeg:number; position:Position; direction:Position})[]
 }
 type Filter=(part:Part)=>boolean
 export function describePlacement(plan:Plan, matrix?:Matrix4, include?:Filter):SiteData

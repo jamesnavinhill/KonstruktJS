@@ -3,7 +3,7 @@ import {mkdir, writeFile} from 'node:fs/promises'
 import {serve} from './server.mjs'
 import {catalog} from '../demo/catalog.js'
 
-const courtyard=process.argv.includes('--courtyard'),garden=process.argv.includes('--garden')
+const terrace=process.argv.includes('--terrace'),courtyard=terrace||process.argv.includes('--courtyard'),garden=process.argv.includes('--garden')
 const {url,close}=await serve()
 const browser=await chromium.launch(process.argv.includes('--chrome')?{channel:'chrome'}:{})
 const width=Number(process.env.WIDTH)||960, height=Number(process.env.HEIGHT)||560
@@ -14,10 +14,10 @@ try {
   page.on('pageerror',e=>console.error(e.stack))
   page.on('console',m=>{if(['warning','error'].includes(m.type()))console.log(m.text().slice(0,600))})
   page.on('response',r=>{if(r.status()>=400)console.error(r.status(),r.url())})
-  await page.goto(url+(garden?'garden.html?plate':courtyard?'courtyard.html?plate':'?plate'))
+  await page.goto(url+(garden?'garden.html?plate':terrace?'courtyard.html?plate&site=terrace':courtyard?'courtyard.html?plate':'?plate'))
   await page.waitForFunction(()=>Number(document.body.dataset.frames)>0,null,{timeout:45000})
   const shots=process.argv.slice(2).filter(s=>!s.startsWith('--'))
-  for(const shot of shots.length?shots:garden?['brook','roses','brush','play','kitchen','gate','gateOpen','robin','butterfly','meadow']:courtyard?['walk','arbor','arch','joint','site']:catalog.map(c=>c.kind)) {
+  for(const shot of shots.length?shots:garden?['brook','roses','brush','play','kitchen','gate','gateOpen','robin','butterfly','meadow']:terrace?['walk','lane','passage','temple','cloister','lookout','site']:courtyard?['walk','arbor','arch','joint','site']:catalog.map(c=>c.kind)) {
     const [kind,mode='design',style='natural']=shot.split('-view-')
     const old=await page.evaluate(async ({kind,mode,style})=>{
       const n=Number(document.body.dataset.frames)
@@ -29,12 +29,15 @@ try {
         input.options.style='prunings'
         window.viewer.build(input,true)
         window.viewer.frame(mode)
-      } else window.select(kind,mode)
+      } else {
+        const [model,preset]=kind.split('-preset-')
+        window.select(model,mode,preset)
+      }
       window.viewer.setStyle(style)
       return n
     },{kind,mode,style})
     await page.waitForFunction(n=>Number(document.body.dataset.frames)>n,old)
-    const path=output+'/'+shot
+    const path=output+'/'+(terrace?'elbe-':'')+shot
     const n=Number(process.env.SAMPLES)
     const png=(courtyard||garden)&&n>1?Buffer.from(await page.evaluate(([id,count])=>window.still(id,count),[kind,n]),'base64'):await page.screenshot()
     const result=await page.evaluate(async data=>{

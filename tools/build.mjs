@@ -24,4 +24,4 @@ for(const file of ['demo/mark.svg','demo/style.css','demo/studio.css','demo/plan
 await cp('docs/media','dist/docs/media',{recursive:true})
 await copyFile('docs/SPLIT-RAIL-LICENSE.txt','dist/docs/SPLIT-RAIL-LICENSE.txt')
 await copyFile('node_modules/three/LICENSE','dist/docs/THREE-LICENSE.txt')
-console.log('Studio, two gardens and minimal example ready in dist/.')
+console.log('Studio, three gardens and minimal example ready in dist/.')

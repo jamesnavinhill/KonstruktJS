@@ -131,3 +131,22 @@ test('invalid inputs cannot split a stale plan or move only one leaf', () => {
   rig.dispose()
   source.dispose()
 })
+
+test('a remote portal keeps the masonry and hinge pin fixed at every angle',()=>{
+  const path=[{x:86995,z:-78001.2},{x:87005,z:-77998.8}]
+  const opt={gate:'double',door:'oak',parapet:'iron',detail:'low',side:'left'}
+  const ground=(x,z)=>91+.04*(x-87000)-.015*(z+78000)
+  const portal=buildStructure('gardenPortal',path,opt,ground)
+  const rig=createGateRig(portal)
+  const stone=rig.group.getObjectByName('stone').geometry
+  assert.notEqual(stone.attributes.position.array,portal.group.getObjectByName('stone').geometry.attributes.position.array)
+  compare(rig,portal)
+  for(const [gateAngle,secondAngle] of [[90,-90],[-48,34]]) {
+    const posed=buildStructure('gardenPortal',path,{...opt,gateAngle,secondAngle},ground)
+    rig.setAngles(gateAngle,secondAngle)
+    compare(rig,posed)
+    posed.dispose()
+  }
+  rig.dispose()
+  portal.dispose()
+})

@@ -1,30 +1,42 @@
 import * as T from 'three'
+import { views as terraceViews, terracePlan, walkRoute, beds as terraceBeds } from './elbe.js'
 import { bakeAmbient } from './ambient.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { buildStructure, createFinishes } from '../src/index.js'
+import { buildStructure, createFinishes, createGateRig } from '../src/index.js'
 import { loadPlants, plantModels, random } from './garden.js'
 
 const V=T.Vector3
 const params=new URLSearchParams(location.search)
 const plate=params.has('plate')
+const terraces=params.get('site')==='terrace'
+if(terraces) {
+  document.title='Elbe terrace · KonstruktJS'
+  document.querySelector('output').textContent='Planting the upper terrace…'
+  document.querySelector('canvas').setAttribute('aria-label','A stepped garden from the lane to a columned pavilion. Drag to orbit and scroll to zoom.')
+}
 const scene=new T.Scene()
 const camera=new T.PerspectiveCamera(43,1,.04,110)
 const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true})
 const controls=new OrbitControls(camera,renderer.domElement)
 controls.minDistance=.35
 controls.maxDistance=28
-controls.maxPolarAngle=Math.PI*.499
+controls.maxPolarAngle=Math.PI*(terraces?.68:.499)
 renderer.shadowMap.enabled=true
 renderer.shadowMap.type=T.PCFShadowMap
 renderer.shadowMap.autoUpdate=false
 renderer.shadowMap.needsUpdate=true
 scene.background=new T.Color(0xe5edeb)
-scene.fog=new T.FogExp2(0xfbead2,.022)
+scene.fog=new T.FogExp2(0xfbead2,terraces?.016:.022)
 const sun=new T.DirectionalLight(0xffe3b9,3.42)
 sun.position.set(-7,10,7)
 sun.castShadow=true
 sun.shadow.mapSize.set(2048,2048)
 Object.assign(sun.shadow.camera,{left:-10,right:10,bottom:-9,top:9,near:.2,far:36})
+if(terraces) {
+  sun.position.set(-11,18,12)
+  sun.shadow.mapSize.setScalar(innerWidth<680?2048:Math.min(4096,renderer.capabilities.maxTextureSize))
+  Object.assign(sun.shadow.camera,{left:-14,right:14,bottom:-14,top:14,near:.2,far:52})
+}
 sun.shadow.camera.updateProjectionMatrix()
 sun.shadow.normalBias=.009
 sun.shadow.bias=-.00015
@@ -48,13 +60,16 @@ function moss() {
   map.needsUpdate=true
   return map
 }
-const lawn=new T.PlaneGeometry(90,90,160,160).rotateX(-Math.PI/2)
+const site=terraces?terracePlan():null
+const lawn=new T.PlaneGeometry(90,90,160,terraces?900:160).rotateX(-Math.PI/2)
 const greens=[]
 for(let i=0;i<lawn.attributes.position.count;i++){
   const p=lawn.attributes.position,x=p.getX(i),z=p.getZ(i)
+  if(terraces)p.setY(i,site.ground(x,z))
   const n=.78+.12*Math.sin(z*.84+Math.cos(x*1.6))+.10*Math.cos(x*.94+Math.sin(z*.58))
   greens.push(n,n,n*.96)
 }
+if(terraces)lawn.computeVertexNormals()
 lawn.setAttribute('color',new T.Float32BufferAttribute(greens,3))
 const ground=new T.Mesh(lawn,new T.MeshStandardMaterial({color:0x809747,roughness:1,map:moss(),vertexColors:true}))
 ground.position.y=-.008
@@ -64,7 +79,7 @@ scene.add(ground)
 // Every route shares the same world coordinates. Change the run of one path
 // and rebuild its group without reauthoring the rest of the garden.
 const finishes=createFinishes()
-const structures=[]
+const structures=site?.structures??[]
 function place(kind,points,options) {
   const model=buildStructure(kind,points.map(([x,z])=>({x,z})),options)
   finishes.apply(model.group,{stone:0xf4e8d6})
@@ -72,22 +87,30 @@ function place(kind,points,options) {
   structures.push(model)
   return model
 }
+let stones
+if(terraces){
+  for(const s of structures){
+    finishes.apply(s.group,{stone:0xf8efdf})
+    scene.add(s.group)
+  }
+} else {
 place('pergola',[[-3.9,0],[3.9,0]],{width:2.8,spacing:.52,trellisHeight:1.2})
 place('paving',[[-11,0],[15,0]],{width:1.95,slabLength:.76,rows:4,gap:.016})
 place('wall',[[6.2,-6.5],[6.2,6.5]],{width:.48,height:3.25,openingWidth:2.2,courseHeight:.24,blockLength:.64})
 place('picket',[[-5.7,-8],[-5.7,8]],{height:1.08,bay:2,openings:[{atM:8,widthM:2.25}]})
 place('edging',[[-5.5,2.1],[-3,2.4],[.4,2.25],[3.4,2.7],[5.85,2.85]],{width:.14,height:.14,blockLength:.54})
 place('post-rail',[[-5.5,-5.7],[5.5,-5.7]],{height:1.2,rows:3,bay:2.2})
-const stones=place('stepping',[[-4,3.65],[-1.3,3.35],[1,3.9],[4.9,4.1]],{spacing:.8,width:1.05,seed:4})
+stones=place('stepping',[[-4,3.65],[-1.3,3.35],[1,3.9],[4.9,4.1]],{spacing:.8,width:1.05,seed:4})
 for (const sign of [-1,1]) {
   place('hedge',[[7,sign*2.7],[10,sign*1.95],[13,sign*2.4]],{height:.93,width:.85,species:'yew'})
 }
 
+}
 const plants=new Map()
 const dummy=new T.Object3D()
-function plant(name,x,z,scale,rotation=rand()*6.283) {
+function plant(name,x,z,scale,rotation=rand()*6.283,base=0) {
   if(!plants.has(name))plants.set(name,[])
-  dummy.position.set(x,-.01,z)
+  dummy.position.set(x,base-.01,z)
   dummy.rotation.y=rotation
   dummy.scale.setScalar(scale)
   dummy.updateMatrix()
@@ -131,6 +154,11 @@ function beds(){
     const x=6.85+rand()*6.45,z=(i%2?1:-1)*(1.2+rand()*.36)
     plant(i%5?'lavender':'shrubRose',x,z,.8+rand()*.56)
   }
+}
+
+function placeBeds(){
+  if(terraces)terraceBeds(site,plant,rand)
+  else beds()
   const material=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.92,vertexColors:true})
   for(const [name,poses] of plants){
     const m=new T.InstancedMesh(plantModels.get(name),material,poses.length)
@@ -212,7 +240,7 @@ function windbreak(){
   scene.add(trunk,crown)
 }
 
-const shots={
+const shots=terraces?terraceViews:{
   walk:['Rose walk',[-5.42,1.05,.14],[.6,1.53,0],58],
   arbor:['Pergola',[-4.15,2.1,6.54],[.02,1.33,.1],44],
   arch:['Arch',[2.1,1.22,.19],[6.2,1.46,0],51],
@@ -220,38 +248,137 @@ const shots={
   site:['Site',[-6.3,10.2,7.86],[0,.65,0],53]
 }
 let pending=false,last=-Infinity,frames=0
+const route=site&&walkRoute(site)
+let tour,time=0,walking=false
+function pause(reset=false) {
+  if(!tour)return
+  walking=false
+  if(reset)time=0
+  tour.setAttribute('aria-pressed','false')
+  tour.textContent=time?'▶ Resume':'▶ Walk'
+}
+let portalRig
+function swing(progress) {
+  if(!portalRig)return
+  const angle=90*progress
+  if(portalRig.leaves[0].angle===angle)return
+  portalRig.setAngles(angle)
+  renderer.shadowMap.needsUpdate=true
+}
+function follow(dt){
+  time=Math.min(route.duration,time+dt)
+  const {eye,look,gate}=route.pose(time)
+  swing(gate)
+  camera.position.fromArray(eye)
+  controls.target.fromArray(look)
+  camera.lookAt(controls.target)
+  linkModel(eye[2]>2.5?'gardenPortal':eye[2]>-3.1?'terraceStairs':'rotunda')
+  if(time===route.duration)pause(true)
+}
 function draw(now) {
   if(now-last<33)return requestAnimationFrame(draw)
+  if(walking)follow(Math.min(.08,(now-last)/1000))
   last=now;pending=false
   renderer.render(scene,camera)
+  if(walking)invalidate()
   document.body.dataset.frames=++frames
 }
 function invalidate(){if(!pending)requestAnimationFrame(draw);pending=true}
+function linkModel(kind) {
+  const link=document.querySelector('#openModel')
+  if(link&&kind&&link.dataset.kind!==kind) {
+    link.dataset.kind=kind
+    link.href='./?kind='+kind+'&recipe='+encodeURIComponent(JSON.stringify(site.recipes[kind]))
+    link.textContent='Edit '+({terraceStairs:'stairs',gardenPortal:'portal',rotunda:'rotunda',arcade:'arcade',balustrade:'balustrade',vineyardWall:'wall'}[kind])+' ↗'
+  }
+}
+
 function view(id) {
-  const [,eye,look,fov]=shots[id]
+  pause(true)
+  swing(1)
+  const [,eye,look,fov,kind]=shots[id]
+  linkModel(kind)
   controls.target.fromArray(look)
   camera.position.fromArray(eye)
+  if(terraces&&camera.aspect<.82) {
+    if(id==='walk') {
+      camera.position.set(1.2,1.67,4.18)
+      controls.target.set(0,2.4,-3.3)
+    }
+    if(id==='temple')camera.position.set(5.5,3.3,-1.05)
+    if(id==='lane')camera.position.set(-2.2,1.48,10.38)
+    if(id==='site')camera.position.set(2.1,14.4,16)
+  }
   camera.fov=Math.min(77,fov*Math.max(1,Math.min(1.7,.92/camera.aspect)))
   camera.updateProjectionMatrix()
   controls.update()
-  for (const btn of document.querySelectorAll('button'))btn.setAttribute('aria-pressed',String(btn.dataset.id===id))
+  for (const btn of document.querySelectorAll('button[data-id]'))btn.setAttribute('aria-pressed',String(btn.dataset.id===id))
   invalidate()
 }
 async function init(){
   await loadPlants()
-  beds()
-  windbreak()
-  if(!params.has('flat'))bakeAmbient(scene,structures)
+  placeBeds()
+  if(terraces) {
+    const {grove}=await import('./grove.js')
+    grove(scene,site.ground,[[-5.9,1.24,.82],[7.75,-.38,.79],[-11.75,11.44,.95],[11.52,10.92,.86],[-6.6,-14.5,.87],[6.4,-13.65,.91]])
+    if(!plate) {
+      const link=document.createElement('a')
+      link.id='openModel'
+      document.body.append(link)
+    }
+  } else windbreak()
+  if(!params.has('flat'))bakeAmbient(scene,structures,site?.ground)
+  if(terraces&&(!plate||params.has('movie'))) {
+    portalRig=createGateRig(site.gate)
+    site.gate.group.removeFromParent()
+    scene.add(portalRig.group)
+  }
   const nav=document.querySelector('nav')
+  if(route&&!plate){
+    nav.className='terrace'
+    tour=document.createElement('button')
+    nav.append(tour)
+    tour.id='walkPath'
+    pause(true)
+    tour.onclick=()=>{
+      if(walking)return pause()
+      for(const b of nav.querySelectorAll('[data-id]'))b.setAttribute('aria-pressed','false')
+      walking=true
+      tour.setAttribute('aria-pressed','true')
+      tour.textContent='Ⅱ Pause'
+      camera.fov=camera.aspect<.86?76:62
+      camera.updateProjectionMatrix()
+      last=performance.now()
+      invalidate()
+    }
+    controls.addEventListener('start',()=>pause(true))
+    document.addEventListener('visibilitychange',()=>{if(document.hidden&&walking)pause()})
+  }
   for(const [id,[label]] of Object.entries(shots)){
     const btn=document.createElement('button')
     btn.textContent=label
     btn.dataset.id=id
-    btn.onclick=()=>view(id)
+    btn.onclick=()=>{
+      view(id)
+      if(!plate){
+        params.set('view',id)
+        history.replaceState(null,'','?'+params)
+        btn.scrollIntoView({block:'nearest',inline:'nearest'})
+      }
+    }
     nav.append(btn)
   }
   document.querySelector('output').remove()
   if(plate){
+    if(terraces&&params.has('movie'))window.takeGarden=({eye,focus,fov,gate=1})=>{
+      swing(gate)
+      camera.position.fromArray(eye)
+      camera.lookAt(...focus)
+      camera.fov=fov
+      camera.updateProjectionMatrix()
+      renderer.render(scene,camera)
+      return renderer.domElement
+    }
     // Off-axis lens samples for reproducible stills, only requested by tools/gallery.
     window.still=async(id,samples)=>{
       const [,eye,look]=shots[id]
@@ -292,6 +419,7 @@ async function init(){
     renderer.setPixelRatio(Math.min(1.5,devicePixelRatio))
     renderer.setSize(innerWidth,innerHeight,false)
     camera.aspect=innerWidth/innerHeight
+    if(walking||time){camera.updateProjectionMatrix();invalidate();return}
     const id=document.querySelector('[aria-pressed=true]')?.dataset.id??params.get('view')
     view(Object.hasOwn(shots,id)?id:'walk')
   }

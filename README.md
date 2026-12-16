@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://maxliebscher.github.io/KonstruktJS/?catalog">Structure library</a> ·
   <a href="https://maxliebscher.github.io/KonstruktJS/garden.html">Walk the garden</a> ·
+  <a href="https://maxliebscher.github.io/KonstruktJS/courtyard.html?site=terrace&amp;view=passage">Elbe terrace</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/API.md">API guide</a> ·
   <a href="docs/placement.md">Game integration</a> ·
@@ -25,7 +26,7 @@ KonstruktJS turns a path, dimensions and a terrain function into a Three.js grou
 
 ## In the workshop
 
-**65 generators · [All designs](#structure-library) · [Assembly studies](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) · [Pool and cover](https://maxliebscher.github.io/KonstruktJS/?kind=pool)**
+**73 generators · [All designs](#structure-library) · [Assembly studies](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) · [Pool and cover](https://maxliebscher.github.io/KonstruktJS/?kind=pool)**
 
 <p align="center">
   <a href="https://maxliebscher.github.io/KonstruktJS/?kind=pergola"><img src="docs/media/pergola.webp" width="32%" alt="Timber pergola with a climbing rose"></a>
@@ -66,7 +67,59 @@ console.log(posts.length, model.stats)
 // finishes.dispose()
 ```
 
-Three.js is a peer dependency. The host owns the scene, camera, lighting and render loop. The [API guide](docs/API.md) covers dimensions, terrain callbacks, closed paths, controlled openings and disposal. The [minimal example](demo/minimal.js) runs with [WebGL 2](https://maxliebscher.github.io/KonstruktJS/example.html) or [WebGPU](https://maxliebscher.github.io/KonstruktJS/example.html?backend=gpu) and displays the active backend. The studio and both gardens use WebGL 2.
+Three.js is a peer dependency. The host owns the scene, camera, lighting and render loop. The [API guide](docs/API.md) covers dimensions, terrain callbacks, closed paths, controlled openings and disposal. The [minimal example](demo/minimal.js) runs with [WebGL 2](https://maxliebscher.github.io/KonstruktJS/example.html) or [WebGPU](https://maxliebscher.github.io/KonstruktJS/example.html?backend=gpu) and displays the active backend. The studio and all three gardens use WebGL 2.
+
+## From the lane to the lookout
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/KonstruktJS/courtyard.html?site=terrace&amp;view=passage"><img src="docs/media/elbe-passage.webp" width="100%" alt="An open iron gate frames a flight of sandstone steps and a copper-roofed garden rotunda"></a>
+</p>
+
+Open the [Elbe terrace](https://maxliebscher.github.io/KonstruktJS/courtyard.html?site=terrace&view=passage) and press **Walk**. The iron leaves turn below a fixed fanlight. The path climbs the measured treads and reaches a clear bay between two columns. Choose a view and use **Edit** to open that structure in the studio.
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/KonstruktJS/courtyard.html?site=terrace&amp;view=lane"><img src="docs/media/elbe-lane.webp" width="49%" alt="Stone wall, climbing roses and a double gate seen from the lane"></a>
+  <a href="https://maxliebscher.github.io/KonstruktJS/courtyard.html?site=terrace&amp;view=temple"><img src="docs/media/elbe-temple.webp" width="49%" alt="Open circular stone colonnade seen from the upper landing"></a>
+</p>
+
+The walls and railings take their proportions from garden boundaries along the Elbe in Dresden. The layout is original. See the [complete assembly](demo/elbe.js), [wall and stair options](docs/stonecraft.md#terraces-and-openings) and [instanced rotundas](docs/placement.md#repeat-a-rotunda).
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=gardenPortal&amp;preset=loschwitz"><img src="docs/media/gardenPortal-preset-loschwitz.webp" width="32%" alt="Green door and iron rail on a sloping sandstone boundary"></a>
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=vineyardWall&amp;preset=vines"><img src="docs/media/vineyardWall-preset-vines.webp" width="32%" alt="Paired diagonal timber laths on a stepped vineyard wall"></a>
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=balustrade&amp;preset=parade"><img src="docs/media/balustrade-preset-parade.webp" width="32%" alt="Recessed panels between capped piers"></a>
+</p>
+
+A single wall path sets out the masonry and its railing. Deck stones carry the posts. When the wall steps, the rail starts a new bay. Try the [river railing](https://maxliebscher.github.io/KonstruktJS/?kind=vineyardWall&preset=elbe), [villa entrance](https://maxliebscher.github.io/KonstruktJS/?kind=gardenPortal) or [vineyard fence](https://maxliebscher.github.io/KonstruktJS/?kind=vineyardWall&preset=vines).
+
+```js
+import { buildStructure, createGateRig } from 'konstruktjs'
+
+const portal = buildStructure('gardenPortal', [
+  { x: -4, z: 0 }, { x: 4, z: 0 }
+], {
+  gate: 'double', door: 'iron', openingWidth: 1.8,
+  openingHeight: 2.5, parapet: 'turned', finish: 'rubble'
+}, x => x * 0.045)
+
+const rig = createGateRig(portal)
+scene.add(rig.group)
+rig.setAngles(90, 65)
+console.log(rig.clearWidth, portal.plan.crowns)
+
+// On removal, detach the rig and release it before the source.
+scene.remove(rig.group)
+rig.dispose()
+portal.dispose()
+```
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=arcade&amp;preset=ruin"><img src="docs/media/arcade-preset-ruin.webp" width="32%" alt="A pair of pointed arches beneath a broken crest"></a>
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=courtWall&amp;preset=brick"><img src="docs/media/courtWall-preset-brick.webp" width="32%" alt="Brick infill and clay coping on a stone plinth"></a>
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=yardFence&amp;preset=round-pen"><img src="docs/media/yardFence-preset-round-pen.webp" width="32%" alt="Closed paddock with one braced gate"></a>
+</p>
+
+Switch **Preset** to try [a single pierced ruin](https://maxliebscher.github.io/KonstruktJS/?kind=arcade&preset=window), [a brick orchard gate](https://maxliebscher.github.io/KonstruktJS/?kind=estateFence&preset=orchard) or [a round pen](https://maxliebscher.github.io/KonstruktJS/?kind=yardFence&preset=round-pen). Each is an editable recipe.
 
 ## From cuttings to a living fence
 
@@ -194,14 +247,15 @@ Each link opens an editable example. Use the leaf button to hide the garden, **E
 | Timber | [Pergola](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) · [Boardwalk](https://maxliebscher.github.io/KonstruktJS/?kind=boardwalk) · [Timber stairs](https://maxliebscher.github.io/KonstruktJS/?kind=stairs) · [Trellis](https://maxliebscher.github.io/KonstruktJS/?kind=trellis) |
 | Crossings | [Arch bridge](https://maxliebscher.github.io/KonstruktJS/?kind=archBridge) · [Suspension bridge](https://maxliebscher.github.io/KonstruktJS/?kind=suspensionBridge) · [Stepping logs](https://maxliebscher.github.io/KonstruktJS/?kind=steppingLogs) · [Rope railing](https://maxliebscher.github.io/KonstruktJS/?kind=ropeRail) |
 | Wildwood | [Dead hedge](https://maxliebscher.github.io/KonstruktJS/?kind=deadHedge) · [Wattle fence](https://maxliebscher.github.io/KonstruktJS/?kind=wattle) · [Hazel hurdle](https://maxliebscher.github.io/KonstruktJS/?kind=hurdle) · [Living willow](https://maxliebscher.github.io/KonstruktJS/?kind=livingWillow) · [Fascine](https://maxliebscher.github.io/KonstruktJS/?kind=fascine) |
+| Terraces | [Vineyard wall](https://maxliebscher.github.io/KonstruktJS/?kind=vineyardWall) · [Garden portal](https://maxliebscher.github.io/KonstruktJS/?kind=gardenPortal) · [Garden arcade](https://maxliebscher.github.io/KonstruktJS/?kind=arcade) · [Terrace stairs](https://maxliebscher.github.io/KonstruktJS/?kind=terraceStairs) · [Stone balustrade](https://maxliebscher.github.io/KonstruktJS/?kind=balustrade) · [Garden rotunda](https://maxliebscher.github.io/KonstruktJS/?kind=rotunda) |
 | Stonecraft | [Courtyard wall](https://maxliebscher.github.io/KonstruktJS/?kind=courtWall) · [Dry stone wall](https://maxliebscher.github.io/KonstruktJS/?kind=dryStone) · [Gabion](https://maxliebscher.github.io/KonstruktJS/?kind=gabion) · [Boulder edging](https://maxliebscher.github.io/KonstruktJS/?kind=boulders) · [Polygonal wall](https://maxliebscher.github.io/KonstruktJS/?kind=polygonal) |
 | Stone | [Stone wall](https://maxliebscher.github.io/KonstruktJS/?kind=wall) · [Paving](https://maxliebscher.github.io/KonstruktJS/?kind=paving) · [Stone steps](https://maxliebscher.github.io/KonstruktJS/?kind=stoneStairs) · [Stepping stones](https://maxliebscher.github.io/KonstruktJS/?kind=stepping) · [Edging](https://maxliebscher.github.io/KonstruktJS/?kind=edging) · [Ramp](https://maxliebscher.github.io/KonstruktJS/?kind=ramp) · [Platform](https://maxliebscher.github.io/KonstruktJS/?kind=platform) · [Hillside path](https://maxliebscher.github.io/KonstruktJS/?kind=hillside) |
 | Split rail | [Skigard](https://maxliebscher.github.io/KonstruktJS/?kind=skigard) · [Post & rail](https://maxliebscher.github.io/KonstruktJS/?kind=post-rail) · [Zigzag](https://maxliebscher.github.io/KonstruktJS/?kind=worm) · [Stake & rider](https://maxliebscher.github.io/KonstruktJS/?kind=stake) · [Hybrid rail](https://maxliebscher.github.io/KonstruktJS/?kind=hybrid) |
-| Boundaries | [Chestnut fence](https://maxliebscher.github.io/KonstruktJS/?kind=chestnut) · [Palisade](https://maxliebscher.github.io/KonstruktJS/?kind=palisade) · [Picket fence](https://maxliebscher.github.io/KonstruktJS/?kind=picket) · [Pointed pickets](https://maxliebscher.github.io/KonstruktJS/?kind=pointed) · [Ranch fence](https://maxliebscher.github.io/KonstruktJS/?kind=ranch) · [Rope fence](https://maxliebscher.github.io/KonstruktJS/?kind=rope) · [Crossbuck](https://maxliebscher.github.io/KonstruktJS/?kind=cross) · [Privacy screen](https://maxliebscher.github.io/KonstruktJS/?kind=privacy) · [Horizontal rails](https://maxliebscher.github.io/KonstruktJS/?kind=horizontal) · [Hedge](https://maxliebscher.github.io/KonstruktJS/?kind=hedge) |
+| Boundaries | [Terrace railing](https://maxliebscher.github.io/KonstruktJS/?kind=terraceRail) · [Chestnut fence](https://maxliebscher.github.io/KonstruktJS/?kind=chestnut) · [Palisade](https://maxliebscher.github.io/KonstruktJS/?kind=palisade) · [Picket fence](https://maxliebscher.github.io/KonstruktJS/?kind=picket) · [Pointed pickets](https://maxliebscher.github.io/KonstruktJS/?kind=pointed) · [Ranch fence](https://maxliebscher.github.io/KonstruktJS/?kind=ranch) · [Rope fence](https://maxliebscher.github.io/KonstruktJS/?kind=rope) · [Crossbuck](https://maxliebscher.github.io/KonstruktJS/?kind=cross) · [Privacy screen](https://maxliebscher.github.io/KonstruktJS/?kind=privacy) · [Horizontal rails](https://maxliebscher.github.io/KonstruktJS/?kind=horizontal) · [Hedge](https://maxliebscher.github.io/KonstruktJS/?kind=hedge) |
 | Garden | [Pavilion](https://maxliebscher.github.io/KonstruktJS/?kind=pavilion) · [Rose arch](https://maxliebscher.github.io/KonstruktJS/?kind=roseArch) · [Shade sail](https://maxliebscher.github.io/KonstruktJS/?kind=shadeSail) · [Raised bed](https://maxliebscher.github.io/KonstruktJS/?kind=raisedBed) · [Planter](https://maxliebscher.github.io/KonstruktJS/?kind=planter) · [Swimming pool](https://maxliebscher.github.io/KonstruktJS/?kind=pool) · [Pool coping](https://maxliebscher.github.io/KonstruktJS/?kind=poolCoping) |
 | Furniture | [Garden bench](https://maxliebscher.github.io/KonstruktJS/?kind=bench) · [Trestle table](https://maxliebscher.github.io/KonstruktJS/?kind=table) · [Parasol](https://maxliebscher.github.io/KonstruktJS/?kind=parasol) · [Modular lounge](https://maxliebscher.github.io/KonstruktJS/?kind=lounge) |
 | Play | [Play tower](https://maxliebscher.github.io/KonstruktJS/?kind=playTower) · [Ladder](https://maxliebscher.github.io/KonstruktJS/?kind=ladder) · [Climbing net](https://maxliebscher.github.io/KonstruktJS/?kind=climbingNet) · [Slide](https://maxliebscher.github.io/KonstruktJS/?kind=slide) · [Balance beam](https://maxliebscher.github.io/KonstruktJS/?kind=balanceBeam) · [Sandpit](https://maxliebscher.github.io/KonstruktJS/?kind=sandbox) |
-| Homestead | [Yard fence](https://maxliebscher.github.io/KonstruktJS/?kind=yardFence) · [Rain barrel](https://maxliebscher.github.io/KonstruktJS/?kind=rainBarrel) · [Compost bays](https://maxliebscher.github.io/KonstruktJS/?kind=compostBin) · [Clothesline](https://maxliebscher.github.io/KonstruktJS/?kind=clothesline) · [Steel edging](https://maxliebscher.github.io/KonstruktJS/?kind=bedEdge) · [Vine arbor](https://maxliebscher.github.io/KonstruktJS/?kind=vineArbor) · [Wire trellis](https://maxliebscher.github.io/KonstruktJS/?kind=wireTrellis) |
+| Homestead | [Estate fence](https://maxliebscher.github.io/KonstruktJS/?kind=estateFence) · [Yard fence](https://maxliebscher.github.io/KonstruktJS/?kind=yardFence) · [Rain barrel](https://maxliebscher.github.io/KonstruktJS/?kind=rainBarrel) · [Compost bays](https://maxliebscher.github.io/KonstruktJS/?kind=compostBin) · [Clothesline](https://maxliebscher.github.io/KonstruktJS/?kind=clothesline) · [Steel edging](https://maxliebscher.github.io/KonstruktJS/?kind=bedEdge) · [Vine arbor](https://maxliebscher.github.io/KonstruktJS/?kind=vineArbor) · [Wire trellis](https://maxliebscher.github.io/KonstruktJS/?kind=wireTrellis) |
 
 ## Geometry and draw calls
 
@@ -212,12 +266,16 @@ Each link opens an editable example. Use the leaf button to hide the garden, **E
 | Suspension bridge | 210 | 26,964 | 4,776 | 3 |
 | Double yard gate and fence | 136 | 2,268 | 1,612 | 2 |
 | Courtyard wall | 148 | 16,954 | 6,016 | 2 |
+| Estate fence | 354 | 15,912 | 2,508 | 2 |
+| Vineyard wall | 471 | 55,436 | 7,480 | 1 |
+| Terrace stairs | 300 | 5,712 | 2,928 | 2 |
+| Garden rotunda | 30 | 40,536 | 13,068 | 2 |
 | Pool with slatted cover | 251 | 7,556 | 3,728 | 4 |
 | Brushwood hedge | 1,769 | 114,348 | 37,686 | 2 |
 
 Counts cover the selected structure. The studio reports the separate cost of the scene and shadow passes. In a game, use `prepareStructure` to share a model across a row of plots with the same terrain profile. Each material batch needs one draw per pass, even with multiple instances. [Placement, picking and collision boxes](docs/placement.md)
 
-The studio and both gardens render on demand. Interaction and optional animation are capped at 30 fps. The library itself starts no render loop.
+The studio and all three gardens render on demand. Interaction and optional animation are capped at 30 fps. The library itself starts no render loop.
 
 ## Run the studio locally
 
@@ -228,18 +286,18 @@ npm ci
 npm run dev
 ```
 
-Open [the studio](http://127.0.0.1:4878/), [the brook garden](http://127.0.0.1:4878/garden.html), [the rose walk](http://127.0.0.1:4878/courtyard.html) or the [minimal scene](http://127.0.0.1:4878/example.html). If port 4878 is busy, use the local address printed by the server. All demo assets are local. To install your own version in another project, run `npm pack` here and install the resulting tarball alongside Three.js.
+Open [the studio](http://127.0.0.1:4878/), [the brook garden](http://127.0.0.1:4878/garden.html), [the rose walk](http://127.0.0.1:4878/courtyard.html), [the Elbe terrace](http://127.0.0.1:4878/courtyard.html?site=terrace) or the [minimal scene](http://127.0.0.1:4878/example.html). If port 4878 is busy, use the local address printed by the server. All demo assets are local. To install your own version in another project, run `npm pack` here and install the resulting tarball alongside Three.js.
 
 | Command | Result |
 | --- | --- |
 | `npm test` | Tests geometry, joints, terrain contact, hinges, rollers, placement, disposal and TypeScript imports. |
 | `npm run check:catalog` | Sweeps studio controls, slopes and axis limits. Checks coverage in the docs and the gallery. |
-| `npm run build` | Writes the studio, two gardens and minimal scene to `dist/`. |
+| `npm run build` | Writes the studio, three gardens and minimal scene to `dist/`. |
 | `npm run qa` | Runs desktop and mobile checks of editing, navigation, motion and idle rendering. Install Chromium with `npx playwright install chromium` first. |
 | `node tools/qa.mjs --dist --exports` | Compares every exported GLB with its source geometry after a build. |
 | `npm run check:renderers` | Draws all generators in Chrome using WebGLRenderer and WebGPURenderer, checks the silhouettes and reports the active backend. |
 | `npm run check:pages` | Serves the built site under the repository path and checks the published examples locally in Chrome. |
-| `npm run gallery` | Regenerates the studio thumbnails. |
+| `npm run gallery` | Regenerates the studio thumbnails. Add `-- gardenPortal-preset-loschwitz` for one variant or `-- --terrace passage temple` for two garden views. |
 | `npm run reel -- --preview` · `npm run reel` | Renders a contact sheet or a 1080p60 film to `test-results/`. Requires Chrome, FFmpeg and ffprobe. Use `--loop` for the README and `--poster` for the cover. After rendering, `npm run reel -- --post` makes a smaller H.264 copy. |
 
 The [Pages workflow](.github/workflows/pages.yml) builds from `main` and also supports a manual run. To suggest a new structure or share a reproducible example, [open an issue](https://github.com/maxliebscher/KonstruktJS/issues/new/choose).

@@ -1,6 +1,6 @@
 {
   "name": "konstruktjs",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Procedural structures for Three.js, from timber frames and woven fences to masonry, bridges, pools and playgrounds.",
   "license": "MIT",
   "author": "maxliebscher",
@@ -36,6 +36,7 @@
     "docs/SPLIT-RAIL-LICENSE.txt",
     "THIRD_PARTY.md",
     "demo/minimal.js",
+    "demo/elbe.js",
     "demo/playground.js",
     "demo/pool-water.js"
   ],

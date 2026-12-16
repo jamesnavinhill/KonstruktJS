@@ -3,29 +3,43 @@ import { prepareConstructionCenterline } from '../timber/construction-centerline
 import { closestSegmentApproach, createArcTable, sampleArc } from '../timber/path-layout.js'
 
 const iron = 0x333632, bronze = 0x947142, chestnut = 0x855535, fir = 0xaf794a
-const jamb = .15, postSize = .108, pivotOffset = .094, drainage = .045
+const pivotOffset = .094, drainage = .045
 const mix = (a, b, t) => a + (b - a) * t
 const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z)
 const at = ([x, y, z]) => ({x, y, z})
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
 const toRadians = d => d * Math.PI / 180
 
-function settings(o) {
-  function range(key, value, min, max) {
-    const n = o[key] ?? value
-    if (!Number.isFinite(n) || n < min || n > max) throw new RangeError(key + ' must be between ' + min + ' and ' + max + '.')
-    return n
-  }
-  const style = o.style ?? 'picket', gate = o.gate ?? 'none'
-  if (!['picket', 'stake', 'board'].includes(style)) throw new RangeError('Choose picket, stake or board infill.')
+export function range(o, key, value, min, max) {
+  const n = o[key] ?? value
+  if (!Number.isFinite(n) || n < min || n > max) throw new RangeError(key + ' must be between ' + min + ' and ' + max + '.')
+  return n
+}
+
+export function gateSettings(o, single = 1.05, double = 2.8, min = .75, max = 4.2) {
+  const gate = o.gate ?? 'none'
   if (!['none', 'single', 'double'].includes(gate)) throw new RangeError('Choose none, single or double for the gate.')
-  const gateAngle = range('gateAngle', 0, -105, 105)
+  const gateAngle = range(o, 'gateAngle', 0, -105, 105)
   return {
-    style, gate, gateAngle, secondAngle: range('secondAngle', gateAngle, -105, 105),
-    height: range('height', 1.15, .7, 1.8), bay: range('bay', 1.8, 1, 2.8),
-    gap: range('gap', style === 'board' ? .012 : .04, .005, .12),
-    gateAt: o.gateAt, gateWidth: range('gateWidth', gate === 'double' ? 2.8 : 1.05, .75, 4.2),
+    gate, gateAngle, secondAngle: range(o, 'secondAngle', gateAngle, -105, 105),
+    gateAt: o.gateAt, gateWidth: range(o, 'gateWidth', gate === 'double' ? double : single, min, max),
     seed: o.seed ?? 7, detail: o.detail ?? 'full'
+  }
+}
+
+function settings(o) {
+  const style = o.style ?? 'picket'
+  if (style === 'paddock') {
+    const rows = range(o, 'rows', 3, 2, 4)
+    if (!Number.isInteger(rows)) throw new RangeError('Use two, three or four paddock rails.')
+    return {...gateSettings(o, 1.8), style, rows, height: range(o, 'height', 1.35, .7, 1.8),
+      bay: range(o, 'bay', 2.4, 1, 2.8)}
+  }
+  if (!['picket', 'stake', 'board'].includes(style)) throw new RangeError('Choose picket, stake, board or paddock infill.')
+  return {
+    ...gateSettings(o), style,
+    height: range(o, 'height', 1.15, .7, 1.8), bay: range(o, 'bay', 1.8, 1, 2.8),
+    gap: range(o, 'gap', style === 'board' ? .012 : .04, .005, .12)
   }
 }
 
@@ -34,7 +48,7 @@ function frame(origin, tx, tz) {
   return { tx, tz, pos, tangent: [tx, 0, tz], normal: [-tz, 0, tx] }
 }
 
-function axis(a, b) {
+export function axis(a, b) {
   const length = distance(a, b)
   if (length < .001) throw new RangeError('Fence posts must be distinct.')
   return frame(a, (b.x - a.x) / length, (b.z - a.z) / length)
@@ -42,12 +56,13 @@ function axis(a, b) {
 
 // Fit a straight gate between two posts. Its width is the physical clearance
 // between jamb faces, even when the authored path bends gently across it.
-function opening(table, breaks, o, closed) {
+function opening(table, breaks, o, closed, profile) {
   if (o.gate === 'none') return null
   const desired = o.gateAt ?? table.totalLength / 2
   if (!Number.isFinite(desired) || desired < 0 || desired > table.totalLength)
     throw new RangeError('gateAt must be a station along the fence, in metres.')
-  const span = o.gateWidth + jamb
+  const span = o.gateWidth + profile.jamb
+  const minimum = profile.minBay
   const candidates = []
   for (let i = 1; i < breaks.length; i++) {
     const lo = breaks[i - 1], hi = breaks[i]
@@ -72,14 +87,14 @@ function opening(table, breaks, o, closed) {
     }
     // Reserve room beside a return for the overshoot past 90 degrees.
     // On a tight frontage a jamb may itself become the corner post.
-    const setback = Math.max(.36, o.gateWidth / (o.gate === 'double' ? 2 : 1) * .26 + .1)
+    const setback = Math.max(minimum + .12, o.gateWidth / (o.gate === 'double' ? 2 : 1) * .26 + .1)
     const minCentre = lo + span / 2 + (closed || lo > 0 ? setback : 0)
     const maxCentre = hi - span / 2 - (closed || hi < table.totalLength ? setback : 0)
     let g = solve(minCentre <= maxCentre ? clamp(desired, minCentre, maxCentre) : desired)
     if (!g) continue
-    if (g.start - lo < .34) g = solve(lo)
-    else if (hi - g.end < .34) g = solve(hi)
-    if (!g || [g.start - lo, hi - g.end].some(v => v > 1e-6 && v < .24)) continue
+    if (g.start - lo < minimum + .10) g = solve(lo)
+    else if (hi - g.end < minimum + .10) g = solve(hi)
+    if (!g || [g.start - lo, hi - g.end].some(v => v > 1e-6 && v < minimum)) continue
     const at = (g.start + g.end) / 2
     candidates.push({ ...g, at })
   }
@@ -87,8 +102,9 @@ function opening(table, breaks, o, closed) {
   return candidates.sort((a, b) => Math.abs(a.at - desired) - Math.abs(b.at - desired))[0]
 }
 
-function prepare(points, o, heightAt) {
-  const path = prepareConstructionCenterline(points, { widthM: .38, allowClosure: true })
+function prepare(points, o, heightAt, profile) {
+  const { jamb, postSize, minBay, regular } = profile
+  const path = prepareConstructionCenterline(points, { widthM: Math.max(.38, jamb), allowClosure: true })
   const table = createArcTable(path.authoredPoints)
   const { points: anchors, lengths, totalLength } = table
   const end = anchors.length - 1
@@ -100,18 +116,20 @@ function prepare(points, o, heightAt) {
       const incoming = axis(a, b), outgoing = axis(b, c)
       const cosine = incoming.tx * outgoing.tx + incoming.tz * outgoing.tz
       if (cosine < -.8) throw new RangeError('The fence folds back on itself. Widen the return.')
-      if (cosine < .91 && i + 1 < end) breaks.push(lengths[i + 1])
+      if (cosine < (regular ? .8 : .91) && i + 1 < end) breaks.push(lengths[i + 1])
     }
     for (let j = i + 2; j < end; j++) {
       if (path.closed && !i && j === end - 1) continue
-      if (closestSegmentApproach(a, b, anchors[j], anchors[j + 1]).distance < .12) {
+      if (closestSegmentApproach(a, b, anchors[j], anchors[j + 1]).distance < Math.max(.12, postSize)) {
         throw new RangeError('Fence runs intersect. Move one of the corners.')
       }
     }
   }
   breaks.push(totalLength)
-  const gate = opening(table, breaks, o, path.closed)
-  const fixed = gate ? [...lengths.filter(s => s < gate.start - .23 || s > gate.end + .23), gate.start, gate.end] : lengths.slice()
+  const gate = opening(table, breaks, o, path.closed, profile)
+  const joints = regular ? breaks : lengths
+  const margin = minBay - .01
+  const fixed = gate ? [...joints.filter(s => s < gate.start - margin || s > gate.end + margin), gate.start, gate.end] : joints.slice()
   fixed.sort((a, b) => a - b)
   const posts = []
   const isGate = (a, b) => gate && Math.abs(a - gate.start) < 1e-6 && Math.abs(b - gate.end) < 1e-6
@@ -130,9 +148,10 @@ function prepare(points, o, heightAt) {
   function divide(a, b) {
     const p = sampleArc(table, a), q = sampleArc(table, b)
     const h0 = heightAt(p.x, p.z), h1 = heightAt(q.x, q.z)
-    if (b - a > .86) for (let i = 1; i < 8; i++) {
+    if (b - a > Math.max(.86, 2 * minBay)) for (let i = 1; i < 8; i++) {
       const t = i / 8, ground = heightAt(mix(p.x, q.x, t), mix(p.z, q.z, t))
-      if (Math.abs(ground - mix(h0, h1, t)) > .087) {
+      const offset = regular && distance(sampleArc(table, mix(a, b, t)), {x: mix(p.x, q.x, t), z: mix(p.z, q.z, t)})
+      if (offset > .19 || Math.abs(ground - mix(h0, h1, t)) > .087) {
         const mid = (a + b) / 2
         divide(a, mid)
         divide(mid, b)
@@ -152,10 +171,11 @@ function prepare(points, o, heightAt) {
   for (let i = 0; i < posts.length - (path.closed ? 0 : 1); i++) {
     const a = posts[i], b = posts[(i + 1) % posts.length]
     const span = distance(a, b)
-    if (span < .2) throw new RangeError('Leave at least 20 cm between corner posts.')
+    if (span < (regular ? minBay - .02 : .2)) throw new RangeError('Leave more space between corner posts.')
     const entry = {
       id: 'bay-' + i, a, b, frame: axis(a, b), span,
       slope: (b.groundY - a.groundY) / span,
+      pivotOffset: profile.pivotOffset ?? pivotOffset,
       gate: !!isGate(a.station, b.station || totalLength)
     }
     bays.push(entry)
@@ -184,7 +204,7 @@ function apex(f, role, post, y, width, height) {
   part.parent = post.id
 }
 
-function emitPost(f, p) {
+function emitPost(f, p, o) {
   const { pos, tangent } = p.frame
   const h = p.size / 2
   let ground = p.groundY
@@ -194,17 +214,26 @@ function emitPost(f, p) {
   }
   const embed = p.jamb ? .55 : .4
   const footY = ground - embed
-  const shaft = f.beam(p.jamb ? 'gate-post' : 'post', pos(0, footY), pos(0, p.topY),
-    p.size, p.size, chestnut, 'wood', tangent)
+  const paddock = o.style === 'paddock', round = paddock && !p.jamb
+  const sides = f.low ? 6 : 10
+  const shaft = round
+    ? f.tube('post', [pos(0, footY), pos(0, p.topY)], h, chestnut, 'wood', sides, h, tangent)
+    : f.beam(p.jamb ? 'gate-post' : 'post', pos(0, footY), pos(0, p.topY),
+      p.size, p.size, chestnut, 'wood', tangent)
   shaft.id = p.id
   shaft.groundY = p.groundY
   f.plan.footings.push({ id: p.id, position: at(pos(0, p.groundY)), embed: p.groundY - footY })
-  if (!f.low) {
+  if (!f.low && !paddock) {
     const collar = f.beam('cap-band', pos(0, p.topY - .025), pos(0, p.topY + .004),
       p.size + .022, p.size + .022, 0x784c30, 'wood', tangent)
     collar.parent = p.id
   }
-  apex(f, 'post-cap', p, p.topY + (f.low ? 0 : .004), p.size + .025, p.size * .4)
+  if (round) {
+    const cap = f.tube('post-cap', [pos(0, p.topY - .002), pos(0, p.topY + .013)],
+      h, fir, 'wood', sides, h - .011, tangent)
+    cap.parent = p.id
+  } else if (paddock) apex(f, 'post-cap', p, p.topY, p.size, p.size * .22)
+  else apex(f, 'post-cap', p, p.topY + (f.low ? 0 : .004), p.size + .025, p.size * .4)
   return { id: p.id, x: p.x, z: p.z, station: p.station, groundY: p.groundY,
     topY: p.topY, footY, size: p.size, jamb: p.jamb }
 }
@@ -289,28 +318,78 @@ function emitBay(f, o, bay) {
   return { id, from: a.id, to: b.id, length: span, slope, rails, members }
 }
 
+// A closed training pen carries a low kickboard. All rails terminate in
+// mortises, with the same rake on both sides of the closure.
+function paddockBay(f, o, bay) {
+  const {id, frame, a, b, span, slope} = bay
+  const rails = [], members = []
+  const x0 = a.size / 2 - .038, x1 = span - b.size / 2 + .038
+  const pos = (x, y, z = 0) => frame.pos(x, a.groundY + slope * x + y, z)
+  const board = (role, level, height, depth, tint) => {
+    const part = f.beam(role, pos(x0, level), pos(x1, level), height, depth, tint)
+    part.parent = id
+    part.supports = [a.id, b.id]
+    return part.id
+  }
+  const height = Math.min(.114, .091 * o.height)
+  let first = .315 * o.height
+  if (f.plan.closed) {
+    let lift = 0
+    for (let i = 0; i <= 12; i++) for (const z of [-.027, .027]) {
+      const p = pos(mix(x0, x1, i / 12), 0, z)
+      lift = Math.max(lift, f.ground(p[0], p[2]) - p[1])
+    }
+    const h = Math.min(.21, o.height * .155)
+    const bottom = lift + .038
+    members.push(board('kickboard', bottom + h / 2, h, .054, 0x91603d))
+    first = Math.max(first, bottom + h + height * .8)
+  }
+  const last = o.height * .906
+  if (last - first < (o.rows - 1) * (height + .014)) throw new RangeError('The ground rises too sharply for these rails.')
+  for (let i = 0; i < o.rows; i++) {
+    const y = mix(first, last, i / (o.rows - 1))
+    const rail = board('rail', y, height, .053, fir)
+    rails.push(rail)
+    if (!f.low) for (const [post, x] of [[a, x0 + .015], [b, x1 - .015]]) {
+      if (post.jamb) continue
+      const r = post.size / 2
+      const z = Math.sqrt(r * r - (r - .023) ** 2) + .008
+      const pin = f.tube('rail-pin', [pos(x, y, -z), pos(x, y, z)], .009, iron, 'metal', 6)
+      pin.parent = rail
+      pin.supports = [post.id]
+    }
+  }
+  return {id, from: a.id, to: b.id, length: span, slope, rails, members}
+}
+
 // The leaf turns around a vertical pin. Its rake belongs to the closed gate
 // and travels rigidly with the leaf. The bottom never re-fits the soil when
 // the pose changes, so both hinges stay fixed through a complete swing.
-function hingeFrame(bay, sign, angle) {
+export function hingeFrame(bay, sign, angle) {
   const { frame: axis, span } = bay
   const theta = sign * toRadians(angle)
   const c = Math.cos(theta), s = Math.sin(theta)
-  const start = jamb / 2 + pivotOffset
+  const start = (sign > 0 ? bay.a.size : bay.b.size) / 2 + (bay.pivotOffset ?? pivotOffset)
   const root = at(axis.pos(sign > 0 ? start : span - start, 0))
   return frame(root, axis.tx * c - axis.tz * s, axis.tz * c + axis.tx * s)
 }
 
 function leafGrade(bay, sign, distance) {
-  const relative = jamb / 2 + pivotOffset + distance
+  const relative = (sign > 0 ? bay.a.size : bay.b.size) / 2 + (bay.pivotOffset ?? pivotOffset) + distance
   return bay.a.groundY + bay.slope * (sign > 0 ? relative : bay.span - relative)
 }
 
 function sweepLift(f, bay, leaves) {
   let lift = 0
+  const maxAngle = bay.maxAngle ?? 105
+  if (!Number.isFinite(maxAngle) || maxAngle < 0 || maxAngle > 105)
+    throw new RangeError('Gate swing must be between 0 and 105 degrees.')
   for (const leaf of leaves) {
+    if (Math.abs(leaf.angle) > maxAngle) throw new RangeError('Gate angle exceeds the available swing.')
     const n = Math.ceil(leaf.width / .08)
-    for (let angle = -105; angle <= 105; angle += 5) {
+    const steps = Math.max(1, Math.ceil(maxAngle / 5))
+    for (let step = -steps; step <= steps; step++) {
+      const angle = step * maxAngle / steps
       const frame = hingeFrame(bay, leaf.sign, angle)
       for (let j = 0; j <= n; j++) {
         const d = leaf.width * (j / n)
@@ -325,12 +404,12 @@ function sweepLift(f, bay, leaves) {
   return lift + .073
 }
 
-function hinge(f, bay, leaf, y, reach, face) {
+export function hinge(f, bay, leaf, y, reach, face) {
   const { sign, angle } = leaf
   const local = hingeFrame(bay, sign, angle)
   const rise = d => y + d * bay.slope
   const pivot = local.pos(0, y)
-  const mount = bay.frame.pos(sign === 1 ? jamb / 2 - .012 : bay.span - jamb / 2 + .012, y - .056)
+  const mount = bay.frame.pos(sign === 1 ? bay.a.size / 2 - .012 : bay.span - bay.b.size / 2 + .012, y - .056)
   const bracket = f.beam('hinge-bracket', mount, local.pos(0, y - .056), .028, .034, iron, 'metal')
   const pin = f.tube('hinge-pin', [local.pos(0, y - .073), local.pos(0, y + .064)], .011, iron)
   const barrel = f.tube('hinge-barrel', [local.pos(0, y - .043), local.pos(0, y + .043)],
@@ -353,13 +432,34 @@ function hinge(f, bay, leaf, y, reach, face) {
   return pin.id
 }
 
-function emitLeaf(f, o, bay, leaf, lift) {
-  const { id, width, angle, sign } = leaf
-  const local = hingeFrame(bay, sign, angle)
-  const grade = d => leafGrade(bay, sign, d) + lift
-  const pos = (d, offset = 0, z = 0) => local.pos(sign * d, grade(d) + offset, z)
+function paddockLeaf(f, o, leaf, local, pos) {
+  const start = .027, stile = Math.min(.089, (leaf.width - start) * .19)
+  const a = start + stile / 2, b = leaf.width - stile / 2
+  const low = o.height * .114, high = o.height * .858
+  for (const x of [a, b]) {
+    f.beam('gate-stile', pos(x, .015), pos(x, o.height - .027), stile, .074, chestnut, 'wood', local.tangent)
+  }
+  for (let i = 0; i < o.rows; i++) {
+    const y = mix(low, high, i / (o.rows - 1))
+    f.beam('gate-rail', pos(a, y), pos(b, y), Math.min(.094, o.height * .092), .061, fir)
+  }
+  // Opposite faces of the horizontal rails carry the two diagonals.
+  const brace = Math.min(.074, (b - a) * .22)
+  for (const side of [-1, 1]) {
+    const z = side * .043
+    f.beam('gate-brace', pos(a, side > 0 ? low : high, z), pos(b, side > 0 ? high : low, z),
+      brace, .03, chestnut)
+    if (!f.low) {
+      const y = side > 0 ? high : low
+      f.tube('brace-bolt', [pos(b, y, -.062), pos(b, y, .062)], .011, iron, 'metal', 6)
+    }
+  }
+  return {low, high, face: .035}
+}
+
+function timberLeaf(f, o, leaf, local, pos, grade) {
+  const { id, width, sign } = leaf
   const h = o.height
-  const first = f.plan.parts.length
   const start = .027, stile = Math.min(.075, (width - start) * .19)
   const low = h * .21, high = h * .76
   for (const d of [start + stile / 2, width - stile / 2]) {
@@ -381,6 +481,16 @@ function emitLeaf(f, o, bay, leaf, lift) {
     x => grade(x * sign) + h - .016 + crown(x * sign), id, true)
   const section = (max - min + o.gap) / palings.length - o.gap
   const face = o.style === 'stake' ? .009 + section * .953 : .038
+  return { low, high, face }
+}
+
+function emitLeaf(f, o, bay, leaf, lift, emitLeafFrame) {
+  const { id, width, angle, sign } = leaf
+  const local = hingeFrame(bay, sign, angle)
+  const grade = d => leafGrade(bay, sign, d) + lift
+  const pos = (d, offset = 0, z = 0) => local.pos(sign * d, grade(d) + offset, z)
+  const h = o.height, first = f.plan.parts.length
+  const {low, high, face} = emitLeafFrame(f, o, leaf, local, pos, grade)
   const reach = Math.min(.51, .54 * width)
   const pins = [low, high].map(rise => hinge(f, bay, leaf, grade(0) + rise, reach, face))
 
@@ -408,28 +518,30 @@ function emitLeaf(f, o, bay, leaf, lift) {
 }
 
 export function gateClearWidth(gateWidth, leafWidth, leaves) {
+  const reveal = leaves.length === 2 ? .022 : .028
+  const offset = (gateWidth - reveal) / leaves.length - leafWidth
   let occupied = 0
   for (let i = 0; i < leaves.length; i++) {
     const angle = toRadians(leaves[i].angle)
-    occupied += pivotOffset + Math.max(.028,
+    occupied += offset + Math.max(.028,
       leafWidth * Math.cos(angle) + .065 * Math.abs(Math.sin(angle)))
   }
-  const gap = gateWidth - occupied - (leaves.length === 2 ? .022 : .028)
+  const gap = gateWidth - occupied - reveal
   return gap < 1e-6 ? 0 : gap
 }
 
-function emitGate(f, o, bay, opening) {
+export function emitGate(f, o, bay, opening, emitLeafFrame = timberLeaf) {
   const n = o.gate === 'double' ? 2 : 1
-  const width = (o.gateWidth - n * pivotOffset - (n === 2 ? .022 : .028)) / n
+  const width = (o.gateWidth - n * (bay.pivotOffset ?? pivotOffset) - (n === 2 ? .022 : .028)) / n
   const leaves = Array.from({ length: n }, (_, i) => ({
     id: 'leaf-' + i, sign: i === 0 ? 1 : -1,
     angle: i === 0 ? o.gateAngle : o.secondAngle, width
   }))
   const lift = sweepLift(f, bay, leaves)
-  const built = leaves.map(leaf => emitLeaf(f, o, bay, leaf, lift))
-  for (const p of [bay.a, bay.b]) p.topY = p.groundY + lift + o.height + .079
+  const built = leaves.map(leaf => emitLeaf(f, o, bay, leaf, lift, emitLeafFrame))
+  for (const p of [bay.a, bay.b]) p.topY = Math.max(p.topY ?? -Infinity, p.groundY + lift + o.height + .079)
   if (n === 1) {
-    const p = bay.span - jamb / 2
+    const p = bay.span - bay.b.size / 2
     const y = built[0].tip.y + .52 * o.height
     f.beam('keeper', bay.frame.pos(p - .017, y, .04), bay.frame.pos(p + .013, y, .04),
       .087, .054, iron, 'metal')
@@ -441,14 +553,15 @@ function emitGate(f, o, bay, opening) {
   return {
     id: 'gate-0', at: opening.at, requestedAt: o.gateAt ?? f.plan.axisLength / 2,
     width: o.gateWidth, position, direction, mode: o.gate, leaves: built,
-    posts: [bay.a.id, bay.b.id], clearWidth, lift
+    posts: [bay.a.id, bay.b.id], clearWidth, lift,
+    ...(bay.maxAngle != null ? {maxAngle: bay.maxAngle} : {})
   }
 }
 
 // Measure the assembled leaf edges against the same sampling function as
 // the planner. Include the infill corners between the sweep's radial samples.
-function measureClearance(group, plan, ground) {
-  const meshes = new Map(group.children.map(m => [m.material.name, m.geometry]))
+export function measureClearance(group, plan, ground) {
+  const meshes = new Map(group.children.map(m => [m.name, m]))
   const parts = new Map(plan.parts.map(p => [p.id, p]))
   for (const gate of plan.gates) {
     // Board edges are shared by several triangles, often with duplicate
@@ -456,12 +569,12 @@ function measureClearance(group, plan, ground) {
     const columns = new Map()
     for (const leaf of gate.leaves) for (const id of leaf.partIds) {
       const part = parts.get(id)
-      const g = meshes.get(part.material)
+      const {geometry: g, position: origin} = meshes.get(part.material)
       const position = g.attributes.position
       const end = (part.triangleStart + part.triangleCount) * 3
       for (let i = part.triangleStart * 3; i < end; i++) {
         const k = g.index.array[i]
-        const x = position.getX(k), z = position.getZ(k), y = position.getY(k)
+        const x = position.getX(k) + origin.x, z = position.getZ(k) + origin.z, y = position.getY(k) + origin.y
         let row = columns.get(x)
         if (!row) columns.set(x, row = new Map())
         if (y < (row.get(z) ?? Infinity)) row.set(z, y)
@@ -475,29 +588,40 @@ function measureClearance(group, plan, ground) {
   }
 }
 
-export function build(kind, points, options = {}, heightAt = () => 0) {
-  const o = settings(options)
+export function compileFence(kind, points, o, heightAt, profile) {
   const ground = (x, z) => {
     const y = heightAt(x, z)
     if (!Number.isFinite(y)) throw new TypeError('heightAt must return a finite local elevation.')
     return y
   }
-  const route = prepare(points, o, ground)
+  const route = prepare(points, o, ground, profile)
   // The workshop compiler receives world coordinates. Its identity axis avoids
   // imposing one orientation on a path with several distinct fence returns.
   const f = workshop(kind, [{x: -1, z: 0}, {x: 1, z: 0}], o, ground)
   const { plan } = f
   Object.assign(plan, {
     anchors: route.anchors, closed: route.closed, axisLength: route.length, settings: o,
-    posts: [], bays: [], gates: [], fasteners: [], width: jamb
+    posts: [], bays: [], gates: [], fasteners: [], width: profile.jamb
   })
+  if (profile.courseHeight !== undefined) plan.courseHeight = profile.courseHeight
   for (const bay of route.bays) {
-    if (bay.gate) plan.gates.push(emitGate(f, o, bay, route.gate))
-    else plan.bays.push(emitBay(f, o, bay))
+    if (bay.gate) plan.gates.push(emitGate(f, o, bay, route.gate, profile.emitLeafFrame))
+    else plan.bays.push(profile.emitBay(f, o, bay))
   }
-  for (const post of route.posts) plan.posts.push(emitPost(f, post))
+  for (const post of route.posts) plan.posts.push(profile.emitPost(f, post, o))
   if (route.gate && !plan.gates.length) throw new RangeError('Gate could not be positioned on this path.')
   const result = f.finish()
   measureClearance(result.group, plan, ground)
   return result
+}
+
+export function build(kind, points, options = {}, heightAt = () => 0) {
+  const o = settings(options)
+  if (o.style === 'paddock') return compileFence(kind, points, o, heightAt, {
+    regular: true, jamb: .17, postSize: .152, minBay: .31,
+    emitPost, emitBay: paddockBay, emitLeafFrame: paddockLeaf
+  })
+  return compileFence(kind, points, o, heightAt, {
+    jamb: .15, postSize: .108, minBay: .24, emitPost, emitBay
+  })
 }

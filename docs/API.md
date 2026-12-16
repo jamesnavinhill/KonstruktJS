@@ -11,6 +11,7 @@ All distances are in metres. The path lies in the XZ plane and Y points up. With
 - [Wildwood and living willow](wildwood.md)
 - [Crossings, landings and rope rails](crossings.md)
 - [Stonecraft and courtyard walls](stonecraft.md)
+- [Terrace stairs, gates, arcades and rotundas](stonecraft.md#terraces-and-openings)
 - [Hillside gates](yardFence.md) and [vineyard supports](vines.md)
 - [Swimming pools and rolling covers](pool.md)
 - [Garden structures, furniture, play and household fixtures](workshop.md)
@@ -19,7 +20,7 @@ All distances are in metres. The path lies in the XZ plane and Y points up. With
 
 ## Rendering
 
-Meshes use Three.js buffer geometry, linear vertex colours and standard materials. The studio and the two gardens use WebGL 2. Open the [WebGPU example](https://maxliebscher.github.io/KonstruktJS/example.html?backend=gpu) for the same pergola in WebGPURenderer. That renderer can fall back to WebGL 2. The label shows the active backend. Studio water and the garden stream are separate WebGL shaders.
+Meshes use Three.js buffer geometry, linear vertex colours and standard materials. The studio and the three gardens use WebGL 2. Open the [WebGPU example](https://maxliebscher.github.io/KonstruktJS/example.html?backend=gpu) for the same pergola in WebGPURenderer. That renderer can fall back to WebGL 2. The label shows the active backend. Studio water and the garden stream are separate WebGL shaders.
 
 ## Build a structure
 
@@ -145,7 +146,7 @@ const fence = buildStructure('picket', [{x:0,z:0},{x:10,z:0}], {
 
 Use `spanBetween(kind, start, end, options?)` to fit a bridge between two aligned sockets. Use `approachTo(kind, slot, run, options?)` to fit a ladder, climbing net or slide to one of them. Both return a reusable `{ kind, points, options }` recipe in the local frame. [Assembly example and dimension limits](workshop.md#play)
 
-Call `createGateRig(model)` on a single or double `yardFence` gate to drive its hinge groups without rebuilding. [Gate controls and ownership](yardFence.md)
+Call `createGateRig(model)` on a single or double `yardFence`, `estateFence` or `gardenPortal` gate to drive its hinge groups without rebuilding. [Gate controls and ownership](yardFence.md)
 
 For repeated placement, `prepareStructure(kind, points, options?, sampleGround?)` creates a reusable prototype. Its `instantiate(placements, detail?)` method accepts an array of `{ id, matrix }` records and builds a group of instanced meshes. A standalone plan can be queried with `describePlacement(plan, matrix?, include?)`. [Placement API and local terrain projection](placement.md)
 

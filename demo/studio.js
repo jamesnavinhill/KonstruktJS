@@ -2,6 +2,7 @@ import {axisLimits} from '../src/index.js'
 import {attachIcons} from './icons.js'
 import {makeViewer} from './viewer.js'
 import {catalog,example,visible} from './catalog.js'
+import {presets} from './presets.js'
 import {pathEditor} from './editor.js'
 import {exportGlb} from './export.js'
 
@@ -46,7 +47,7 @@ function metrics(m) {
 const finishes={natural:'Natural',honey:'Honey',smoked:'Smoked',wire:'Wireframe'}
 const slopeField={key:'slope',label:'Terrain slope',min:-14,max:18,step:.5,unit:'%'}
 function recover() {
-  const state=example(params.get('kind'))
+  const state=example(params.get('kind'),params.get('preset'))
   if(!params.has('recipe'))return state
   const data=JSON.parse(params.get('recipe'))
   if(!Array.isArray(data.points)||data.points.length>1200||data.points.length<2)
@@ -65,10 +66,19 @@ function recover() {
   }
   return state
 }
+function matchPreset(recipe) {
+  const json=JSON.stringify(recipe)
+  for(const [id] of presets[recipe.kind]??[['original']]) {
+    if(json===JSON.stringify(example(recipe.kind,id)))return id
+  }
+  return 'custom'
+}
 function asLink(recipe,viewer) {
   const url=new URL(location.pathname,location.href)
   url.searchParams.set('kind',recipe.kind)
-  if(JSON.stringify(recipe)!==JSON.stringify(example(recipe.kind)))url.searchParams.set('recipe',JSON.stringify(recipe))
+  const id=matchPreset(recipe)
+  if(id==='custom')url.searchParams.set('recipe',JSON.stringify(recipe))
+  else if(id!=='original')url.searchParams.set('preset',id)
   if(viewer.style!=='natural')url.searchParams.set('style',viewer.style)
   if(!viewer.garden)url.searchParams.set('garden','off')
   return url.href
@@ -106,8 +116,16 @@ async function start() {
       const {plan}=model
       if(!plate)listParts(plan)
       let summary=''
+      if(plan.rotunda)summary=plan.columns.length+' columns · '+plan.connectors[0].width.toFixed(2)+' m clear at entrance'
+      if(plan.arches)summary=plan.arches.length+(plan.arches.length===1?' arch':' arches')+' · '+(plan.sill?'Raised sill':'Open at ground level')
+      if(plan.stair)summary=plan.stair.steps+' steps · '+(plan.stair.riser*100).toFixed(1)+' cm per rise'
+      if(plan.niches&&!plan.portal)summary=plan.sections.length+(plan.sections.length===1?' bay':' bays')+' · '+(plan.buttresses.length||'no')+(plan.buttresses.length===1?' buttress':' buttresses')
+      if(plan.portal)summary=plan.portal.width.toFixed(2)+' m span · '+(plan.portal.crownY-plan.portal.sillY).toFixed(2)+' m at crown'
       if(plan.pool)summary=plan.pool.volume.toFixed(1)+' m³ · '+plan.pool.area.toFixed(1)+' m² water surface'
-      if(next.kind==='yardFence'&&plan.gates[0])summary='Clear opening '+plan.gates[0].clearWidth.toFixed(2)+' m'
+      if(plan.gates?.[0]?.leaves?.length) {
+        const gate=plan.gates[0]
+        summary=gate.width.toFixed(2)+' m between jambs · '+(gate.clearWidth<.001?'Closed':gate.clearWidth.toFixed(2)+' m clear')
+      }
       if(next.kind==='courtWall')summary=plan.sections.length+(plan.sections.length===1?' panel':' panels')+' · two ground profiles'
       if(next.kind==='wireTrellis'&&next.options.mount==='wall')summary='The display wall is excluded from the GLB.'
       if(next.kind==='hillside')summary=plan.sections.map(s=>s.profileId==='stairs'?s.steps+' steps':title(s.profileId)).join(' → ')
@@ -117,6 +135,7 @@ async function start() {
       $('summary').hidden=!summary
       $('summary').textContent=summary
       recipe=structuredClone(next)
+      if($('preset'))$('preset').value=matchPreset(recipe)
       status('')
       document.body.dataset.kind=recipe.kind
       syncLink()
@@ -126,16 +145,16 @@ async function start() {
       return false
     }
   }
-  function select(kind,mode='design') {
-    if(!commit(example(kind),true))return false
+  function select(kind,mode='design',preset) {
+    if(!commit(example(kind,preset),true))return false
     if(mode!=='design')viewer.frame(mode)
     if(!plate)show()
     return true
   }
   if(plate) {
     window.viewer=viewer
-    window.select=(kind,mode)=>{if(!select(kind,mode))throw new Error($('status').textContent)}
-    window.select(params.get('kind'),params.get('view')??'design')
+    window.select=(kind,mode,preset)=>{if(!select(kind,mode,preset))throw new Error($('status').textContent)}
+    window.select(params.get('kind'),params.get('view')??'design',params.get('preset'))
     return
   }
   const toggleGarden=()=>{
@@ -146,8 +165,16 @@ async function start() {
   const aliases={
     deadHedge:'brush fence brushwood benjeshecke totholz reisig prunings',wattle:'flechtzaun willow woven',
     livingWillow:'weiden weide willow living',hurdle:'hazel haselnuss',fascine:'faschine brush bundle',
-    yardFence:'picket garden gate zaun hoftor gartenpforte lattenzaun staketenzaun',picket:'garden gate garden fence',
-    courtWall:'mauer plaster sandstone retaining',dryStone:'trockenmauer drystone',boulders:'rock stones felsen',
+    estateFence:'wrought iron villa gate masonry ironwork zaun hoftor schmiedeeisen eisentor gartenzaun schmiedezaun sockel gründerzeit',
+    rotunda:'monopteros temple lookout belvedere rundtempel tempel säulen kolonnade pavillon',
+    arcade:'arcades laubengang arkaden rundbogen torbogen spitzbogen ruin ruine ruinenmauer gothic arch arches',
+    gardenPortal:'dresden loschwitz torbogen pforte gartentor arch door gate wicket ironwork',
+    vineyardWall:'hangmauer stützmauer stuetzmauer weinberg elberadweg dresden terrace sandstone retaining arch buttress',
+    balustrade:'baluster parapet stone terrace railing brüstung sandstein geländer',
+    terraceStairs:'freitreppe treppe sandstein aufgang wing walls steps stairs terrace stairway retaining',
+    terraceRail:'lattenzaun kreuzzaun jägerzaun jaegerzaun lattice iron pipe metal railing geländer ufer handrail',
+    yardFence:'paddock round pen koppel pferdezaun roundpen pferdekoppel picket garden gate zaun hoftor gartenpforte lattenzaun staketenzaun',picket:'garden gate garden fence',
+    courtWall:'mauer plaster sandstone retaining brick ziegel ziegelmauer backstein dachziegel klinker tile',dryStone:'trockenmauer drystone',boulders:'rock stones felsen',
     ropeRail:'geländer railing net',archBridge:'brücke bridge holzbrücke',suspensionBridge:'hängebrücke rope bridge',
     playTower:'spielplatz tower playground',slide:'rutsche playground',ladder:'leiter playground',climbingNet:'netz playground',
     roseArch:'rosenbogen',vineArbor:'laubengang weinreben',wireTrellis:'spalier rankhilfe',raisedBed:'hochbeet',
@@ -159,7 +186,7 @@ async function start() {
     target.replaceChildren()
     for(const entry of catalog) {
       if(filter&&entry.family!==filter)continue
-      const haystack=[entry.name,entry.kind,entry.family,aliases[entry.kind]??''].join(' ').toLowerCase()
+      const haystack=[entry.name,entry.kind,entry.family,aliases[entry.kind]??'',...(presets[entry.kind]??[]).map(row=>row[1])].join(' ').toLowerCase()
       if(!query.trim().toLowerCase().split(/\s+/).every(word=>haystack.includes(word)))continue
       const btn=document.createElement('button')
       btn.className='card'
@@ -190,12 +217,31 @@ async function start() {
   function settings(advanced) {
     const fields=[...selected(recipe.kind).fields]
     const axis=axisLimits(recipe.kind)
-    if(axis)fields.unshift({key:'axis',label:['parasol','rainBarrel'].includes(recipe.kind)?'Diameter':'Length',min:axis[0],max:axis[1],step:.01,unit:'m'})
+    if(axis&&recipe.kind!=='rotunda')fields.unshift({key:'axis',label:['parasol','rainBarrel'].includes(recipe.kind)?'Diameter':'Length',min:axis[0],max:axis[1],step:.01,unit:'m'})
     const box=$('settings')
     const details=document.createElement('details')
     details.open=advanced
     details.innerHTML='<summary>Construction details</summary>'
     box.replaceChildren()
+    const variants=presets[recipe.kind]
+    if(variants) {
+      const row=document.createElement('label')
+      row.className='row preset'
+      const menu=document.createElement('select')
+      menu.id='preset'
+      menu.setAttribute('aria-label','Preset')
+      for(const [key,name] of variants)menu.add(new Option(name,key))
+      const custom=new Option('Custom','custom')
+      custom.disabled=true
+      menu.add(custom)
+      menu.value=matchPreset(recipe)
+      menu.onchange=()=>{
+        if(commit(example(recipe.kind,menu.value),true))show()
+        else menu.value=matchPreset(recipe)
+      }
+      row.append('Preset',menu)
+      box.append(row)
+    }
     const draft=structuredClone(recipe)
     function add(field,target) {
       const {key,label,values,min,max,step,unit}=field
@@ -216,7 +262,7 @@ async function start() {
         }
         clearTimeout(timeout)
         const rebuild=()=>{
-          if(!commit(draft,key==='axis'||key==='width')) {
+          if(!commit(draft,['axis','width','wings','rise','height','radius','roof','steps','parapet'].includes(key))) {
             if(final)settings(details.open)
           } else {
             for(const f of fields)box.querySelector('[data-key="'+f.key+'"]').hidden=!visible(f,draft.options)
@@ -237,8 +283,12 @@ async function start() {
         input.type='range'
         Object.assign(input,{min,max,step,value:valuesFor[key]})
         const write=()=>{
+          // A short return wall needs room for at least one post and cap.
+          // Keep zero directly reachable by keyboard from the minimum length.
+          if(field.minimumOn && input.valueAsNumber>0 && input.valueAsNumber<field.minimumOn)
+            input.value=input.valueAsNumber<valuesFor[key]?0:field.minimumOn
           const v=input.valueAsNumber
-          out.value=key==='progress'?Math.round(v*100)+'%':v.toFixed(step===1?0:step===.5?1:step<.01||step===.025?3:2)+(unit?' '+unit:'')
+          out.value=key==='progress'?Math.round(v*100)+'%':v.toFixed(step>=1?0:step===.5?1:step<.01||step===.025?3:2)+(unit?' '+unit:'')
           input.style.setProperty('--progress',((v-min)/(max-min)*100)+'%')
         }
         write()
@@ -328,7 +378,7 @@ async function start() {
       status('')
     } catch (e) {status(e.message,true)}
   })
-  $('edit').onclick=()=>{clearTimeout(timeout);viewer.stop();edit(recipe)}
+  $('edit').onclick=()=>{clearTimeout(timeout);viewer.stop();edit(recipe,viewer.current.plan)}
   $('code').onclick=()=>{
     viewer.stop();viewer.invalidate(true)
     $('snippet').textContent=snippet(recipe,viewer.style)

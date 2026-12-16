@@ -24,9 +24,24 @@ function add(group,geometry,material) {
   return obj
 }
 
+// Use the actual post polygon. This also follows an edited, non-circular pen.
+function pen(plan) {
+  return plan.kind==='yardFence' && plan.closed && plan.settings?.style==='paddock'
+}
+function inside(ring,x,z) {
+  let yes=false, a=ring.at(-1)
+  for(const b of ring) {
+    if((a.z>z)!==(b.z>z) && x<(b.x-a.x)*(z-a.z)/(b.z-a.z)+a.x)yes=!yes
+    a=b
+  }
+  return yes
+}
+
 // A cut through the soil keeps the boundaries legible even at a very low angle.
 function soil(group,cx,cz,w,d,heightAt,depth,green,plan) {
-  const nx=Math.ceil(w*16),nz=Math.ceil(d*16),rand=random(642)
+  const density=plan.pool?16:Math.min(16,Math.sqrt(84000/(w*d)),420/Math.max(w,d))
+  const nx=Math.ceil(w*density),nz=Math.ceil(d*density),rand=random(642)
+  const arena=green&&pen(plan),sand=new T.Color(0xc0a37c)
   const geo=new T.PlaneGeometry(w,d,nx,nz).rotateX(-Math.PI/2).translate(cx,0,cz)
   const pos=geo.attributes.position,colors=[],c=new T.Color(),rim=[]
   const a=new T.Color(green?0x54642b:0xe6ddc9),b=new T.Color(green?0x9ca74e:0xf3eddf)
@@ -34,6 +49,7 @@ function soil(group,cx,cz,w,d,heightAt,depth,green,plan) {
     const x=pos.getX(i),z=pos.getZ(i)
     pos.setY(i,heightAt(x,z)-.009)
     c.copy(a).lerp(b,.38+.32*field(x,z)+.30*(rand()-.5))
+    if(arena&&inside(plan.posts,x,z))c.copy(sand).multiplyScalar(.96+.085*field(x,z)+.13*(rand()-.5))
     colors.push(c.r,c.g,c.b)
   }
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
@@ -114,7 +130,9 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
     ['boardwalk','stairs','paving','stoneStairs','hedge','platform','ramp','hillside','stepping','edging'].includes(kind)?o.width/2:
     ['worm','stake','hybrid'].includes(kind)?.81:.15
   const edge=kind==='pergola'?.02:kind==='stepping'?.035:.12
-  const clear=(x,z)=>kind==='wall' && plan.opening && Math.abs(x-cx)<plan.opening.width/2+.1 ||
+  const arena=pen(plan)
+  const entrance=plan.closed?null:plan.opening??plan.gates?.find(g=>g.leaves)
+  const clear=(x,z)=>arena&&inside(plan.posts,x,z) || entrance && Math.abs((x-entrance.position.x)*entrance.direction.z-(z-entrance.position.z)*entrance.direction.x)<entrance.width/2+.12 ||
     kind==='picket' && o.gate && Math.abs(x-cx)<o.gateWidth/2+.2
   function plant(name,x,z,scale,angle=rand()*Math.PI*2,lift=0) {
     if(!plantModels.has(name))return
@@ -143,7 +161,7 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
   }
   // A pool is a rectangle, even at the short ends. A capsule around its
   // centreline would leave two bare semicircles in the surrounding turf.
-  const clearance=plan.pool?((x,z)=>{
+  const clearance=plan.rotunda?((x,z)=>Math.hypot(x-plan.rotunda.center.x,z-plan.rotunda.center.z)-plan.rotunda.outerRadius+half):plan.pool?((x,z)=>{
     const [a,b]=points,{length,width,copingWidth}=plan.pool
     const u=(b.x-a.x)/length,v=(b.z-a.z)/length
     const along=Math.abs((x-a.x)*u+(z-a.z)*v-length/2)-length/2
@@ -151,7 +169,7 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
     return half+Math.max(along,across)-copingWidth
   }):((x,z)=>alongPath(points,x,z))
   const sample=()=>[cx+(rand()-.5)*(w-.055),cz+(rand()-.5)*(d-.055)]
-  const lowBorder=['wattle','hurdle','deadHedge','livingWillow','fascine','steppingLogs','ropeRail','boulders','dryStone','polygonal','gabion','hedge','pool','poolCoping','bench','lounge','ladder','climbingNet','sandbox','balanceBeam','slide','table','raisedBed','planter','yardFence','rainBarrel','compostBin','courtWall','wireTrellis','bedEdge'].includes(kind)
+  const lowBorder=['rotunda','wattle','hurdle','deadHedge','livingWillow','fascine','steppingLogs','ropeRail','boulders','dryStone','polygonal','gabion','hedge','pool','poolCoping','bench','lounge','ladder','climbingNet','sandbox','balanceBeam','slide','table','raisedBed','planter','yardFence','rainBarrel','compostBin','courtWall','arcade','vineyardWall','gardenPortal','balustrade','estateFence','terraceRail','wireTrellis','bedEdge'].includes(kind)
   const patches=[]
   if(kind==='pergola'&&points.length===2&&points[0].z===0)for(const p of plan.parts.filter(p=>p.art==='pfosten'))patches.push([p.x,p.z+Math.sign(p.z)*.46])
   for(let i=0;i<65 && patches.length<15;i++) {
@@ -177,6 +195,31 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
       if((lowBorder&&pz>cz)||(['edging','bedEdge'].includes(kind)&&pz>cz-.25) || clear(px,pz) || Math.abs(px-cx)>w/2-.12||Math.abs(pz-cz)>d/2-.1||clearance(px,pz)<half+.18)continue
       const name=i<2?'lavender':i<12?'oxeyeDaisy':j%3?'cornflower':'poppy'
       plant(name,px,pz,(.68+rand()*.52)*(back?1.26:1))
+    }
+  }
+  if(kind==='gardenPortal'||kind==='vineyardWall') {
+    // Add small clusters on the public-facing side. Keep the entrance, sill
+    // and buttress toes clear. All vegetation belongs to the removable lot.
+    for(const segment of plan.sections) {
+      const samples=segment[plan.side].samples
+      for(const f of [.22,.76]) {
+        const i=Math.round((samples.length-1)*f)
+        if(i<1||i>=samples.length-1)continue
+        const a=samples[i-1],b=samples[i+1],q=samples[i]
+        const angle=Math.atan2(b.z-a.z,b.x-a.x)
+        const sign=plan.side==='right'?1:-1
+        const offset=plan.buttresses.length?.37:.16
+        const x=q.x-sign*Math.sin(angle)*offset,z=q.z+sign*Math.cos(angle)*offset
+        if(clear(x,z)||Math.abs(x-cx)>w/2-.29||Math.abs(z-cz)>d/2-.24)continue
+        if(entrance && Math.hypot(x-entrance.position.x,z-entrance.position.z)<entrance.width/2+.63)continue
+        plant(f<.5?'bracken':'lavender',x,z,f<.5?.6:1.04)
+        if(kind==='gardenPortal' && f<.5 && segment.index===0)
+          plant('climbingRose',x,z,Math.min(.99,o.height*.31),-angle)
+        for(let j=0;j<5;j++) {
+          const s=.54*(rand()-.5)
+          plant(j%2?'cornflower':'oxeyeDaisy',x+s*Math.cos(angle),z+s*Math.sin(angle),.58+rand()*.32)
+        }
+      }
     }
   }
   if(kind==='pergola' && points.length===2 && o.trellis!=='none' && Math.abs(recipe.slope)<3) {
@@ -210,10 +253,23 @@ export function garden(build,recipe,heightAt,green) {
   const groundCorners=[-1,1].flatMap(i=>[-1,1].map(j=>heightAt(centre.x+i*w/2,centre.z+j*d/2)))
   const depth=Math.min(bounds.min.y-.025,Math.min(...groundCorners)-(green?.53:.23))
   if(!plan.pool||green)soil(group,centre.x,centre.z,w,d,heightAt,depth,green,plan)
-  if(green && recipe.kind==='wall' && plan.opening?.width>=.65 && recipe.points.length===2 && recipe.points[0].z===recipe.points[1].z) {
-    const path=[{x:centre.x,z:centre.z-d/2+.1},{x:centre.x,z:centre.z+d/2-.1}]
-    const paving=buildStructure('paving',path,{width:plan.opening.width*.8,slabLength:.58,rows:2},heightAt)
-    for (const mesh of [...paving.group.children]) group.add(mesh)
+  const gate=plan.opening??plan.gates?.find(g=>g.leaves)
+  if(green && !plan.closed && gate?.width>=.65) {
+    // Clip the garden path with its full width to the edges of the soil block.
+    // The local threshold and its normal also work on bent and rotated walls.
+    const {position:p,direction:n}=gate
+    const width=Math.min(3.8,gate.width*.89)
+    const reach=sign=>{
+      const along=(x,c,dir,depth,border)=>Math.abs(dir)<1e-8?Infinity:
+        (depth/2-border-.07-Math.sign(dir)*sign*(x-c))/Math.abs(dir)
+      return Math.min(along(p.x,centre.x,n.x,w,Math.abs(n.z)*width/2),along(p.z,centre.z,n.z,d,Math.abs(n.x)*width/2))
+    }
+    const a=reach(-1),b=reach(1)
+    if(a>.26&&b>.26&&a+b<100) {
+      const path=[-a,b].map(t=>({x:p.x+t*n.x,z:p.z+t*n.z}))
+      const paving=buildStructure('paving',path,{width,slabLength:.51,rows:Math.max(2,Math.round(width/.46))},heightAt)
+      for (const mesh of [...paving.group.children]) group.add(mesh)
+    }
   }
   if(green && recipe.kind==='pergola' && recipe.points.length===2) {
     const paving=buildStructure('paving',recipe.points,{width:recipe.options.width*.71,slabLength:.68,rows:3},heightAt)

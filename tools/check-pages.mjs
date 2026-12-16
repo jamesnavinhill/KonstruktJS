@@ -30,7 +30,8 @@ try {
   assert.equal((await fetch(new URL('/',url))).status,404)
   console.log(targets.size,'README destinations under',mount)
   browser=await chromium.launch({channel:'chrome',args:['--enable-gpu']})
-  const page=await browser.newPage({viewport:{width:1366,height:800}})
+  const context=await browser.newContext({viewport:{width:1366,height:800}})
+  const page=await context.newPage()
   page.setDefaultTimeout(25000)
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
@@ -102,6 +103,56 @@ try {
     }),'Tool overlap at '+width)
     if([320,390,1024].includes(width))await shot('pool-'+width)
   }
+  await page.setViewportSize({width:320,height:760})
+  await page.goto(url+'?kind=yardFence&preset=round-pen')
+  await visible('body[data-kind=yardFence]')
+  assert.ok(await page.locator('#preset').evaluate(el=>el.clientWidth>150))
+  await shot('paddock-320')
+  await page.setViewportSize({width:1280,height:800})
+  assert.equal(await page.inputValue('[aria-label=Infill]'),'paddock')
+  await page.selectOption('#preset','pasture')
+  assert.equal(new URL(page.url()).searchParams.get('preset'),'pasture')
+  await page.reload()
+  await visible('body[data-kind=yardFence]')
+  assert.equal(await page.inputValue('#preset'),'pasture')
+  await page.goto(url+'courtyard.html?site=terrace&view=passage')
+  await visible('#walkPath')
+  await page.click('#walkPath')
+  await page.waitForTimeout(475)
+  assert.equal(await page.getAttribute('#walkPath','aria-pressed'),'true')
+  await page.click('#walkPath')
+  await idle()
+  // Follow every distinct garden recipe, including its non-default seed.
+  for(const [id,kind] of [['passage','gardenPortal'],['site','vineyardWall'],['cloister','arcade'],['walk','terraceStairs'],['temple','rotunda']]) {
+    await page.click('[data-id='+id+']')
+    const href=new URL(await page.getAttribute('#openModel','href'),page.url())
+    assert.equal(href.searchParams.get('kind'),kind)
+    const {options}=JSON.parse(href.searchParams.get('recipe'))
+    if(id==='temple')await page.click('#openModel')
+    else {
+      const probe=await context.newPage()
+      probe.on('pageerror',e=>errors.push(e.message))
+      try {
+        await probe.goto(href.href)
+        await probe.waitForSelector('body[data-kind='+kind+']')
+        for(const [key,value] of Object.entries(options)) {
+          const field=probe.locator('[data-key='+key+'] :is(input,select)')
+          if(typeof value==='boolean')assert.equal(await field.isChecked(),value)
+          else if(typeof value==='number')assert.ok(Math.abs(Number(await field.inputValue())-value)<1e-6,kind+' / '+key)
+          else assert.equal(await field.inputValue(),value)
+        }
+        assert.equal(await probe.textContent('#status'),'')
+        if(kind==='gardenPortal')assert.match(await probe.textContent('#summary'),/1\.81 m clear/)
+      } finally {await probe.close()}
+    }
+  }
+  await visible('body[data-kind=rotunda]')
+  assert.equal(await page.inputValue('[aria-label="Ring radius"]'),'2.12')
+  await page.click('#edit')
+  await visible('#draft')
+  assert.equal(await page.locator('#plan circle').count(),12)
+  await page.click('#cancel')
+  await idle()
   for(const pageName of ['courtyard.html?view=joint','garden.html?spot=gate']){
     await page.goto(url+pageName)
     await visible('body[data-frames]')

@@ -78,3 +78,37 @@ For an `InstancedMesh` raycast, use `row.ids[hit.instanceId]` for the plot ID. C
 | `footings`, `surfaces`, `passages`, `waterline` | Ground contacts, polygons by role, open portals and the pool boundary. Surface roles include `deck`, `planting`, `clearance`, `slide` and `climb`. |
 
 Only applicable arrays have entries. These queries are for broad-phase selection, navigation and placement. A diagonal rail's box also contains empty space. Use the actual opening, tread polygons or your own collision mesh for precise movement. Geometry, controls and saved input recipes remain local. See [the playable example assembly](../demo/playground.js) for cross-module joins.
+
+## Repeat a rotunda
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=rotunda"><img src="https://maxliebscher.github.io/KonstruktJS/docs/media/rotunda.webp" width="49%" alt="A limestone rotunda with eight columns and a copper roof"></a>
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=rotunda&amp;preset=lookout"><img src="https://maxliebscher.github.io/KonstruktJS/docs/media/rotunda-preset-lookout.webp" width="49%" alt="A six-column sandstone lookout, with three steps and a slate roof"></a>
+</p>
+
+```js
+import { Matrix4 } from 'three'
+import { prepareStructure } from 'konstruktjs'
+
+const kit = prepareStructure('rotunda', [{x: 0, z: 0}, {x: 0, z: 2}], {
+  radius: 2.25, steps: 2, columns: 8, roof: 'verdigris'
+})
+const row = kit.instantiate([-10, 0, 10].map((x, i) => ({
+  id: 'lookout-' + i,
+  matrix: new Matrix4().makeRotationY((i - 1) * .4).setPosition(x, 0, 0)
+})), 'low')
+scene.add(row.group)
+const placed = row.describe(0)
+const entrance = placed.connectors.find(c => c.id === 'entrance')
+console.log(entrance.width, placed.rotunda.steps, placed.columns, placed.guides)
+
+// On removal
+row.dispose()
+kit.dispose()
+```
+
+The entrance lies halfway between two column axes, even when the column count changes. Use `columns` for solid shaft locations and conservative radii. `connectors` mark the clear bay centres. Each column has a matching guide with three points on the shaft for climbing plants. Both detail levels preserve the footprint and anchors.
+
+The placed `rotunda` contains a transformed centre, entrance direction, up direction and step centres. Its `stepRadii` give the corresponding horizontal extents in the local deck plane. Read the `deck` and `step` polygons in `surfaces` for navigation. A single conservative collider around a circular cornice or annular step can fill its empty interior. Filter those roles when building precise movement geometry.
+
+For a vineyard wall, `crowns` contains transformed coping spans. Each garden portal reports one opening with its arch and any moving leaves. An arcade reports one opening per arch. A raised sill needs an explicit navigation decision in the host.

@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { serve } from './server.mjs'
 
 const {url,close}=await serve(0,process.argv.includes('--dist'))
-const browser=await chromium.launch()
+const browser=await chromium.launch(process.argv.includes('--chrome')?{channel:'chrome',args:['--enable-gpu']}:{})
 const dir='test-results/'
 await mkdir(dir,{recursive:true})
 const page=await browser.newPage({viewport:{width:1440,height:838},hasTouch:true})

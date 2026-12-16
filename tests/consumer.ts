@@ -47,5 +47,27 @@ prepareStructure('yardFence',path,{gate:true})
 // @ts-expect-error Rise belongs to the arch bridge
 spanBetween('suspensionBridge',a,b,{rise:.3})
 batch.dispose();yard.dispose();deck.dispose();cap.dispose();woody.dispose()
+const shrine=prepareStructure('rotunda',path,{columns:8,steps:3,roof:'verdigris'})
+const footprint:number|undefined=shrine.plan.rotunda?.outerRadius
+const placed=describePlacement(shrine.plan)
+const axis:number|undefined=placed.rotunda?.entrance.z
+const landing:number|undefined=placed.rotunda?.steps.at(-1)?.y
+const post=buildStructure('estateFence',path,{style:'scroll',gate:'double',masonry:'brick'})
+const plinth:number|undefined=post.plan.bays?.[0].plinthTop
+const opening=buildStructure('gardenPortal',path,{gate:'single',door:'green',parapet:'turned'})
+const pivot=createGateRig(opening)
+const jamb:number|undefined=opening.plan.portal?.sillY
+const wall=buildStructure('vineyardWall',path,{parapet:'lattice',niches:'each'})
+const coping:number|undefined=wall.plan.crowns?.[0].from.y
+const arcade=buildStructure('arcade',path,{shape:'pointed',condition:'ruin'})
+const offset:number|undefined=arcade.plan.arches?.[0].centerOffset
+const flight=buildStructure('terraceStairs',path,{railing:'pipe'})
+const run:number|undefined=flight.plan.stair?.run
+const postY:number|undefined=flight.plan.rails?.[0].posts[1].position.y
+// @ts-expect-error Keep a complete entrance bay on the centre axis.
+buildStructure('rotunda',path,{columns:7})
+// @ts-expect-error A recess is not a gate rig.
+createGateRig(wall)
+pivot.dispose();opening.dispose();shrine.dispose();post.dispose();arcade.dispose();flight.dispose();wall.dispose()
 model.dispose()
 finishes.dispose()

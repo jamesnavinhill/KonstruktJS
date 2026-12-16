@@ -94,6 +94,14 @@ class Batch {
     this.tri(a, c, d, tint, smooth);
   }
 
+  // Keep U parallel to the grain even on a diagonal lath or sloping rail.
+  // The cut faces still use the plane projection above.
+  boardFace(a, b, c, d, length) {
+    this.quad(a, b, c, d);
+    const w = a.distanceTo(b);
+    this.uv.set([0, w, 0, 0, length, 0, 0, w, length, 0, length, w], (this.cursor - 6) * 2);
+  }
+
   mesh() {
     const g = new BufferGeometry();
     for (const name of ['position', 'normal', 'uv', 'color']) {

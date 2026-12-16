@@ -3,6 +3,10 @@ import { build as wildwood } from './wildwood/index.js'
 import { build as stonecraft } from './stonecraft/index.js'
 import { bedEdge } from './workshop/yard.js'
 import { build as vines } from './homestead/vines.js'
+import { build as rotunda } from './stonecraft/rotunda.js'
+import { build as terraceStairs } from './stonecraft/stairs.js'
+import { build as portal } from './homestead/portal.js'
+import { build as estate } from './homestead/estate.js'
 import { build as yardFence } from './homestead/fence.js'
 import { Box3 } from 'three'
 import { axes, build as workshop } from './workshop/index.js'
@@ -14,10 +18,14 @@ import { build as stone } from './stone/index.js'
 const factories = new Map()
 for (const [factory, names] of [
   [workshop, axes],
+  [rotunda, ['rotunda']],
+  [terraceStairs, ['terraceStairs']],
+  [portal, ['gardenPortal']],
+  [estate, ['estateFence']],
   [yardFence, ['yardFence']],
   [vines, ['vineArbor','wireTrellis']],
   [bedEdge, ['bedEdge']],
-  [stonecraft, ['dryStone','gabion','boulders','polygonal','courtWall']],
+  [stonecraft, ['arcade','vineyardWall','balustrade','terraceRail','dryStone','gabion','boulders','polygonal','courtWall']],
   [wildwood, ['deadHedge','wattle','hurdle','livingWillow','fascine']],
   [crossings, ['archBridge','suspensionBridge','steppingLogs','ropeRail']],
   [timber, ['pergola','trellis','boardwalk','stairs']],
@@ -57,7 +65,8 @@ function settingsFor(kind, options) {
     if (value === undefined) continue
     if (typeof value === 'number' && !Number.isFinite(value))
       throw new TypeError('Expected a finite value for '+key+'.')
-    if (['shallowDepth','copingWidth','progress','headroom','depth','radius','ribs','bays','fill','sag','startY','endY','stoneSize','meshSize','batter','towerHeight','ropeDiameter','heightVariation','wireDiameter','standOff','capOverhang','gateAt','secondAngle','width','height','bay','spacing','gap','plankWidth','targetRiser','postWidth','picketWidth',
+    if (kind==='estateFence' && key==='plinth' && !Number.isFinite(value)) throw new TypeError('Expected a number for plinth.')
+    if (['columns','sill','wings','railBay','openingHeight','shallowDepth','copingWidth','progress','headroom','depth','radius','ribs','bays','fill','sag','startY','endY','stoneSize','meshSize','batter','towerHeight','ropeDiameter','heightVariation','wireDiameter','standOff','capOverhang','gateAt','secondAngle','width','height','bay','spacing','gap','plankWidth','targetRiser','postWidth','picketWidth',
       'blockLength','slabLength','gateWidth','diameter','courseHeight','rise','deckRise','plankGap',
       'openingWidth','lattice','plinthHeight','trellisHeight','rows','layers','railCount','steps','seed',
       'railingHeight','density','direction','transition','spread','gateAngle','sizeVariation','scatter','growth','trim'].includes(key)

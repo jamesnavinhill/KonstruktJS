@@ -4,9 +4,17 @@ import { assembler, dimension } from './solid.js';
 import { dryStone, polygonal } from './masonry.js';
 import { boulders } from './boulders.js';
 import { gabion } from './gabion.js';
+import { balustrade, parapet } from './balustrade.js';
+import { arcade } from './arcade.js';
+import { vineyardWall } from './vineyard.js';
+import { terraceRail } from './rail.js';
 import { courtWall } from './court.js';
 
 const profiles = {
+  arcade: [arcade, [0.52, 0.32, 0.95], [3.25, 1.65, 4.8]],
+  vineyardWall: [vineyardWall, [0.64, 0.40, 1.10], [2.4, 0.95, 4.2]],
+  balustrade: [balustrade, [0.34, 0.22, 0.58], [1.08, 0.68, 1.65]],
+  terraceRail: [terraceRail, [0.20, 0.20, 0.20], [1.05, 0.55, 1.65]],
   dryStone: [dryStone, [0.56, 0.30, 1.2], [1.12, 0.45, 2.2]],
   gabion: [gabion, [0.55, 0.35, 1.0], [1.0, 0.4, 1.8]],
   boulders: [boulders, [0.88, 0.30, 1.8], [0.58, 0.15, 1.4]],
@@ -29,6 +37,19 @@ export function build(kind, points, options = {}, heightAt = () => 0) {
   }
   const start = at(0);
   const builder = assembler(plan, new Vector3(start.x, ground(start), start.z));
-  generate({ plan, at, ground, member: builder.member }, options);
+  const site = { plan, at, ground, member: builder.member };
+  generate(site, options);
+  if (plan.portal) {
+    const {position, direction, width, center, springY, crownY} = plan.portal;
+    plan.opening = {position, direction, width, center, springY, crownY};
+  }
+  if (kind === 'vineyardWall' && options.parapet !== undefined && options.parapet !== 'none') {
+    const style = options.parapet;
+    const height = dimension(options.railingHeight, 1, .68, 1.5);
+    const bay = dimension(options.railBay, 2.45, 1.2, 3.8);
+    if (style === 'turned' || style === 'panel') {
+      parapet(site, {style, height, bay, width: Math.min(.34, width * .73), stone: plan.finish === 'rubble' ? 'limestone' : 'travertine', spheres: false}, plan.crowns);
+    } else terraceRail(site, {style, height, bay}, plan.crowns);
+  }
   return builder.finish();
 }

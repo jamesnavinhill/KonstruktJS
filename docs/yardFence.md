@@ -21,7 +21,7 @@ console.log(opening.clearWidth, opening.leaves.map(leaf => leaf.hinge))
 
 | Option | Meaning |
 | --- | --- |
-| `style` | `'picket'` (default), `'stake'` for round pales, or `'board'` for chamfered planks |
+| `style` | `'picket'` (default), `'stake'` for round pales, `'board'` for chamfered planks or `'paddock'` for open rails |
 | `height`, `bay`, `gap` | Height 0.7–1.8 m, target bay 1–2.8 m, clear gap 0.005–0.12 m. Defaults are 1.15, 1.8 and 0.04 m (0.012 for boards). |
 | `gate` | `'none'` (default), `'single'` for a garden wicket, or `'double'` for a driveway |
 | `gateWidth` | Clear width between jamb faces, 0.75–4.2 m. Defaults to 1.05 m for a single leaf and 2.8 m for two. |
@@ -37,7 +37,7 @@ The slope of a gate belongs to its closed pose. Rotating a leaf leaves that rake
 
 ## Moving a gate in a game
 
-`createGateRig(model)` accepts a standalone `yardFence` with a gate. It copies the root transform and splits the indexed geometry once, keeping the pins, posts and fixed brackets in place. A double gate uses at most six meshes. The host controls timing and scene attachment.
+`createGateRig(model)` accepts a standalone `yardFence`, `estateFence` or `gardenPortal` with a gate. It copies the root transform and splits the indexed geometry once, keeping the pins, posts and fixed brackets in place. A double yard gate uses at most six meshes. Masonry and parapets can add fixed batches. The host controls timing and scene attachment.
 
 ```js
 import { createGateRig } from 'konstruktjs'
@@ -58,6 +58,30 @@ rig.dispose()
 fence.dispose()
 ```
 
-`setAngles(first, second = first)` accepts absolute angles from −105° to 105°, even if the original gate was built open. It changes only the leaf transforms and pose data. Each leaf exposes `id`, `group`, `angle`, `hinge` and `tip`. For a collision segment, read the current `hinge` and `tip` in fence coordinates. Transform both by `rig.group.matrixWorld` for world coordinates after updating the world matrices. The tip record updates in place. Read `rig.clearWidth` for the projected gap at the current angles. The source plan retains the original pose.
+`setAngles(first, second = first)` accepts absolute angles up to ±105° on yard and estate fences, or ±90° inside a portal, even if the original gate was built open. It changes only the leaf transforms and pose data. Each leaf exposes `id`, `group`, `angle`, `hinge` and `tip`. For a collision segment, read the current `hinge` and `tip` in fence coordinates. Transform both by `rig.group.matrixWorld` for world coordinates after updating the world matrices. The tip record updates in place. Read `rig.clearWidth` for the projected gap at the current angles. The source plan retains the original pose.
 
 The rig owns its geometry and borrows materials from the model. Remove the rig from the scene and dispose it before disposing the source model.
+
+## Masonry and paddocks
+
+<p align="center">
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=estateFence"><img src="https://maxliebscher.github.io/KonstruktJS/docs/media/estateFence.webp" width="32%" alt="Iron scrollwork on a stone plinth with a pair of swing gates"></a>
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=estateFence&amp;preset=orchard"><img src="https://maxliebscher.github.io/KonstruktJS/docs/media/estateFence-preset-orchard.webp" width="32%" alt="Timber slats, fired brick and an orchard wicket"></a>
+  <a href="https://maxliebscher.github.io/KonstruktJS/?kind=yardFence&amp;preset=round-pen"><img src="https://maxliebscher.github.io/KonstruktJS/docs/media/yardFence-preset-round-pen.webp" width="32%" alt="Closed round pen with a braced gate"></a>
+</p>
+
+Use `estateFence` for an iron or timber boundary. Choose `style` of `'scroll'`, `'plain'` or `'timber'`, `masonry` of `'stone'`, `'brick'` or `'none'`, and `finial` of `'ball'`, `'pyramid'` or `'flat'`. Its default height is 1.65 m (1.15–2.4), plinth 0.46 m (0.18–0.65), bay 2.45 m (1.3–3.2) and bar spacing 0.15 m (0.1–0.22). Masonry steps in courses between the piers. Each masonry bay reports `plinthTop` and `courses`.
+
+The same gate controls apply. Clear widths range from 0.9 to 4.8 m and default to 1.2 for one leaf or 3.2 for two. Set `gate: 'double'` explicitly for the driveway shown in the studio.
+
+For a [round pen](https://maxliebscher.github.io/KonstruktJS/?kind=yardFence&preset=round-pen), select `yardFence` with `style: 'paddock'`. The rails replace the pickets, so `rows` (2, 3 or 4) replaces `gap`. The defaults are 3 rails, 1.35 m height and 2.4 m bay length. A single gate defaults to 1.8 m width. A closed run also has a low kickboard.
+
+```js
+const points = Array.from({length: 33}, (_, i) => {
+  const angle = 2 * Math.PI * (i % 32) / 32
+  return {x: 5.2 * Math.sin(angle), z: -5.2 * Math.cos(angle)}
+})
+const pen = buildStructure('yardFence', points, {
+  style: 'paddock', rows: 3, gate: 'single', gateWidth: 2.15
+})
+```

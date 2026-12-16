@@ -36,15 +36,23 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     colliders.push({id:p.id,role:p.role,material:p.material,matrix:transform,center:at(center),size:point(size)})
   }
   const openings=apertures(plan,m)
-  if(plan.kind==='yardFence')for(const gate of plan.gates??[]){
+  for(const gate of plan.gates??[]){
+    if(!gate.leaves)continue
     const g={...gate}
     if(g.leaves)g.leaves=g.leaves.map(l=>({...l,hinge:at(l.hinge),tip:at(l.tip)}))
     if(g.position)g.position=at(g.position)
     if(g.direction)g.direction=direction(g.direction)
-    openings.push(g)
+    if(plan.portal && openings.length) openings[0]={...openings[0],...g,position:openings[0].position,direction:openings[0].direction}
+    else openings.push(g)
   }
   return {
     ...(plan.cover ? {cover:{...plan.cover,drum:at(plan.cover.drum),tip:at(plan.cover.tip),direction:direction(plan.cover.direction)}} : {}),
+    ...(plan.rotunda ? {
+      rotunda:{...plan.rotunda,center:at(plan.rotunda.center),entrance:direction(plan.rotunda.entrance),
+        stepRadii:[...plan.rotunda.stepRadii],up:direction({x:0,y:1,z:0}),steps:plan.stepHeights.map(y=>at({...plan.rotunda.center,y}))},
+      columns:plan.columns.map(c=>({...c,position:at(c.position)}))
+    } : {}),
+    ...(plan.crowns ? {crowns:plan.crowns.map(c=>({...c,from:at(c.from),to:at(c.to)}))} : {}),
     matrix:m,colliders,openings,waterline:(plan.waterline??[]).map(at),
     connectors:(plan.connectors??[]).map(slot),
     fasteners:(plan.fasteners??[]).map(s=>s.mountPoint?{...slot(s),mountPoint:at(s.mountPoint)}:slot(s)),

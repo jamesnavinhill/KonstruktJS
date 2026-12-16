@@ -31,7 +31,7 @@ function timetable(model){
     const row=slots?.findIndex(ids=>ids.includes(p.role))
     let order
     if(plan.kind==='deadHedge')order=p.role==='stake'?along*.12:.15+.85*i/plan.parts.length
-    else if(plan.kind==='wall'||plan.kind==='dryStone'||plan.kind==='polygonal')
+    else if(['wall','dryStone','polygonal','vineyardWall','arcade','terraceStairs','rotunda','balustrade','gardenPortal'].includes(plan.kind))
       order=up*.89+along*.11
     else if(slots)order=(row<0?slots.length:row)+(['block','rubble','weaver'].includes(p.role)?up*.83+along*.16:along*.96)
     else order=.74*up+.26*along

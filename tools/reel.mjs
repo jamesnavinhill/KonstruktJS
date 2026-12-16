@@ -4,12 +4,13 @@ import {once} from 'node:events'
 import {mkdir,readFile,writeFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import {serve} from './server.mjs'
+import {kinds} from 'konstruktjs'
 
 // A matched cut connects each growing model to the same construction at
 // eye level. Each shot is sampled by elapsed time, independent of GPU speed.
 const cuts=[
  {id:'brook',secs:2.8,eye:[4.6,1.52,5.55],to:[2.76,1.53,5.03],look:[-.7,1.16,-.28],at:[-1.6,1.14,-.38],fov:51,
-   title:'KonstruktJS',caption:'65 procedural structures for Three.js',book:'Open source    /    MIT'},
+   title:'KonstruktJS',caption:kinds.length+' procedural structures for Three.js',book:'Open source    /    MIT'},
  {kind:'archBridge',secs:2.8,arc:[.92,.28,.33,.23,.96],build:true,start:.11,
    title:'Arch bridge',caption:'198 parts in three mesh batches'},
  {kind:'boardwalk',secs:2.6,arc:[-.38,.14,.67,.91,.94],bend:true,slope:9,options:{width:1.55,deckRise:.63,railStyle:'cross'},
@@ -26,6 +27,10 @@ const cuts=[
    title:'Along the hedgerow',caption:'New branches rest on the ones below'},
  {kind:'wall',secs:2.6,arc:[.50,-.22,.27,.12,1.01],build:true,start:.08,
    title:'Stone arch',caption:'Fit the courses around an opening'},
+ {id:'passage',terrace:true,secs:2.75,eye:[0,1.31,7.47],to:[0,1.27,3.98],look:[0,1.98,-3.1],at:[0,2.69,-3.8],fov:57,
+   title:'The Elbe terrace',caption:'A double gate beneath a fixed fanlight'},
+ {id:'temple',terrace:true,secs:2.25,eye:[3.58,3.38,-2.14],to:[1.15,3.09,-1.69],look:[0,3.92,-7.77],at:[0,3.84,-7.56],fov:52,
+   title:'Garden rotunda',caption:'One axis through the steps and colonnade'},
  {id:'gate',secs:2.6,eye:[15.9,1.49,.21],to:[12.00,1.61,.12],look:[12.28,1.12,-.07],at:[7.01,1.56,-.11],fov:54,
    title:'Garden gate',caption:'Two leaves on independent hinges'},
  {kind:'playTower',secs:2.25,arc:[-.78,-.32,.19,.38,1.02],build:true,start:.07,
@@ -50,7 +55,7 @@ const width=loop?864:preview?864:draft?960:1920,height=width*9/16
 const output='test-results/'
 await mkdir(output,{recursive:true})
 const name=output+'KonstruktJS'+(draft?'-draft':clean?'-clean':'')+'.mp4'
-const plan=poster?[cuts[0]]:only?only.map(n=>cuts[n-1]):loop?[0,1,3,4,6,8,9,12,13].map(i=>cuts[i]):cuts
+const plan=poster?[cuts[0]]:only?only.map(n=>cuts[n-1]):loop?[0,1,3,4,6,8,9,10,11,14,15].map(i=>cuts[i]):cuts
 const title='KonstruktJS · Procedural structures for Three.js'
 const credit=await Promise.all(['LICENSE','docs/SPLIT-RAIL-LICENSE.txt'].map(f=>readFile(f,'utf8')))
 if(args.includes('--post')){
@@ -72,13 +77,14 @@ function ff(args,buf){
 try{
   browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--force_high_performance_gpu','--disable-background-timer-throttling']})
   const pages=new Map()
-  async function get(studio){
-    if(pages.has(studio))return pages.get(studio)
+  async function get(shot){
+    const path=shot.kind?'?':shot.terrace?'courtyard.html?site=terrace&':'garden.html?'
+    if(pages.has(path))return pages.get(path)
     const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
     page.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url())})
     page.on('console',m=>{if(m.type()==='error'){errors.push(m.text());console.error(m.text().slice(0,700))}})
-    await page.goto(url+(studio?'':'garden.html')+'?plate&movie')
+    await page.goto(url+path+'plate&movie')
     await page.waitForFunction(()=>Number(document.body.dataset.frames)>0,null,{timeout:60000})
     const driver=await page.evaluate(async({width,height})=>{
       const {film}=await import('./demo/take.js')
@@ -86,8 +92,8 @@ try{
       const gl=document.querySelector('canvas').getContext('webgl2')
       return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)
     },{width,height})
-    console.log(studio?'Studio':'Garden',driver)
-    pages.set(studio,page)
+    console.log(shot.kind?'Studio':shot.terrace?'Terrace':'Garden',driver)
+    pages.set(path,page)
     return page
   }
   if(!preview&&!poster){
@@ -103,7 +109,7 @@ try{
   }
   for(const [index,s] of plan.entries()){
     if(!s)throw Error('Unknown shot')
-    const page=await get(!!s.kind)
+    const page=await get(s)
     await page.bringToFront()
     await page.evaluate(s=>window.film.select(s),s)
     const n=loop?9:Math.round(s.secs*fps)

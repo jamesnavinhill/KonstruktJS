@@ -1,3 +1,10 @@
+import { balustrades } from './balustrade.js'
+import { estate } from './estate.js'
+import { variant } from './presets.js'
+import { rotundas } from './rotunda.js'
+import { arcades } from './arcade.js'
+import { vineyard } from './vineyard.js'
+import { terraces, parapets } from './terraces.js'
 import { crossings } from './crossings.js'
 import { workshop } from './workshop.js'
 import { wildwood } from './wildwood.js'
@@ -33,7 +40,7 @@ const list=[
  ['trellis','Trellis',timber,7.2,[...panels,bay(2.4,1.6,3.2),choice('plinth','Plinth','left','left','none'),range('plinthHeight','Plinth height',.5,.45,1.15)]],
  ['paving','Paving',stone,6.4,[width(1.65,4),count('rows','Rows',3,1,8),range('slabLength','Slab length',.62,.24,1.4,.02),range('gap','Joint width',.014,.002,.06,.002)],.95],
  ['stoneStairs','Stone steps',stone,4.2,[width(1.8,4),range('rise','Rise',1.25,.25,3),count('steps','Steps',8,2,24)]],
- ['stepping','Stepping stones',stone,6.2,[width(1.12,1.6),range('spacing','Stride',.78,.45,1.6,.01),range('height','Thickness',.09,.02,.30,.01),range('scatter','Scatter',.42,0,1,.01,''),range('sizeVariation','Size variation',.38,0,1,.01,''),count('seed','Seed',1,1,100)],1.15],
+ ['stepping','Stepping stones',stone,6.2,[{...width(1.12,1.6),step:.01},range('spacing','Stride',.78,.45,1.6,.01),range('height','Thickness',.09,.02,.30,.01),range('scatter','Scatter',.42,0,1,.01,''),range('sizeVariation','Size variation',.38,0,1,.01,''),count('seed','Seed',1,1,100)],1.15],
  ['edging','Edging',stone,6,[range('width','Width',.18,.08,.4,.01),range('blockLength','Stone length',.45,.22,1.8,.01),range('height','Stone height',.23,.04,.35,.01),range('gap','Joint width',.012,.006,.06,.002)],1.25],
  ['ramp','Ramp',stone,6,[width(1.55,4),range('rise','Rise',.85,-2,2),range('slabLength','Slab length',.74,.24,1.4,.02),count('rows','Rows',2,1,6)],.65],
  ['platform','Platform',stone,4.8,[width(2.6,4),range('height','Ground clearance',.24,.03,1,.01),range('slabLength','Slab length',.74,.24,1.4,.02),count('rows','Rows',4,1,8)]],
@@ -51,25 +58,36 @@ const list=[
  ['privacy','Privacy screen',fence,6,[height(1.8),bay()]],
  ['horizontal','Horizontal rails',fence,6,[...boundary,rails]],
  ['hedge','Hedge',fence,6,[choice('species','Species','hornbeam','hornbeam','yew','boxwood','cherry-laurel'),height(1.2),width(.6,1.6,.35),range('trim','Trim',.35,0,1,.05,''),range('growth','Growth',.6,.1,1,.05,'')],.9],
- ...wildwood,...crossings,...workshop,...yardFence,...vines,...stonecraft
+ ...wildwood,...crossings,...workshop,...yardFence,...vines,...stonecraft,...terraces,...estate,...balustrades,...arcades,...rotundas,
+ ...vineyard.map(([kind,name,group,size,fields,bend])=>[
+   kind,name,group,size,[...fields.slice(0,3),parapets()[0],...fields.slice(3,8),...parapets().slice(1),...fields.slice(8)],bend
+ ])
 ]
 // Keep frequently used profiles within reach on the first strip.
-const featured=['pergola','deadHedge','archBridge','pool','playTower','courtWall','yardFence','pavilion','wattle','boardwalk','wall','skigard','stairs']
+const featured=['pergola','deadHedge','archBridge','estateFence','gardenPortal','rotunda','vineyardWall','terraceStairs','pool','arcade','balustrade','terraceRail','playTower','courtWall','yardFence','pavilion','wattle','boardwalk','wall','skigard','stairs']
 const rank=e=>featured.includes(e[0])?featured.indexOf(e[0]):featured.length
 export const catalog = list.sort((a,b)=>rank(a)-rank(b)).map(([kind,name,family,length,fields,bend=0])=>({kind,name,family,length,fields,bend}))
-export function example(kind) {
+export function example(kind,preset) {
   const entry=catalog.find(c=>c.kind===kind) ?? catalog[0]
   const {length,bend,fields}=entry
-  const points=(bend?[-1,-.5,0,.5,1]:[-1,1]).map(t=>({x:t*length/2,z:bend*(t*t-.5)}))
-  return {kind:entry.kind,points,options:Object.fromEntries(fields.map(f=>[f.key,f.value])),slope:entry.kind==='yardFence'?6:entry.kind==='courtWall'?10:entry.kind==='platform'?12:entry.kind==='hillside'?7.5:0}
+  const points=kind==='rotunda'?[{x:0,z:0},{x:0,z:length}]:(bend?[-1,-.5,0,.5,1]:[-1,1]).map(t=>({x:t*length/2,z:bend*(t*t-.5)}))
+  const slopes={vineyardWall:10,balustrade:4.5,terraceRail:8,yardFence:6,courtWall:10,platform:12,hillside:7.5}
+  return variant({kind:entry.kind,points,options:Object.fromEntries(fields.map(f=>[f.key,f.value])),slope:slopes[entry.kind]??0},preset)
 }
 export const terrain = (slope,kind) => (x,z=0) => x*slope/100+(kind==='courtWall'?z*.25:0)+(kind==='hillside'?Math.min(1.3,Math.max(0,(x+1.4)*.43)):0)
 export const visible = (field,o) => {
   if (field.key==='gateWidth'||field.key==='gateAngle') return !!o.gate&&o.gate!=='none'
+  if(field.key==='gap'&&o.style==='paddock')return false
+  if(field.key==='rows'&&['picket','stake','board','paddock'].includes(o.style))return o.style==='paddock'
+  if(field.key==='railingHeight'&&o.railing==='none')return false
+  if(field.key==='door')return o.gate!=='none'
+  if(field.key==='spacing'&&['pipe','cross','panel'].includes(o.style))return false
+  if(field.key==='finial'||field.key==='plinth')return o.masonry!=='none'
+  if((field.key==='railingHeight'||field.key==='railBay')&&'parapet' in o)return o.parapet!=='none'
   if(field.key==='progress')return o.cover==='slatted'
   if(field.key==='shallowDepth')return o.floor==='slope'
   if(field.key==='secondAngle')return o.gate==='double'
-  if(field.key==='capOverhang')return o.coping
+  if(field.key==='capOverhang'||field.key==='capStyle')return o.coping
   if(field.key==='postWidth'&&o.mount==='wall')return false
   if(field.key==='rows'&&o.infill==='net')return false
   if (['trellisHeight','lattice'].includes(field.key)) return o.trellis!=='none'

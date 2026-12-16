@@ -168,3 +168,64 @@ test('rejects unusable opening widths, invalid angles and folded paths', () => {
   assert.throws(() => model(straight, {gate: 'single', gateAt: 20}), RangeError)
 })
 
+const pen = Array.from({length: 65}, (_, i) => {
+  const a = i * Math.PI / 32 + .4
+  return {x: 5.2 * Math.sin(a), z: -5.2 * Math.cos(a)}
+})
+
+test('a painted round pen shares the seam post and rakes its boards with the slope', () => {
+  const ground = (x, z) => .18 * x + .012 * Math.cos(z)
+  for (const rows of [2, 3, 4]) {
+    const options = {style: 'paddock', height: 1.38, bay: 2.4, rows}
+    const {plan, dispose} = model(pen, options, ground)
+    assert.ok(plan.closed)
+    assert.equal(plan.posts.length, plan.bays.length)
+    assert.equal(plan.bays.at(-1).to, plan.bays[0].from)
+    assert.equal(new Set(plan.posts.map(p => p.x + '/' + p.z)).size, plan.posts.length)
+    assert.ok(plan.posts.length >= 12 && plan.posts.length <= 18)
+    assert.ok(plan.posts.every(p => Math.abs(Math.hypot(p.x, p.z) - 5.2) < .12))
+    for (const bay of plan.bays) {
+      assert.equal(bay.rails.length, rows)
+      const board = part(plan, bay.members[0])
+      assert.equal(board.role, 'kickboard')
+      assert.ok(board.from.y - board.height / 2 > ground(board.from.x, board.from.z))
+      for (const id of [...bay.rails, board.id]) {
+        const rail = part(plan, id)
+        assert.deepEqual(rail.supports, [bay.from, bay.to])
+        close((rail.to.y - rail.from.y) / horizontal(rail.from, rail.to), bay.slope)
+      }
+    }
+    dispose()
+  }
+  const open = model(straight, {style: 'paddock'})
+  assert.ok(open.plan.bays.every(bay => bay.rails.length === 3 && !bay.members.length))
+  open.dispose()
+  for (const rows of [1, 2.5, 5]) assert.throws(() => model(straight, {style: 'paddock', rows}), RangeError)
+})
+
+test('paddock rails terminate on the two jambs of a braced gate at 0 and 90 degrees', () => {
+  for (const gate of ['single', 'double']) {
+    const options = {style: 'paddock', rows: 3, height: 1.38, bay: 2.4, gate, gateWidth: 2.15}
+    const rest = model(pen, options, x => .18 * x)
+    const raised = model(pen, {...options, gateAngle: 90}, x => .18 * x)
+    const opening = raised.plan.gates[0]
+    assert.equal(rest.plan.gates[0].clearWidth, 0)
+    assert.ok(opening.clearWidth > 1.75)
+    assert.ok(opening.clearance > .04 && rest.plan.gates[0].clearance > .04)
+    assert.deepEqual(rest.plan.posts, raised.plan.posts)
+    assert.equal(raised.plan.posts.length, raised.plan.bays.length + 1)
+    for (const id of opening.posts) {
+      assert.equal(raised.plan.bays.filter(b => b.to === id || b.from === id).length, 1)
+    }
+    for (const [i, leaf] of opening.leaves.entries()) {
+      const parts = leaf.partIds.map(id => part(raised.plan, id))
+      assert.equal(parts.filter(p => p.role === 'gate-brace').length, 2)
+      assert.equal(parts.filter(p => p.role === 'gate-rail').length, 3)
+      near(leaf.hinge, rest.plan.gates[0].leaves[i].hinge)
+      close(horizontal(leaf.hinge, leaf.tip), leaf.width)
+    }
+    rest.dispose()
+    raised.dispose()
+  }
+})
+

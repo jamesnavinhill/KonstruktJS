@@ -9,10 +9,17 @@ canvas{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab}
 nav,a{display:flex;position:fixed;gap:3px;border-radius:28px;padding:5px;background:#fffcf0ea;box-shadow:0 3px 20px #0001}
 nav{bottom:22px;left:50%;transform:translateX(-50%);white-space:nowrap;max-width:95vw;overflow:auto}
 a{left:18px;top:18px;font:600 19px Georgia;letter-spacing:-.7px;padding:11px 18px;text-decoration:none;color:inherit}
+nav{box-sizing:border-box}#walkPath{min-width:86px;font-weight:600}#openModel{left:auto;right:18px;font:550 14px system-ui;letter-spacing:0;padding:13px 18px}
+@media(max-width:410px){a{left:10px;padding:10px 12px;font-size:16px}#openModel{right:10px;padding:11px 12px;font-size:12px}}
 button{color:inherit;border:0;background:transparent;padding:10px 16px;border-radius:22px;cursor:pointer;font:inherit}
 button[aria-pressed=true],button:hover{background:#234735;color:white}
 output{position:absolute;inset:48% 0 auto;text-align:center;font-size:18px}
 @media(max-width:600px){button{padding:10px 11px;font-size:12px}}
+@media(max-width:690px) and (min-height:450px){
+  nav.terrace{display:grid;grid-template-columns:repeat(4,1fr);width:min(95vw,430px);gap:2px;border-radius:24px;bottom:max(15px,env(safe-area-inset-bottom))}
+  nav.terrace button{padding:11px 2px;font-size:12px}
+  #walkPath{min-width:0}
+}
 </style>
 <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
 </head><body>

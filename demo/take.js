@@ -167,7 +167,7 @@ export function film(width,height){
     const k=travel(u)
     const img=stage?stage.render(u,t):window.takeGarden({
       id:s.id,eye:between(s.eye,s.to,k),focus:between(s.look,s.at??s.look,k),
-      fov:s.fov,time:t+(s.start??2.3),gate:s.id==='gate'?ramp((u-.04)*1.73):undefined
+      fov:s.fov,time:t+(s.start??2.3),gate:s.id==='gate'||s.id==='passage'?ramp((u-.04)*1.73):undefined
     })
     ctx.fillStyle=paper
     ctx.fillRect(0,0,1920,1080)
@@ -180,7 +180,7 @@ export function film(width,height){
       ctx.fillText('KonstruktJS',92,919)
       ctx.fillStyle='#f9e4ac'
       ctx.font='500 47px Segoe UI'
-      ctx.fillText('65 procedural structures for Three.js',99,995)
+      ctx.fillText(s.caption,99,995)
       if(mark.naturalWidth){
         ctx.fillStyle='#fffced'
         ctx.beginPath();ctx.roundRect(1664,821,162,162,34);ctx.fill()

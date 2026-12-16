@@ -12,17 +12,21 @@ const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.i
 // Batch 0 holds the fence and the fixed halves of the hinges.
 function splitPlan(model) {
   const {plan, group} = model ?? {}
-  if (plan?.kind !== 'yardFence' || !group?.isGroup || !Array.isArray(plan.parts) || plan.gates?.length !== 1)
-    throw new TypeError('Use a standalone yardFence model with a single or double gate.')
+  if (!['yardFence', 'estateFence', 'gardenPortal'].includes(plan?.kind)
+    || !group?.isGroup || !Array.isArray(plan.parts) || plan.gates?.length !== 1)
+    throw new TypeError('Use a yardFence, estateFence or gardenPortal with a single or double gate.')
   const [gate] = plan.gates
   if (!Number.isFinite(gate?.width) || gate.width <= 0 || !Array.isArray(gate.leaves)
     || ![1, 2].includes(gate.leaves.length)) throw new TypeError('Invalid gate layout.')
+  const maxAngle = gate.maxAngle ?? 105
+  if (!Number.isFinite(maxAngle) || maxAngle < 0 || maxAngle > 105) throw new RangeError('Invalid gate swing.')
   const moving = new Map()
   for (const [i, leaf] of gate.leaves.entries()) {
     if (!leaf?.id || (i && gate.leaves[0].id === leaf.id) || !point(leaf.hinge) || !point(leaf.tip) || !Number.isFinite(leaf.width)
       || leaf.width <= 0 || !Array.isArray(leaf.partIds) || !leaf.partIds.length)
       throw new TypeError('Invalid gate leaf.')
     checkAngle(leaf.angle)
+    if (Math.abs(leaf.angle) > maxAngle) throw new RangeError('Gate angle exceeds the available swing.')
     for (const id of leaf.partIds) {
       if (moving.has(id)) throw new TypeError('A gate part cannot belong to two leaves.')
       moving.set(id, i + 1)
@@ -31,7 +35,7 @@ function splitPlan(model) {
   const batches = new Map()
   for (const mesh of group.children) {
     if (!mesh.isMesh || !mesh.geometry?.index || !mesh.material?.isMaterial || batches.has(mesh.name))
-      throw new TypeError('Expected the original indexed yardFence batches.')
+      throw new TypeError('Expected the original indexed gate batches.')
     const sections = Array.from({length: 1 + gate.leaves.length}, () => [])
     batches.set(mesh.name, {mesh, sections, count: 0})
   }
@@ -50,13 +54,21 @@ function splitPlan(model) {
   for (const {mesh, count} of batches.values()) {
     if (count * 3 !== mesh.geometry.index.count) throw new TypeError('Incomplete gate triangle ranges.')
   }
-  return {gate, batches}
+  return {gate, batches, maxAngle}
 }
 
 // Each section gets compact, owned buffers. Sharing a source attribute here
 // would also share its GPU lifetime when either geometry is disposed.
 function sectionMesh(source, parts, pivot) {
   const input = source.geometry
+  const mesh = source.clone(false)
+  if (pivot) mesh.position.sub(pivot)
+  // A stone wall or an unshared timber leaf already fills its own batch.
+  // Keep the index order and copy its typed buffers directly.
+  if (parts.reduce((n, p) => n + p.triangleCount, 0) * 3 === input.index.count) {
+    mesh.geometry = input.clone()
+    return mesh
+  }
   const geometry = new BufferGeometry()
   const vertices = new Map()
   const indices = []
@@ -77,15 +89,13 @@ function sectionMesh(source, parts, pivot) {
   }
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
-  const mesh = source.clone(false)
   mesh.geometry = geometry
-  if (pivot) mesh.position.set(-pivot.x, -pivot.y, -pivot.z)
   return mesh
 }
 
 /** A local-space view of a built gate. The source owns all materials. */
 export function createGateRig(model) {
-  const {gate, batches} = splitPlan(model)
+  const {gate, batches, maxAngle} = splitPlan(model)
   const group = model.group.clone(false)
   const leaves = gate.leaves.map(({id, angle, hinge, tip}) => {
     const pivot = new Group()
@@ -125,6 +135,8 @@ export function createGateRig(model) {
     if (disposed) throw new Error('The gate rig has been disposed.')
     checkAngle(first)
     checkAngle(second)
+    if (Math.abs(first) > maxAngle || Math.abs(second) > maxAngle)
+      throw new RangeError('Gate angle exceeds the available swing.')
     if (leaves[0].angle === first && (leaves.length === 1 || leaves[1].angle === second)) return
     rotate(0, first)
     if (leaves.length === 2) rotate(1, second)

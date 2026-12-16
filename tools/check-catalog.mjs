@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile,stat } from 'node:fs/promises'
 import { buildStructure,kinds,axisLimits } from 'konstruktjs'
+import { presets } from '../demo/presets.js'
 import { catalog,example,terrain } from '../demo/catalog.js'
 
 // Check the same single-control edits a visitor can make in a fresh studio.
@@ -32,7 +33,26 @@ for(const {kind,fields} of catalog) {
       throw new Error(kind+' / '+label+' / '+e.message,{cause:e})
     } finally {model?.dispose()}
   }
+  function checkControl(field,value,label) {
+    const key=kind+' / '+label+' / '+field.key
+    if(field.values)assert.ok(field.values.includes(value),key)
+    else if(field.min!==undefined) {
+      assert.ok(value>=field.min&&value<=field.max,key)
+      const ticks=(value-field.min)/field.step
+      assert.ok(Math.abs(ticks-Math.round(ticks))<1e-6,key+' rounds on the slider')
+    } else assert.equal(typeof value,'boolean',key)
+  }
+  for(const field of fields)checkControl(field,field.value,'default')
   check(exampleInput,'default')
+  for(const [id] of presets[kind]?.slice(1)??[]) {
+    const input=example(kind,id)
+    for(const [key,value] of Object.entries(input.options)){
+      const f=fields.find(field=>field.key===key)
+      assert.ok(f,kind+' / '+id+' / unknown '+key)
+      checkControl(f,value,id)
+    }
+    check(input,id)
+  }
   for(const field of fields) {
     const values=field.values??(field.min===undefined?[!field.value]:[field.min,field.max])
     for(const v of values){

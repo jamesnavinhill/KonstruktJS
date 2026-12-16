@@ -309,7 +309,7 @@ function grow(wood, leaves, ground, random, x, z, scale, shape) {
 }
 
 /** Static, seeded woodland. The host owns the lights, frame loop and terrain. */
-export function grove(scene, ground = () => 0) {
+export function grove(scene, ground = () => 0, gardenTrees) {
   const group = new T.Group()
   group.name = 'Grove'
   const bark = barkMap(), foliage = leafMap()
@@ -331,8 +331,8 @@ export function grove(scene, ground = () => 0) {
     for (const tree of trees) grow(trunks, canopy, ground, random, ...tree)
     group.add(trunks.mesh(wood, shade), canopy.mesh(leaves, shade))
   }
-  plant([[-5.4, -3.45, .96, specimen], [5.4, 4.35, .9, specimen],
-    [-11, 8.5, 1.08, specimen], [12.6, -4.1, 1.02, specimen]], 41, true)
+  const trees=gardenTrees??[[-5.4,-3.45,.96],[5.4,4.35,.9],[-11,8.5,1.08],[12.6,-4.1,1.02]]
+  plant(trees.map(t=>[...t,specimen]),41,true)
   const random = sequence(639)
   for (let q = 0; q < 4; q++) {
     const trees = []

@@ -25,13 +25,14 @@ export function apertures(plan, matrix) {
       direction: point(new Vector3(x, y, z).transformDirection(matrix))
     }
   }
-  if (plan.kind === 'wall' && plan.opening) {
-    const arch = plan.opening
-    return [{
-      ...placed(arch),
-      spring: at({ ...arch.position, y: arch.springY }),
-      crown: at({ ...arch.position, y: arch.crownY })
-    }]
-  }
-  return plan.kind === 'yardFence' ? [] : (plan.gates ?? []).map(placed)
+  const archAt = arch => ({
+    ...placed(arch),
+    ...(arch.from ? { from: at(arch.from), to: at(arch.to) } : {}),
+    spring: at({ ...arch.position, y: arch.springY }),
+    crown: at({ ...arch.position, y: arch.crownY })
+  })
+  if (plan.arches) return plan.arches.map(archAt)
+  if (plan.opening && ['wall','gardenPortal','vineyardWall'].includes(plan.kind))
+    return [archAt(plan.portal ?? plan.opening)]
+  return (plan.gates ?? []).filter(g => !g.leaves).map(placed)
 }

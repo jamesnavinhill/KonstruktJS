@@ -6,7 +6,7 @@ import {catalog,example,terrain} from '../demo/catalog.js'
 import {buildStructure} from '../src/index.js'
 
 const {url,close}=await serve(0,process.argv.includes('--dist'))
-const browser=await chromium.launch()
+const browser=await chromium.launch(process.argv.includes('--chrome')?{channel:'chrome',args:['--enable-gpu']}:{})
 const dir='test-results/'
 await mkdir(dir,{recursive:true})
 const failures=[]
