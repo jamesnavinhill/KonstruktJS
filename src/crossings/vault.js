@@ -1,4 +1,4 @@
-import { Assembly, random, vec, xyz } from './geometry.js'
+import { Assembly, random, strand, vec, xyz } from './geometry.js'
 import { face } from '../paths/strip.js'
 
 const stone = 0xb5aa93, limestone = 0xc9bea8, brick = 0x865b43
@@ -26,9 +26,9 @@ function survey(kind, points, options, heightAt) {
   const detail = options.detail ?? 'full'
   if (!['low', 'full'].includes(detail)) throw new RangeError('Choose low or full detail.')
   const allowed = new Set(['mode', 'detail', 'seed', 'width', 'springHeight', 'rise', 'wallThickness',
-    'pierWidth', 'centerPierWidth', 'wingLength', 'parapetHeight', 'gateHeight', 'gateLift', 'stone'])
+    'pierWidth', 'centerPierWidth', 'wingLength', 'parapetHeight', 'gateHeight', 'gateLift', 'gateLifts', 'stone'])
   if (Object.keys(options).some(key => !allowed.has(key)))
-    throw new TypeError('Choose only mode, detail, seed, width, springHeight, rise, wallThickness, pierWidth, centerPierWidth, wingLength, parapetHeight, gateHeight, gateLift or stone.')
+    throw new TypeError('Choose only mode, detail, seed, width, springHeight, rise, wallThickness, pierWidth, centerPierWidth, wingLength, parapetHeight, gateHeight, gateLift, gateLifts or stone.')
   const stoneType = options.stone ?? (mode === 'passage' ? 'limestone' : 'brick')
   if (!['limestone', 'sandstone', 'brick'].includes(stoneType)) throw new RangeError('Choose limestone, sandstone or brick.')
   const seed = options.seed ?? 1
@@ -54,14 +54,22 @@ function survey(kind, points, options, heightAt) {
   if (mode === 'sluice' && centerPierWidth < 2 * wallThickness - 1e-8)
     throw new RangeError('Keep the center pier at least twice as wide as the arch wall thickness.')
   const gateHeight = mode === 'sluice' ? number(options, 'gateHeight', .9, .45, 2.0) : 0
-  if (mode === 'passage' && options.gateLift !== undefined)
+  if (mode === 'passage' && (options.gateLift !== undefined || options.gateLifts !== undefined))
     throw new RangeError('gateLift is available only in sluice mode.')
   if (mode === 'passage' && options.gateHeight !== undefined)
     throw new RangeError('gateHeight is available only in sluice mode.')
-  if (mode === 'sluice' && gateHeight > springHeight - .08)
+  // Keep the advertised stroke reachable with decimal metre inputs.
+  const stroke = Math.round((springHeight - gateHeight - .08) * 1e12) / 1e12
+  if (mode === 'sluice' && stroke < 0)
     throw new RangeError('Keep the closed gate at least 80 mm below the spring line.')
-  const maxGateLift = mode === 'sluice' ? Math.min(.6, springHeight - gateHeight - .08) : 0
-  const gateLift = mode === 'sluice' ? number(options, 'gateLift', 0, 0, maxGateLift) : 0
+  const maxGateLift = mode === 'sluice' ? clamp(stroke, 0, .6) : 0
+  if (options.gateLifts !== undefined && options.gateLift !== undefined)
+    throw new TypeError('Choose gateLift or a pair of gateLifts.')
+  const lifts = options.gateLifts
+  if (lifts !== undefined && (!Array.isArray(lifts) || lifts.length !== 2 ||
+      !Number.isFinite(lifts[0]) || !Number.isFinite(lifts[1])))
+    throw new TypeError('Supply two finite gateLifts in passage order.')
+  const gateLifts = [0, 1].map(i => number(lifts ? {gateLift: lifts[i]} : options, 'gateLift', 0, 0, maxGateLift))
   if (mode === 'sluice' && wingLength > 0 && wingLength < .2)
     throw new RangeError('Use wing walls at least 0.2 m long or set wingLength to zero.')
   const openings = mode === 'passage'
@@ -93,7 +101,7 @@ function survey(kind, points, options, heightAt) {
     sandstone: [0xc8ab82, 0xb99c75, 0xd0b48d, 0xa88d6c], brick: [0x885943, 0x9a6249, 0x704736, 0xa16a4e] }
   return { mode, detail, seed, stone: stoneType, palette: palettes[stoneType], points, length, width, span,
     springHeight, rise, wallThickness, pierWidth, centerPierWidth, wingLength, parapetHeight,
-    gateHeight, gateLift, maxGateLift, floorY, springY, crownY, deckY, X, Z, center, at, sampleGround, arches }
+    gateHeight, gateLifts, maxGateLift, floorY, springY, crownY, deckY, X, Z, center, at, sampleGround, arches }
 }
 
 function ringPoint(site, arch, angle, t, outer = false) {
@@ -126,7 +134,11 @@ function box(model, site, role, material, color, s0, s1, t0, t1, baseY, topY, in
     const bottomRing = [lo[0], lo[3], lo[2], lo[1]]
     for (let i = 0; i < 4; i++) {
       const j = (i + 1) % 4
-      quad(batch, [bottomRing[i], bottomRing[j], topRing[j], topRing[i]], .88 * colorScale)
+      const side = [bottomRing[i], bottomRing[j], topRing[j], topRing[i]]
+      // The first UV edge is the grain direction. A shutter is boarded
+      // vertically, whereas the rails run along the span.
+      if (role === 'gate-plank') side.push(side.shift())
+      quad(batch, side, .88 * colorScale)
     }
   })
   if (options.footing) for (let i = 0; i < 4; i++) {
@@ -264,33 +276,54 @@ function sluicePiers(model, site) {
 }
 
 function gate(model, site, arch, index) {
-  const bottomY = site.floorY + site.gateLift, topY = bottomY + site.gateHeight
+  const lift = site.gateLifts[index]
+  const bottomY = site.floorY + lift, topY = bottomY + site.gateHeight
   const z = -site.width / 2 + .14, thick = .075
   const count = Math.max(7, Math.ceil(arch.clearSpan / (site.detail === 'full' ? .135 : .21)))
-  const gap = site.detail === 'full' ? .006 : .012
-  const boardWidth = (arch.clearSpan - gap * (count - 1)) / count
-  const first = arch.center - arch.half
-  const gateParts = []
+  const first = arch.center - arch.half, last = arch.center + arch.half
+  const id = 'gate-' + index, fixed = { openingId: arch.id, gate: index }
+  const moving = { ...fixed, parent: id }, partIds = [], planks = []
+  // Boards butt edge to edge. Both stiffeners bear on the upstream face
+  // and stop short of the two guide channels, even at maximum lift.
+  const at = i => first + arch.clearSpan * i / count
   for (let i = 0; i < count; i++) {
-    const s0 = first + i * (boardWidth + gap), s1 = s0 + boardWidth
     const p = box(model, site, 'gate-plank', 'wood', timber + (i % 3) * 0x030403,
-      s0, s1, z, z + thick, bottomY, topY, { openingId: arch.id, gate: index, board: i })
-    gateParts.push(p.id)
+      at(i), at(i + 1), z, z + thick, bottomY, topY, { ...moving, board: i })
+    planks.push(p.id)
+    partIds.push(p.id)
   }
-  box(model, site, 'gate-rail', 'wood', 0x523922, first, first + arch.clearSpan,
-    z - .05, z + thick + .02, bottomY + .075, bottomY + .16, { openingId: arch.id, gate: index, rail: 'lower' })
-  box(model, site, 'gate-rail', 'wood', 0x523922, first, first + arch.clearSpan,
-    z - .05, z + thick + .02, topY - .15, topY - .06, { openingId: arch.id, gate: index, rail: 'upper' })
-  for (const s of [first - .055, first + arch.clearSpan + .005]) {
-    box(model, site, 'gate-guide', 'metal', iron, s, s + .05, z - .045, z + thick + .05,
-      site.floorY, arch.springY, { openingId: arch.id, gate: index })
+  for (const [rail, y] of [['lower', bottomY + .075], ['upper', topY - .15]]) {
+    partIds.push(box(model, site, 'gate-rail', 'wood', 0x523922, first + .055, last - .055,
+      z - .05, z, y, y + .085, { ...moving, rail }).id)
   }
-  const blockingPlane = [site.at(first, z, bottomY), site.at(first + arch.clearSpan, z, bottomY),
-    site.at(first + arch.clearSpan, z + thick, bottomY), site.at(first, z + thick, bottomY)].map(xyz)
-  site.plan.vault.soffit.push(blockingPlane)
-  site.plan.vault.gates.push({ id: 'gate-' + index, openingId: arch.id, lift: site.gateLift,
-    bottomY, topY, height: site.gateHeight, width: arch.clearSpan, z, planks: gateParts,
-    blockingPlane })
+  // Opposed guide flanges hold the boards with 3 mm running clearance.
+  // Fixed screws pass through sliding nuts on the upper rail. Both end
+  // bearings stay on the guide, clear of the masonry and the moving leaves.
+  const inset = .148
+  for (const side of [-1, 1]) {
+    const edge = side === -1 ? first : last, x = d => edge - side * d
+    const pair = (a, b) => side === -1 ? [x(a), x(b)] : [x(b), x(a)]
+    for (const [front, back] of [[-.056, -.003], [thick + .003, thick + .038]]) {
+      box(model, site, 'gate-guide', 'metal', iron, ...pair(0, .048), z + front, z + back,
+        site.floorY, arch.springY - .005, { ...fixed, side })
+    }
+    const lower = site.floorY + .046, upper = arch.springY - .071
+    for (const base of [site.floorY, upper]) {
+      box(model, site, 'gate-bearing', 'metal', iron, ...pair(0, inset), z - .126, z - .056,
+        base, base + .046, { ...fixed, side })
+    }
+    const screw = y => site.at(x(.105), z - .092, y)
+    strand(model, 'gate-spindle', 0x726857, [screw(lower), screw(upper)], .026,
+      { material: 'metal', stripe: false, info: { ...fixed, side } })
+    partIds.push(box(model, site, 'gate-lug', 'metal', 0x957649, ...pair(.074, .136),
+      z - .121, z - .05, topY - .139, topY - .077, { ...moving, side }).id)
+  }
+  const blockingPlane = [site.at(first, z, bottomY), site.at(last, z, bottomY),
+    site.at(last, z + thick, bottomY), site.at(first, z + thick, bottomY)].map(xyz)
+  const soffitIndex = site.plan.vault.soffit.push(blockingPlane) - 1
+  site.plan.vault.gates.push({ id, openingId: arch.id, lift, maxLift: site.maxGateLift,
+    bottomY, topY, height: site.gateHeight, width: arch.clearSpan, clearWidth: arch.clearSpan - 2 * inset,
+    z, planks, partIds, blockingPlane, soffitIndex })
 }
 
 function spandrel(model,site,arch,angles){
@@ -340,7 +373,7 @@ export function buildVault(kind, points, options = {}, heightAt = () => 0, site)
       center: xyz(f.center.clone().setY(f.floorY)), xAxis: xyz(f.X), zAxis: xyz(f.Z),
       springY: f.springY, crownY: f.crownY, clearHeight: f.springHeight + f.rise,
       springHeight: f.springHeight, rise: f.rise, wallThickness: f.wallThickness,
-      gateLift: f.gateLift, gateHeight: f.gateHeight || undefined,
+      gateLift: f.gateLifts[0], gateHeight: f.gateHeight || undefined,
       soffit: [], cover: [], passages: [], gates: [] } }
   const model = new Assembly(plan)
   const modelSite = { ...f, plan, model }

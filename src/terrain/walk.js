@@ -4,7 +4,7 @@ import { distance, panels, readSite } from './site.js'
 // Surfaces also describe planting beds, water, ladders and clear zones.
 // Only horizontal travel surfaces participate in a downward floor query.
 const floors = new Set(['deck','court-floor','upper-landing','tread','step','landing','balance','stump','slab','greenhouse-floor','shelter-floor','tree-grate',
-  'ramp-slab','stepping-stone','coping','floor','ledge','sand','carriageway','gutter','kerb','shoulder',
+  'ramp-slab','stepping-stone','coping','floor','ledge','sand','carriageway','gutter','kerb','shoulder','sidewalk',
   'drain-rim','drain-cover','gravel-fill','channel-floor','crosswalk','island','island-kerb','crossing-transition'])
 
 function triangulate(surfaces) {
@@ -78,13 +78,23 @@ export function createWalkSurface(terrain, {stepHeight=.32, bodyHeight=1.8, swim
   distance(stepHeight,'stepHeight')
   distance(bodyHeight,'bodyHeight')
   distance(swimDepth,'swimDepth')
-  function add(id, plan) {
-    if (typeof id!=='string' || !id || tiles.has(id))
-      throw new TypeError('Provide a unique non-empty string id for each walk surface.')
+  function register(id, plan) {
+    // Validate and triangulate first. A failed pose must leave the previous
+    // floor and its overhead clearance intact, in the same sampling order.
     const entry=collider(plan)
     tiles.set(id,entry)
     if(entry.ceiling)arches.set(id,entry)
+    else arches.delete(id)
     return {positions:entry.positions, indices:entry.indices}
+  }
+  function add(id, plan) {
+    if (typeof id!=='string' || !id || tiles.has(id))
+      throw new TypeError('Provide a unique non-empty string id for each walk surface.')
+    return register(id, plan)
+  }
+  function replace(id, plan) {
+    if (!tiles.has(id)) throw new RangeError('Replace an existing walk surface id.')
+    return register(id, plan)
   }
   function sample(x,z,feetY) {
     if (![x,z].every(Number.isFinite) || (feetY!==undefined && !Number.isFinite(feetY)))
@@ -138,6 +148,6 @@ export function createWalkSurface(terrain, {stepHeight=.32, bodyHeight=1.8, swim
     const blocked=floorY>reach || headroom<bodyHeight+Math.max(0,depth-swimDepth)-1e-7
     return {id, partId, role, source, floorY, groundY, waterY, depth, headroom, blocked, mode}
   }
-  return {add, remove(id){arches.delete(id);return tiles.delete(id)},
+  return {add, replace, remove(id){arches.delete(id);return tiles.delete(id)},
     clear(){arches.clear();tiles.clear()}, sample}
 }

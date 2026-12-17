@@ -11,7 +11,7 @@ Call `axisLimits(kind)` to read the accepted length range in metres. It returns 
 | `roseArch` | 0.5–12 m of passage | `width` 1.6, `height` 2.55, `finish` green, ivory or black. `plan.guides` follows each bent rib. The straight sides have a minimum height of 1.48 m. Select `frame: 'timber'` for timber ribs, curved ties, a side `trellis` (grid, diamond or none) and adjustable `lattice` and `tieSpacing`. |
 | `pavilion` | 1.6–12 m | `width` 3.4, `height` 2.35, `deckRise` 0.28, `freeboard` 0.45 above [water](terrain.md), `rise` 1.0, `roof` verdigris, clay or slate. `railing` both, left, right or none. Read the fitted level from `plan.deckY`. |
 | `gazebo` | Centre and direction | The entrance faces the second point. Choose a square, hexagonal or octagonal frame. `plan.gazebo.entrance` records the landing, clear width, clear height and two jambs. The stair count adapts to terrain and freeboard. |
-| `greenhouse` | 3–20 m | Space the frames with `bay`. Choose a gable, arched glass roof or film tunnel. Read section ribs, glazing, threshold and vent hinges from `plan.greenhouse`. |
+| `greenhouse` | 3–20 m | Space the frames with `bay`. Choose a gable, arched glass roof or film tunnel. Read section ribs, glazing, threshold and vent hinges from `plan.greenhouse`. A hinged leaf surveys the entire outward swing before setting a level sill. [Operate the door and vent](placement.md#moving-parts). |
 | `shelter` | 2.4–18 m | A cycle shelter can include `racks` at a chosen `rackSpacing`. Switch to `stop`, `shed` or `market` for other wall and access arrangements. `plan.shelter` reports usable entrances, floor panels and rack anchors. |
 | `shadeSail` | 1.5–10 m | `width` 3.7, `height` 2.4, `rise` 0.85 and `sag` 0.23. Four corner sockets identify the high and low ties. Set `mount: 'wall'` for a ledger at the back edge, two masts and guy ropes. `plan.wallAnchors` locates each bolt at the host wall. |
 | `raisedBed` | 0.5–10 m | `width` 1.28, `height` 0.72. Sides extend to the low point of the plot. |
@@ -51,7 +51,7 @@ Fabric colours are `sand`, `sage` and `rust`. Both seating kinds return a surfac
 | Kind | Axis | Options |
 | --- | --- | --- |
 | `playTower` | 1.05–4 m | `width` 1.8, platform `height` 1.35, `headroom` 2.03 to the top of the roof frame, `railingHeight` 0.91. Choose `roof` clay, slate, verdigris or none. `openings` defaults to `['start','end']` and also accepts `left` and `right`. |
-| `playFrame` | Swing 2.4–6 m, net 1.8–8 m, arch 2–12 m | Call `axisLimits('playFrame', {mode})` for the working range. Choose `mode` and `width`. For a swing set `seatCount` to 1 or 2 and `angle` from −45° to 45°. Each seat has a pivot, a unit axis and an array of moving part IDs in `plan.playFrame.seats`. |
+| `playFrame` | Swing 2.4–6 m, net 1.8–8 m, arch 2–12 m | Call `axisLimits('playFrame', {mode})` for the working range. Choose `mode` and `width`. For a swing set `seatCount` to 1 or 2 and `angle` from −45° to 45°. Each seat has a pivot, a unit axis and an array of moving part IDs in `plan.playFrame.seats`. Set the seat angles independently with [`createMotionRig`](placement.md#moving-parts). |
 | `ladder` | 0.5–3 m horizontal run | `width` 0.68, `spacing` 0.24, `handles` and `rungs` round or flat. |
 | `climbingNet` | 0.5–5 m run | `width` 1.52, `spacing` 0.235 and `sag` 0.13. The two sets of ropes use the same displaced intersection points. |
 | `slide` | 1.1–7 m run | `width` 0.76, `color` teal, rust or honey. Returns slide strips and a landing clearance polygon. |

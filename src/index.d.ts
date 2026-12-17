@@ -45,6 +45,8 @@ export interface FloorSample {
 }
 export interface WalkSurface {
   add(id:string,plan:Plan|SiteData|{surfaces:readonly Surface[];arch?:StoneArch;culvert?:CulvertProfile}):CollisionMesh
+  /** Replace one registered survey atomically, retaining its priority at shared seams. */
+  replace(id:string,plan:Plan|SiteData|{surfaces:readonly Surface[];arch?:StoneArch;culvert?:CulvertProfile}):CollisionMesh
   remove(id:string):boolean
   clear():void
   sample(x:number,z:number,feetY?:number):FloorSample
@@ -161,14 +163,14 @@ export interface OptionsByKind {
     width?:number; wallWidth?:number; wallHeight?:number; gap?:number; stoneSize?:number; waterDepth?:number; headroom?:number}
   vault:Seeded & {mode?:'passage'|'sluice'; width?:number; springHeight?:number; rise?:number; wallThickness?:number
     pierWidth?:number; centerPierWidth?:number; wingLength?:number; parapetHeight?:number
-    gateLift?:number; gateHeight?:number; stone?:'limestone'|'sandstone'|'brick'}
+    gateLift?:number; gateLifts?:readonly [number,number]; gateHeight?:number; stone?:'limestone'|'sandstone'|'brick'}
   labyrinth:Size & {circuits?:number; laneWidth?:number; blockLength?:number; hand?:'left'|'right'}
   bondedWall:Size & {shape?:'run'|'corner'|'bed'|'backed'; cells?:number; returnEnd?:'start'|'end'; finish?:'brick'|'rubble'
     depth?:number; bedHeight?:number; courseHeight?:number; blockLength?:number; soil?:boolean; coping?:boolean; render?:number}
   gazebo:Seeded & {shape?:'octagon'|'square'|'hexagon'; radius?:number; steps?:number; baseRise?:number; stairWidth?:number
     height?:number; roofRise?:number; roof?:'slate'|'shingle'|'clay'; stone?:'limestone'|'sandstone'
     infill?:'lattice'|'baluster'|'none'; freeboard?:number}
-  plaza:Seeded & {shape?:'rectangle'|'corner'|'triangle'|'island'|'grate'; pattern?:'diamonds'|'chevron'|'bond'|'medallion'
+  plaza:Seeded & {shape?:'rectangle'|'corner'|'triangle'|'island'|'grate'|'parterre'; sectors?:number; pedestal?:boolean; pattern?:'diamonds'|'chevron'|'bond'|'medallion'
     width?:number; settSize?:number; openingRatio?:number; clearance?:number; levelY?:number; headroom?:number}
   playFrame:Seeded & {mode?:'swing'|'net'|'arch'; width?:number; topHeight?:number; frameDepth?:number; seatCount?:1|2
     seatWidth?:number; seatDepth?:number; ropeLength?:number; angle?:number; seatSpacing?:number; braceHeight?:number
@@ -183,21 +185,22 @@ export interface OptionsByKind {
     gateAngle?:number; secondAngle?:number; gateHeight?:number; height?:number; spacing?:number; gap?:number; braces?:boolean}
   greenhouse:Seeded & {profile?:'gable'|'arched'|'tunnel'; skin?:'film'|'glass'; width?:number; height?:number
     eaveHeight?:number; plinthHeight?:number; bay?:number; door?:'open'|'leaf'|'none'; doorAt?:'start'|'end'
-    doorWidth?:number; doorHeight?:number; roofVents?:boolean}
+    doorWidth?:number; doorHeight?:number; doorAngle?:number; roofVents?:boolean; ventAngle?:number}
   timberBridge:Seeded & {style?:'covered'|'truss'|'deck'; roof?:boolean; stairs?:boolean; supportBents?:number
     railing?:'both'|'left'|'right'|'none'; width?:number; deckRise?:number; plankWidth?:number; gap?:number
     bay?:number; railingHeight?:number; trussHeight?:number; deckThickness?:number; stringerDepth?:number
     clearHeight?:number; roofRise?:number; freeboard?:number; maxGrade?:number; camber?:number; headroom?:number
     startY?:number; endY?:number}
   basin: Seeded & {shape?:BasinShape; source?:BasinSource; width?:number; depth?:number; rimWidth?:number
-    stone?:'limestone'|'sandstone'|'slate'; fill?:number; entry?:boolean}
+    stone?:'limestone'|'sandstone'|'slate'; fill?:number; entry?:boolean; courseHeight?:number
+    tapAt?:'side'|'start'|'end'; slotDrain?:boolean; timberCoping?:boolean}
   driveway: Seeded & {trackWidth?:number; trackSpacing?:number; slabLength?:number; jointGap?:number
     thickness?:number; clearance?:number; maxGrade?:number; maxCrossSlope?:number; startY?:number; endY?:number}
   roundabout: Seeded & {arms?:3|4; island?:'open'|'gravel'|'paved'; markings?:'zebra'|'none'
     width?:number; islandRadius?:number; laneWidth?:number; cornerRadius?:number; levelY?:number
     shoulderWidth?:number; gutterWidth?:number; kerbHeight?:number; crossfall?:number
     blockLength?:number; headroom?:number}
-  roadJunction: Seeded & {width?:number; side?:'left'|'right'; branchProfile?:'path'|'country'
+  roadJunction: Seeded & {width?:number; arms?:3|4; side?:'left'|'right'; branchProfile?:'path'|'country'
     branchWidth?:number; branchLength?:number; cornerRadius?:number; levelY?:number
     grade?:number; maxGrade?:number; branchAngle?:number; startY?:number; endY?:number
     shoulderWidth?:number; gutterWidth?:number; kerbHeight?:number; crossfall?:number
@@ -214,8 +217,8 @@ export interface OptionsByKind {
     width?:number; startY?:number; endY?:number
     crossfall?:number; maxGrade?:number; shoulderWidth?:number; gutterWidth?:number
     kerbHeight?:number; blockLength?:number; headroom?:number
-  } & ({profile?:'street'; inlets?:readonly StreetInlet[]; crossings?:readonly StreetCrossing[]}
-    | {profile:'country'|'path'; inlets?:never; crossings?:never})
+  } & (({profile?:'street'; inlets?:readonly StreetInlet[]; crossings?:readonly StreetCrossing[]} & SidewalkOptions)
+    | {profile:'country'|'path'; inlets?:never; crossings?:never; sidewalk?:never; sidewalkPattern?:never; sidewalkWidth?:never})
     | { profile:'bridge'; width:number; sections:readonly (readonly [Position,Position])[] })
   gardenPortal: Omit<VineyardWallOptions,'passage'> & {
     wingProfile?:'level'|'stepped'; wingDrop?:number
@@ -284,7 +287,7 @@ export interface OptionsByKind {
   stairs: Railings & { rise?: number; targetRiser?: number }
   wall: Masonry & { courseHeight?: number; blockLength?: number; openingWidth?: number
     profile?:'coursed'|'parapet'; bay?:number; pierCapWidth?:number; pierHeight?:number; endPierHeight?:number }
-  paving: Slabs & { gap?: number }
+  paving: Slabs & {gap?:number; startY?:number; endY?:number; crossSlope?:number}
   stoneStairs: Seed & { width?: number; steps?: number } & ({rise?:number;endY?:never}|{rise?:never;endY:number})
   platform: Slabs & { height?: number }
   ramp: Slabs & { rise?: number }
@@ -339,8 +342,9 @@ export interface Connector {
   id:string; position:Position; direction:Position; width:number; boreDiameter?:number
   track?:'left'|'right'; side?:number
   driveway?:Pick<DrivewayProfile,'trackWidth'|'trackSpacing'|'slabLength'|'jointGap'>
+  paving?:{crossSlope:number}
   timberBridge?:{style:TimberBridgeProfile['style']; width:number; deckThickness:number}
-  road?:{profile:'street'|'country'|'path'; crossfall:number; shoulderWidth:number; gutterWidth?:number; kerbHeight?:number}
+  road?:SidewalkOptions & {profile:'street'|'country'|'path'; crossfall:number; shoulderWidth:number; gutterWidth?:number; kerbHeight?:number}
 }
 export interface Footing { id?:string; position:Position; embed:number; waterY?:number|null }
 export interface Surface { id?:string; role:string; cell?:number; points:Position[]; joint?:boolean; below?:number }
@@ -421,7 +425,24 @@ export interface StoneArch {
   clearOutline:Position[]; soffit:Position[][]; keystoneId:string; fitLift:number; clearanceLift:number; deckCrownY:number
   startStation:number;endStation:number;springYStart:number;springYEnd:number;footingStations:{start:number;end:number}
 }
-export interface RoadProfile {
+export interface SidewalkOptions {
+  sidewalk?:'left'|'right'|'both'|'none'
+  sidewalkWidth?:number
+  sidewalkPattern?:'bond'|'slabs'
+}
+export interface SidewalkOffsets {
+  innerOffset:number; outerOffset:number; minOffset:number; maxOffset:number
+}
+export interface Sidewalk extends SidewalkOffsets {
+  side:'left'|'right'; width:number; pattern:'bond'|'slabs'; tileLength:number; tileWidth:number
+  thickness:number; jointWidth:number; partId:string; beddingId:string; tileCount:number
+  jointPartId:string; jointCount:number
+}
+export interface RoadProfile extends Required<SidewalkOptions> {
+  up?:Position
+  leftSideWidth:number; rightSideWidth:number; leftExtent:number; rightExtent:number; safetyWidth:number
+  sidewalkSides:Record<'left'|'right',boolean>
+  sidewalkBounds:Record<'left'|'right',SidewalkOffsets & {enabled:boolean; width:number}>
   profile:'street'|'country'|'path'|'bridge'
   width:number; overallWidth:number; shoulderWidth:number; gutterWidth:number
   kerbHeight:number; kerbWidth:number; crossfall:number; maxGrade:number; blockLength:number; headroom:number
@@ -436,6 +457,9 @@ export interface StreetDetails {
 export type BasinShape = 'round'|'octagon'|'rectangle'|'capsule'|'apse'
 export type BasinSource = 'none'|'jet'|'wall'|'tap'
 export interface BasinProfile {
+  courses:number; tapAt?:'side'|'start'|'end'; timberCoping:boolean
+  drain?:{from:Position; to:Position; width:number; slots:number; slotWidth:number
+    depth:number; invertId:string; barIds:string[]}
   shape:BasinShape; source:BasinSource; stone:'limestone'|'sandstone'|'slate'
   center:Position; depth:number; fill:number; rimWidth:number; outline:Position[]; holes:Position[][]
   area:number; volume:number
@@ -444,14 +468,35 @@ export interface BasinWater {
   waterline:Position[]; holes:Position[][]; area:number; depth:number; levelY:number; volume:number
   waterAt:(x:number,z:number)=>number|null
 }
+export interface HingeSocket {
+  id:string; pivot:Position; axis:Position; fixedPartId:string; movingPartId:string; seatPartId?:string; pinPartId?:string
+}
+interface LeafBounds {bounds:Part['bounds']; colliderBounds:Part['bounds']}
+export interface GlazedLeaf {
+  pivot:Position; axis:Position; sockets:HingeSocket[]; partIds:string[]; angle:number
+  corners:Position[]; restCorners:Position[]; glazingCorners:Position[]; restGlazingCorners:Position[]
+  obstruction:LeafBounds & {id:string}
+}
+export type GreenhouseDoor = {
+  end:'start'|'end'; width:number; height:number; threshold:Position; clearOpening:Position[]
+  leftJamb:Position; rightJamb:Position; topLeft:Position; topRight:Position
+} & ({mode:'open'; angle:0; partIds:string[]; pivot:null; axis:null; corners:null; sockets:[]; obstruction:null}
+  | GlazedLeaf & {mode:'leaf'; leafId:string; leafWidth:number; hingePinId:string
+    clearance:LeafBounds & {angle:number; openingWidth:number; leafProjection:number; clearWidth:number
+      sweptBounds:Part['bounds']; swingPath:Position[]}})
+export interface GreenhouseVent extends GlazedLeaf {
+  id:string; hingeId:string; from:Position; to:Position; fixedPartIds:string[]
+  clearance:LeafBounds & {angle:number; height:number; horizontalInset:number
+    aperture:{stationStart:number; stationEnd:number; acrossStart:number; acrossEnd:number}}
+}
 export interface GreenhouseProfile {
+  doorAngle:number; ventAngle:number
   profile:'gable'|'arched'|'tunnel'; skin:'glass'|'film'; length:number; width:number; bay:number
-  bayCount:number; eaveY:number; crownY:number; floorY:number; floor:Position[]
+  bayCount:number; eaveY:number; crownY:number; floorY:number; floor:Position[]; floorSections:Surface[]
   sections:{station:number; leftGround:Position; rightGround:Position; eaveLeft:Position; eaveRight:Position
     crown:Position; profile:{across:number; name?:string; point:Position}[]}[]
-  door:null|{end:'start'|'end'; mode:'leaf'|'open'; width:number; height:number; threshold:Position
-    leftJamb:Position; rightJamb:Position; topLeft:Position; topRight:Position}
-  vents:{id:string; hingeId:string; from:Position; to:Position; corners:Position[]}[]
+  door:GreenhouseDoor|null
+  vents:GreenhouseVent[]
 }
 export interface StonePath {
   up?:Position
@@ -505,7 +550,7 @@ export interface Vault {
   gateLift:number; gateHeight?:number; soffit:Position[][]; cover:{points:Position[]}[]
   passages:{id:string; center:Position; clearSpan:number; floorY:number; springY:number; crownY:number
     clearHeight:number; depth:number; portals:Position[]; portalStations:number[]; shellPart:string}[]
-  gates:{id:string; openingId:string; lift:number; bottomY:number; topY:number; height:number; width:number
+  gates:{id:string; openingId:string; lift:number; maxLift:number; clearWidth:number; partIds:string[]; soffitIndex:number; bottomY:number; topY:number; height:number; width:number
     z:number; planks:string[]; blockingPlane:Position[]}[]
 }
 export interface Labyrinth {
@@ -519,6 +564,9 @@ export interface BondedWall {
   courses:{bottomY:number; topY:number; through:'length'|'return'}[]
 }
 export interface Plaza {
+  sectors?:number; pedestal?:boolean; radius?:number; connectorRadius?:number; pathWidth?:number
+  diskRadius?:number; centerRadius?:number; bedOuterRadius?:number
+  beds?:{sector:number; outline:Position[]}[]
   shape:NonNullable<OptionsByKind['plaza']['shape']>
   pattern:NonNullable<OptionsByKind['plaza']['pattern']>|null
   center:Position; outline:Position[]; hole:Position[]
@@ -566,6 +614,9 @@ export interface DrainProfile {
   sections:{station:number; center:Position; across:Position; invert:Position}[]
 }
 export interface RoadJunction {
+  arms:3|4
+  branches:{id:'branch'|'opposite'; side:'left'|'right'; branchAngle:number
+    origin:Position; crown:Position; transition:Position}[]
   grade:number; branchAngle:number; branchTransition:Position
   sections:{station:number; center:Position; across:Position}[]
   center:Position; branchOrigin:Position; branchCrown:Position; side:'left'|'right'
@@ -650,6 +701,7 @@ export interface Plan<K extends Kind = Kind> {
   crowns?:CrownSpan[]
   endPlanes?:{start:EndPlane|null;end:EndPlane|null}
   arch?:StoneArch
+  sidewalks?:Sidewalk[]
   road?:RoadProfile
   streetDetails?:StreetDetails
   basin?:BasinProfile
@@ -776,6 +828,25 @@ export interface GateRig {
   dispose():void
 }
 export function createGateRig(model:Structure<'yardFence'|'estateFence'|'gardenPortal'|'arborGate'|'post-rail'>):GateRig
+export interface MotionChannel {
+  readonly id:string
+  readonly unit:'deg'|'m'
+  readonly min:number
+  readonly max:number
+  readonly initial:number
+  readonly value:number
+  readonly partIds:readonly string[]
+}
+export interface MotionRig {
+  group:Group
+  readonly channels:readonly MotionChannel[]
+  /** Only the named channels change. Invalid commands leave every channel untouched. */
+  set(values:Readonly<Record<string,number>>):void
+  reset():void
+  describe(matrix?:Matrix4,include?:Filter):SiteData
+  dispose():void
+}
+export function createMotionRig(model:Structure<'playFrame'|'vault'|'greenhouse'>):MotionRig
 export interface Placement { id:string; matrix:Matrix4 }
 export interface Collider {
   id:string; role:string; material:string
@@ -792,6 +863,7 @@ export interface SiteData {
   crowns?:CrownSpan[]
   endPlanes?:{start:EndPlane|null;end:EndPlane|null}
   arch?:StoneArch
+  sidewalks?:Sidewalk[]
   road?:RoadProfile
   streetDetails?:StreetDetails & {up:Position}
   basin?:BasinProfile & {up:Position}
@@ -862,6 +934,7 @@ export function drainAlongRoad(source:Plan<'road'>|SiteData, side:'left'|'right'
 export function spanBetween<K extends 'archBridge'|'suspensionBridge'|'timberBridge'>(kind:K,start:Connector,end:Connector,options?:Omit<OptionsByKind[K],'startY'|'endY'>):Recipe<K>
 export function approachTo<K extends 'ladder'|'climbingNet'|'slide'|'shoreRamp'>(kind:K,slot:Connector,run:number,options?:Omit<OptionsByKind[K],'endY'>):Recipe<K>
 export function approachTo(kind:'road',slot:Connector,run:number,options?:Omit<Exclude<OptionsByKind['road'],{profile:'bridge'}>,'endY'|'crossfall'>):Recipe<'road'>
+export function approachTo(kind:'paving',slot:Connector,run:number,options?:Omit<OptionsByKind['paving'],'endY'|'crossSlope'>):Recipe<'paving'>
 export interface Finishes {
   apply(group: Group, options?: {wood?: ColorRepresentation; stone?: ColorRepresentation; relief?: number}): Group
   dispose(): void

@@ -212,7 +212,63 @@ function fitSlab(site, corners, midpoints) {
   };
 }
 
+// A straight fitted approach has one plane through both terminal cuts.
+// The fixed edge, including its cross slope, is never lifted to clear a
+// high spot. Solve for the free end or reject two incompatible bearings.
+function pavingDatum(site, options) {
+  const {plan, at, length, ground} = site;
+  const {startY, endY, crossSlope = 0} = options;
+  if (startY === undefined && endY === undefined && options.crossSlope === undefined) return null;
+  if (plan.closed || plan.anchors.length !== 2)
+    throw new RangeError('Fit paving between two straight endpoints.');
+  if (![startY, endY, crossSlope].every(n => n === undefined || Number.isFinite(n) && Math.abs(n) <= 1e5))
+    throw new TypeError('Give finite paving levels and crossSlope.');
+  const n = Math.ceil(length / .14), m = 2 * Math.ceil(plan.width / .28);
+  const levels = [];
+  let depth = .08;
+  for (let i = 0; i <= n; i++) {
+    let high = -Infinity, low = Infinity;
+    for (let j = 0; j <= m; j++) {
+      const t = plan.width * (j / m - .5);
+      const y = ground(at(length * i / n, t)) - crossSlope * t;
+      high = Math.max(high, y);
+      low = Math.min(low, y);
+    }
+    levels.push({high, low});
+  }
+  let a = startY ?? levels[0].high + .028, b = endY ?? levels[n].high + .028;
+  for (const [i, row] of levels.entries()) {
+    const f = i / n, deficit = row.high + .01 - (a + f * (b - a));
+    if (deficit < 1e-8) continue;
+    if (startY === undefined && endY === undefined) { a += deficit; b += deficit; }
+    else if (startY === undefined && i < n) a += deficit / (1 - f);
+    else if (endY === undefined && i > 0) b += deficit / f;
+    else throw new RangeError('The ground obstructs the fixed paving level.');
+  }
+  const grade = (b - a) / length;
+  if (Math.hypot(grade, crossSlope) > .5 + 1e-8 || Math.max(Math.abs(a), Math.abs(b)) > 1e5)
+    throw new RangeError('The required paving grade is too steep. Adjust the survey or socket.');
+  for (const [i, row] of levels.entries()) depth = Math.max(depth, a + (b - a) * i / n - row.low + .052);
+  if (depth > 6) throw new RangeError('The paving would require more than six metres of fill.');
+  const y = (s, t) => a + grade * s + crossSlope * t;
+  const point = (s, t) => ({...at(s, t), y: y(s, t)});
+  const [p, q] = plan.anchors;
+  const direction = sign => ({x: sign * (q.x - p.x) / length, y: 0, z: sign * (q.z - p.z) / length});
+  plan.connectors = [-1, 1].map(sign => ({
+    id: sign < 0 ? 'start' : 'end', position: point(sign < 0 ? 0 : length, 0), direction: direction(sign),
+    width: plan.width, paving: {crossSlope: sign * crossSlope}
+  }));
+  return {point, depth, cut(start, end, left, right) {
+    const crown = [y(start, left), y(end, left), y(start, right), y(end, right)];
+    const midCrown = [y((start + end) / 2, left), y((start + end) / 2, right)];
+    const bed = h => h - depth;
+    return {crown, bed: crown.map(bed), midCrown, midBed: midCrown.map(bed),
+      topY: y((start + end) / 2, (left + right) / 2)};
+  }};
+}
+
 function planPaving(site, options) {
+  const fixed = pavingDatum(site, options);
   const { plan, length } = site;
   const rows = Math.round(option(options.rows, 3, 1, Math.min(8, Math.floor(plan.width / 0.14))));
   const gap = option(options.gap, 0.014, 0.002, 0.06);
@@ -240,9 +296,18 @@ function planPaving(site, options) {
       const corners = [grid.at(start, left), grid.at(end, left), grid.at(start, right), grid.at(end, right)];
       const center = (a + b) / 2;
       const middle = [grid.at(center, left), grid.at(center, right)];
-      const { bed, crown, midBed, midCrown, topY } = fitSlab(site, corners, middle);
+      const { bed, crown, midBed, midCrown, topY } = fixed
+        ? fixed.cut(start, end, left, right) : fitSlab(site, corners, middle);
       block(grid, 'slab', start, end, left, right, bed, crown, 0.011,
         { row, topY, midBed, midCrown, split: whole, midStation: center });
+      if (fixed) {
+        // Carry travel across the small mortar joints. The rendered slab
+        // still has its own gap and bevel, just like ordinary paving.
+        const lo = left - (row ? gap / 2 : 0), hi = right + (row < rows - 1 ? gap / 2 : 0);
+        const surface = plan.surfaces.at(-1);
+        surface.points = [fixed.point(a, lo), fixed.point(b, lo), fixed.point(b, hi), fixed.point(a, hi)];
+        surface.below = fixed.depth;
+      }
     }, plan.closed);
   }
 }
@@ -419,10 +484,13 @@ const builders = {
   hillside: [planRoute, 1.55, 0.6, 6],
 };
 
-export function build(kind, points, options = {}, heightAt = () => 0) {
+export function build(kind, points, options = {}, heightAt = () => 0, site) {
   if (!Object.hasOwn(builders, kind)) throw new TypeError('Unknown stone structure: ' + kind);
   const [planner, defaultWidth, minWidth, maxWidth] = builders[kind];
-  const width = option(options.width, defaultWidth, minWidth, maxWidth);
+  const fitted = kind === 'paving' && (options.startY !== undefined || options.endY !== undefined || options.crossSlope !== undefined);
+  const width = option(options.width, defaultWidth, fitted ? .22 : minWidth, maxWidth);
+  if (fitted && options.width !== undefined && options.width !== width)
+    throw new RangeError('Fitted paving needs a width from 0.22 to 6 m.');
   const { anchors, closed, length, at } = preparePath(points, width);
   const plan = { kind, width, length, closed, anchors, seed: Number.isFinite(options.seed) ? options.seed : 1, parts: [] };
   function ground({ x, z }) {
@@ -431,5 +499,9 @@ export function build(kind, points, options = {}, heightAt = () => 0) {
     return y;
   }
   planner({ plan, at, length, ground }, options);
+  if (fitted) for (const mesh of site?.meshes ?? []) for (const s of plan.surfaces) {
+    if (mesh.lift(s.points, {above: 1.9}) > 0)
+      throw new RangeError('A rock intersects the paving or its headroom.');
+  }
   return compileStone(plan);
 }

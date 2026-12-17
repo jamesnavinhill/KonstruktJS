@@ -1,6 +1,7 @@
-import { BufferAttribute, BufferGeometry, Group, Matrix4, Vector3 } from 'three'
+import { Group, Matrix4, Vector3 } from 'three'
+import { partition, sectionMesh } from '../sections.js'
 import { gateClearWidth } from './fence.js'
-import { describePlacement } from '../placement.js'
+import { describePose } from '../placement.js'
 
 function checkAngle(angle) {
   if (!Number.isFinite(angle)) throw new TypeError('Expected a finite gate angle in degrees.')
@@ -8,7 +9,6 @@ function checkAngle(angle) {
 }
 
 const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)
-const corners = g => g.index?.count ?? g.attributes.position.count
 
 // Validate all ownership and index ranges before allocating any GPU resources.
 // Batch 0 holds the fence and the fixed halves of the hinges.
@@ -41,71 +41,13 @@ function splitPlan(model) {
     }
   }
   if(measured && !moving.has('gate-latch')) throw new TypeError('Missing measured gate latch.')
-  const movingParts = new Map(moving)
-  const batches = new Map()
-  for (const mesh of group.children) {
-    if (!mesh.isMesh || !mesh.geometry?.attributes.position || (!measured&&!mesh.geometry.index)
-      || !mesh.material?.isMaterial || batches.has(mesh.name))
-      throw new TypeError('Expected the original gate batches.')
-    const sections = Array.from({length: 1 + gate.leaves.length}, () => [])
-    batches.set(mesh.name, {mesh, sections, count: 0})
-  }
-  const add=(name,slot,part)=>{
-    const batch=batches.get(name)
-    if (!batch || batch.count!==part.triangleStart || !Number.isInteger(part.triangleCount) || part.triangleCount<1)
-      throw new TypeError('Invalid gate triangle range.')
-    batch.sections[slot].push(part)
-    batch.count+=part.triangleCount
-  }
   for (const part of plan.parts) {
-    const slot = moving.get(part.id) ?? 0
+    const slot = moving.get(part.id)
     if (slot ? gate.leaves[slot - 1].id !== part.parent : gate.leaves.some(leaf => leaf.id === part.parent))
       throw new TypeError('Invalid gate part ownership.')
-    add(part.material,slot,part)
-    if(part.cutCount)add('endgrain',slot,{triangleStart:part.cutStart,triangleCount:part.cutCount})
-    moving.delete(part.id)
   }
-  if (moving.size) throw new TypeError('Missing gate parts.')
-  for (const {mesh, count} of batches.values()) {
-    if (count * 3 !== corners(mesh.geometry)) throw new TypeError('Incomplete gate triangle ranges.')
-  }
-  return {gate, batches, maxAngle, swing, moving:movingParts}
-}
-
-// Each section gets compact, owned buffers. Sharing a source attribute here
-// would also share its GPU lifetime when either geometry is disposed.
-function sectionMesh(source, parts, pivot) {
-  const input = source.geometry
-  const mesh = source.clone(false)
-  if (pivot) mesh.position.sub(pivot)
-  // A stone wall or an unshared timber leaf already fills its own batch.
-  // Keep the index order and copy its typed buffers directly.
-  if (parts.reduce((n, p) => n + p.triangleCount, 0) * 3 === corners(input)) {
-    mesh.geometry = input.clone()
-    return mesh
-  }
-  const geometry = new BufferGeometry()
-  const vertices = new Map()
-  const indices = []
-  for (const part of parts) {
-    const end = (part.triangleStart + part.triangleCount) * 3
-    for (let i = part.triangleStart * 3; i < end; i++) {
-      const index = input.index?.array[i] ?? i
-      if (!vertices.has(index)) vertices.set(index, vertices.size)
-      indices.push(vertices.get(index))
-    }
-  }
-  geometry.setIndex(indices)
-  for (const [key, attr] of Object.entries(input.attributes)) {
-    const array = new attr.array.constructor(vertices.size * attr.itemSize)
-    const out = new BufferAttribute(array, attr.itemSize, attr.normalized)
-    for (const [from, to] of vertices) out.copyAt(to, attr, from)
-    geometry.setAttribute(key, out)
-  }
-  geometry.computeBoundingBox()
-  geometry.computeBoundingSphere()
-  mesh.geometry = geometry
-  return mesh
+  const batches = partition(model, moving, gate.leaves.length, !measured)
+  return {gate, batches, maxAngle, swing, moving}
 }
 
 /** A local-space view of a built gate. The source owns all materials. */
@@ -203,23 +145,12 @@ export function createGateRig(model) {
         ...(fill ? {infill:{...fill,from:at(fill.from),to:at(fill.to),
           normal:plain(new Vector3().copy(fill.normal).transformDirection(turn))}} : {})}
     }
-    const site = describePlacement(plan, matrix, include)
-    if (!turns.some(Boolean) || !site.colliders.length) return site
-    const placementInverse = site.matrix.clone().invert()
-    const worldCorrection = local => new Matrix4().multiplyMatrices(site.matrix,local).multiply(placementInverse)
-    const corrections = turns.map(turn => turn ? worldCorrection(turn) : null)
-    const latchCorrection = bolt && worldCorrection(bolt)
-    for (const collider of site.colliders) {
-      const slot = moving.get(collider.id)
-      if (!slot) continue
-      const correction = swing && collider.id === 'gate-latch' && latchCorrection
-        ? latchCorrection : corrections[slot - 1]
-      if (correction) {
-        collider.matrix.premultiply(correction)
-        collider.center = plain(new Vector3().setFromMatrixPosition(collider.matrix))
-      }
+    const displacements = new Map()
+    for (const [id, slot] of moving) {
+      const turn = swing && id === 'gate-latch' && bolt ? bolt : turns[slot - 1]
+      if (turn) displacements.set(id, turn)
     }
-    return site
+    return describePose(plan, matrix, include, displacements)
   }
   return {group, leaves, get clearWidth() { return clearWidth }, setAngles, describe, dispose}
 }

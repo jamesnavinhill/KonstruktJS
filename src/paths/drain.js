@@ -2,6 +2,8 @@ import { Assembly, random, vec, xyz } from '../crossings/geometry.js'
 import { spatialIndex, crossing } from '../terrain/mesh.js'
 import { preparePath } from '../stone/path.js'
 import { face, point, rowAt, verifyRoute } from './strip.js'
+import { sidewalkSurfaceY } from './sidewalk.js'
+import { crossingDrop } from './street.js'
 
 const stone=0xb6a78e, concrete=0x938872, iron=0x3f4544
 const bed=.065, rim=.042
@@ -50,13 +52,20 @@ export function drainAlongRoad(source,side,options={}) {
     throw new TypeError('Choose an open ground road with measured sections.')
   if (side!=='left' && side!=='right') throw new RangeError('Choose the left or right edge.')
   const {width}=settings(options), sign=side==='right'?1:-1
-  const offset=sign*(road.overallWidth+width)/2
+  const bounds=road.sidewalkBounds?.[side]
+  const edge=bounds?.outerOffset??sign*road.overallWidth/2
+  const offset=edge+sign*width/2
   const drop=road.width*road.crossfall/2+road.shoulderWidth*.04
-  if (road.kerbWidth && !road.shoulderWidth)
+  if (road.kerbWidth && !road.shoulderWidth && !bounds?.enabled)
     throw new RangeError('Provide a shoulder outside the kerb, or use an unkerbed profile.')
-  const sections=road.sections.map(({center,across})=>{
-    if (Math.abs(across.y)>1e-8) throw new RangeError('Fit the drain in an upright survey frame.')
-    return {center:{x:center.x+offset*across.x,y:center.y-drop,z:center.z+offset*across.z},
+  const sections=road.sections.map(({center,across,station})=>{
+    if (Math.abs(across.y)>1e-8 || road.up && Math.abs(road.up.y-1)>1e-8)
+      throw new RangeError('Fit the drain in an upright survey frame.')
+    // Match the chosen side of an asymmetric section, down to the
+    // lowered lip of a pedestrian crossing. Never resample a new curve.
+    const y=bounds?.enabled?sidewalkSurfaceY({center},edge,road,side,
+      crossingDrop(sign,station,source.streetDetails?.crossings??[],road.kerbHeight)):center.y-drop
+    return {center:{x:center.x+offset*across.x,y,z:center.z+offset*across.z},
       across:xyz(across)}
   })
   return {kind:'drain',points:sections.map(({center:{x,z}})=>({x,z})),options:{...options,width,sections}}

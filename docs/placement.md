@@ -97,6 +97,36 @@ Only applicable arrays have entries. These queries are for broad-phase selection
 
 For an animated gate, call [`rig.describe(matrix, include)`](yardFence.md#moving-a-gate-in-a-game) after changing the angles. A static `describePlacement` call always describes the original survey.
 
+## Moving parts
+
+Build the initial pose once. Show `rig.group` in place of `model.group`. The two share materials, so apply any finishes to the source before creating the rig.
+
+```js
+import { buildStructure, createMotionRig } from 'konstruktjs'
+
+const house = buildStructure('greenhouse', [{x:-3,z:0},{x:3,z:0}], {
+  profile:'gable', door:'leaf', doorAt:'end', roofVents:true
+})
+const rig = createMotionRig(house)
+scene.add(rig.group)
+rig.set({door:85, 'vent-0':30})
+rig.group.updateWorldMatrix(true, false)
+const pose = rig.describe(rig.group.matrixWorld)
+console.log(pose.greenhouse.door.clearance.clearWidth)
+```
+
+| Build options | Channels | Travel |
+| --- | --- | --- |
+| `greenhouse` with `door:'leaf'` or `roofVents:true` | `door`, `vent-0` when present | 0–95° outwards and 0–45° above the roof |
+| `playFrame` with `mode:'swing'` | `seat-0` and, with two seats, `seat-1` | −45° to 45° with four ropes per seat |
+| `vault` with `mode:'sluice'` | `gate-0`, `gate-1` | Metres from the floor to each shutter's lower edge, up to its measured `maxLift` |
+
+Read `rig.channels` for the available IDs, `unit` (`'deg'` or `'m'`), `min`, `max`, `initial`, live `value` and `partIds`. Set absolute values from your own input or animation clock. Omitted channels keep their values. If a command names an unknown channel or puts any value outside its range, the entire command fails. `rig.reset()` restores the built pose, including any initial angles or lifts.
+
+Use `rig.describe(matrix?, include?)` when the game needs an updated snapshot. The optional rigid matrix puts the data in the host frame. The predicate filters member boxes. Door and vent corners, hinge axes, swing pivots and [shutter headroom](terrain.md#vaults-and-sluices) follow the current pose. `model.plan` always describes the original build.
+
+The rig starts no timers. Call `rig.set` as the pose changes and use the game's own physics or easing. For construction playback, switch to a separate [assembly rig](API.md#assembly-animation) built from the same model. Keep a single view visible. On teardown remove the rig group, call `rig.dispose()` to release its buffers, then `house.dispose()` when the source is no longer needed. For hinged garden gates use [`createGateRig`](yardFence.md#moving-a-gate-in-a-game).
+
 ## Snap to a survey
 
 `createSnapIndex` helps a host editor find attachment points without picking triangles or rebuilding a mesh on pointer movement. The input and result use one Y-up survey frame in metres.

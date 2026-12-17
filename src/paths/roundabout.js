@@ -22,6 +22,7 @@ function layout(points,o) {
   if(points.length!==2||length<8-1e-7||length>20+1e-7)
     throw new RangeError('Use two points, the centre and the first arm end 8 to 20 metres away.')
   const road=readProfile({...o,width:number('width',3.4,1.8,5.2),profile:'street'})
+  if(road.sidewalk!=='none')throw new RangeError('Stop sidewalk paving at the roundabout sockets.')
   const w=road.width/2, skirt=road.overallWidth/2-w
   const islandRadius=number('islandRadius',1.65,.85,3)
   const laneWidth=number('laneWidth',3.35,2.4,5)

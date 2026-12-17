@@ -8,11 +8,12 @@ const lerp=(a,b,t)=>a+(b-a)*t
 // The through grade is signed along the authored points. Internally a
 // left-hand junction is turned 180°, never reflected, so the winding and
 // the two crown slopes have the same meaning on both sides.
-function survey(points,o,ground) {
+function survey(points,o,ground,side=o.side??'right') {
   const [a,b]=points, length=Math.hypot(b.x-a.x,b.z-a.z), L=length/2
   if(points.length!==2||length<5-1e-7||length>24+1e-7)
     throw new RangeError('Set two street ends between 5 and 24 m apart.')
-  const {side='right',branchProfile='path',branchLength=3,cornerRadius=.75,branchAngle=90}=o
+  const {branchProfile='path',branchLength=3,cornerRadius=.75,branchAngle:angle=90}=o
+  const branchAngle=o.arms===4&&side!==(o.side??'right')?180-angle:angle
   if(!['left','right'].includes(side))throw new RangeError('Choose left or right for the branch.')
   if(!['path','country'].includes(branchProfile))throw new RangeError('Choose a path or country branch.')
   if(!Number.isFinite(cornerRadius)||cornerRadius<.15||cornerRadius>3)
@@ -22,6 +23,7 @@ function survey(points,o,ground) {
   if(!Number.isFinite(branchAngle)||branchAngle<50||branchAngle>130)
     throw new RangeError('Use a branchAngle between 50 and 130 degrees from the forward street direction.')
   const main=readProfile({...o,profile:'street'})
+  if(main.sidewalk!=='none')throw new RangeError('Stop sidewalk paving at the junction socket.')
   const branch=readProfile({profile:branchProfile,width:o.branchWidth??1.8,
     crossfall:o.branchCrossfall??main.crossfall,shoulderWidth:o.branchShoulderWidth??.15})
   const locked=o.startY!==undefined||o.endY!==undefined
@@ -41,13 +43,16 @@ function survey(points,o,ground) {
   const sin=Math.sqrt(1-c*c)
   const U=X.clone().multiplyScalar(c).addScaledVector(Z,sin)
   const N=X.clone().multiplyScalar(sin).addScaledVector(Z,-c)
-  const branchAt=(u,d,y)=>at(u*c+d*sin,A+u*sin-d*c,y)
+  // A skew through path pierces the two street edges at different stations.
+  // Translating the actual radii with the mouths keeps the spur axes collinear.
+  const shift=o.arms===4?A*c/sin:0
+  const branchAt=(u,d,y)=>at(shift+u*c+d*sin,A+u*sin-d*c,y)
 
   // Each circle is tangent to the curb of the main road and the actual
   // edge of the branch. Skewing a square pad would stretch the sockets.
   const turns=sides.map(side=>({
-    side,angle:Math.acos(-side*c),pivot:side*B/sin,
-    start:(side*(B+R)+R*c)/sin,finish:(R+side*(B+R)*c)/sin
+    side,angle:Math.acos(-side*c),pivot:shift+side*B/sin,
+    start:shift+(side*(B+R)+R*c)/sin,finish:(R+side*(B+R)*c)/sin
   }))
   const longest=Math.max(...turns.map(t=>t.finish))
   if(turns.some(t=>Math.abs(t.start)>L-.10+1e-7))
@@ -75,7 +80,7 @@ function survey(points,o,ground) {
   // Survey the land-side arcs and the tapered shoulders, leaving out the
   // bank behind each turn. The sample Y is the grade plane to subtract.
   const cuts=turns.map(({side,angle,start,finish})=>{
-    const foot=at((side*(B+D)+D*c)/sin,A+D,0)
+    const foot=at(shift+(side*(B+D)+D*c)/sin,A+D,0)
     const n=Math.ceil(angle*cornerRadius/.13)
     for(let i=0;i<=n;i++){
       const t=angle*i/n
@@ -100,11 +105,11 @@ function survey(points,o,ground) {
   const highest=Math.max(level+Math.abs(grade)*L+main.kerbHeight,crest.y)
   if(!Number.isFinite(level)||level<minimum-1e-7||highest>1e5)
     throw new RangeError('The junction level conflicts with the terrain or local elevation limits.')
-  const base=Math.min(bottom-.045,edge-low-.16-Math.abs(grade)*Math.max(L,Math.abs(c)*E+B+D))
+  const base=Math.min(bottom-.045,edge-low-.16-Math.abs(grade)*Math.max(L,Math.abs(shift+c*E)+B+D))
   if(base< -1e5||highest-base>30)
     throw new RangeError('Junction fill outside local limits. Move the crossing onto a bank.')
   return {side,sign,main,branch,branchLength,cornerRadius,branchAngle,forward,X,Z,U,N,at,branchAt,length,
-    A,B,D,E,L,R,turns,blend,level,edge,tip,base,c,sin,grade,slope,crest,release}
+    A,B,D,E,L,R,shift,turns,blend,level,edge,tip,base,c,sin,grade,slope,crest,release}
 }
 
 // Fill the space between the straight lane edges and a quarter-circle
@@ -153,7 +158,7 @@ function returnAt(model,f,turn,near,color) {
       across:X.clone().multiplyScalar(side*u).addScaledVector(Z,v),taper:0}
   })
   flare(model,at(pivot,A,edge),arc,base,color,side)
-  const count=Math.ceil((L-Math.abs(start))/main.blockLength)
+  const count=Math.ceil((L-side*start)/main.blockLength)
   const straight=Array.from({length:count},(_,i)=>({
     center:at(lerp(side*L,start,i/count),A,edge),across:Z,taper:0
   }))
@@ -172,38 +177,25 @@ function returnAt(model,f,turn,near,color) {
   }
 }
 
-export function buildJunction(kind,points,options={},heightAt=()=>0,site) {
-  const f=survey(points,options,heightAt)
-  const {at,X,Z,U,N,forward,sign,A,B,L,R,blend,E,base,level,edge,tip,length,main,branch,
-    turns,c,sin,grade,slope,crest,branchAt}=f
-  const stations=[-L,turns[0].start,turns[0].pivot,0,turns[1].pivot,turns[1].start,L]
-  const across=xyz(Z.clone().multiplyScalar(sign))
-  const sections=stations.map(s=>({station:s*sign+L,center:xyz(at(s,0,level)),across:{...across}}))
-  if(sign<0)sections.reverse()
-  const plan={kind,anchors:points,closed:false,length,width:main.width,detail:options.detail??'full',
-    seed:options.seed??7,parts:[],surfaces:[],connectors:[
-      roadEnd(main,'start',at(-sign*L,0,level),forward.clone().negate()),
-      roadEnd(main,'end',at(sign*L,0,level),forward),
-      roadEnd(branch,'branch',crest,U)
-    ],junction:{center:xyz(at(0,0,level)),branchOrigin:xyz(at(0,A,edge)),branchCrown:xyz(branchAt(R/sin,0,tip+f.release(R/sin,0))),
-      branchTransition:xyz(branchAt(blend,0,tip+f.release(blend,0))),
-      side:f.side,branchLength:f.branchLength,cornerRadius:f.cornerRadius,grade,sections,branchAngle:f.branchAngle,
-      streetWidth:main.overallWidth,branchWidth:branch.overallWidth}}
-  const model=new Assembly(plan)
-  const through=bands(main),spur=bands(branch)
+function branchInfo(f,id) {
+  const {at,shift,A,edge,branchAt,R,sin,tip,blend,release}=f
+  return {id,side:f.side,branchAngle:f.branchAngle,
+    origin:xyz(at(shift,A,edge)),
+    crown:xyz(branchAt(R/sin,0,tip+release(R/sin,0))),
+    transition:xyz(branchAt(blend,0,tip+release(blend,0)))}
+}
+
+function emitBranch(model,f,through) {
+  const {at,X,U,N,A,B,R,blend,E,base,edge,tip,branch,turns,c,sin,grade,slope,crest,branchAt}=f
+  const spur=bands(branch)
   if(grade&&!branch.crossfall)spur[0].section.splice(1,0,[0,0])
   const row=(s,center,across)=>({s,center,across,cut:true,base})
-  const lane=stations.map(x=>row(x+L,at(x,0,level),Z))
-  emit(model,through[0],lane)
-  const count=Math.ceil(length/main.blockLength)
-  const far=Array.from({length:count+1},(_,i)=>row(length*i/count,at(length*i/count-L,0,level),Z))
-  for(const band of through.filter(b=>b.side===-1))emit(model,band,far)
 
   // The mouth follows the main street. The next cut connects the two
   // *different* tangent stations of the branch. Both edge vertices touch
   // the actual return and the final cut is perpendicular to the spur.
   const path=[
-    row(0,at(0,A,edge),X.clone().multiplyScalar(-1/sin)),
+    row(0,at(f.shift,A,edge),X.clone().multiplyScalar(-1/sin)),
     row(R/sin,branchAt(R/sin,0,tip),N.clone().negate().addScaledVector(U,-(B+R)*c/(B*sin))),
     row(blend,branchAt(blend,0,tip),N.clone().negate()),
     row(E,crest,N.clone().negate())
@@ -217,6 +209,57 @@ export function buildJunction(kind,points,options={},heightAt=()=>0,site) {
   for(const band of spur.slice(1))emit(model,band,path.slice(2),cross)
   const near=through.filter(b=>b.side===1)
   for(const turn of turns)returnAt(model,f,turn,near,spur[0].color)
+}
+
+export function buildJunction(kind,points,options={},heightAt=()=>0,site) {
+  const {arms:count=3,side='right'}=options
+  if(count!==3&&count!==4)throw new RangeError('Choose 3 or 4 arms for a road junction.')
+  const four=count===4
+  const arms=[survey(points,options,heightAt)]
+  if(four)arms.push(survey(points,options,heightAt,side==='right'?'left':'right'))
+  const f=arms[0]
+  const {at,Z,forward,sign,L,length,main,branch,grade}=f
+  // Both mouths share one continuous crown, bearing level and underside.
+  // The higher survey wins even when the obstacle is on the far branch.
+  const level=Math.max(...arms.map(a=>a.level)),base=Math.min(...arms.map(a=>a.base))
+  const cuts=[-L,0,L]
+  for(const a of arms){
+    const lift=level-a.level
+    a.crest.y+=lift
+    a.level=level
+    a.edge+=lift
+    a.tip+=lift
+    a.base=base
+    const top=Math.max(level+Math.abs(grade)*L+main.kerbHeight,a.crest.y)
+    if(top>1e5||top-base>30)throw new RangeError('Junction fill outside local limits. Move the crossing onto a bank.')
+    cuts.push(a.shift*a.sign*sign)
+    for(const turn of a.turns)cuts.push(turn.start*a.sign*sign,turn.pivot*a.sign*sign)
+  }
+  const stations=cuts.sort((a,b)=>a-b).filter((s,i)=>!i||s-cuts[i-1]>1e-6)
+  const across=xyz(Z.clone().multiplyScalar(sign))
+  const sections=stations.map(s=>({station:s*sign+L,center:xyz(at(s,0,level)),across:{...across}}))
+  if(sign<0)sections.reverse()
+  const branches=arms.map((a,i)=>branchInfo(a,i?'opposite':'branch'))
+  const primary=branches[0]
+  const plan={kind,anchors:points,closed:false,length,width:main.width,detail:options.detail??'full',
+    seed:options.seed??7,parts:[],surfaces:[],connectors:[
+      roadEnd(main,'start',at(-sign*L,0,level),forward.clone().negate()),
+      roadEnd(main,'end',at(sign*L,0,level),forward),
+      ...arms.map((a,i)=>roadEnd(a.branch,branches[i].id,a.crest,a.U))
+    ],junction:{center:xyz(at(0,0,level)),branchOrigin:primary.origin,branchCrown:primary.crown,
+      branchTransition:primary.transition,branches,arms:count,side:f.side,branchLength:f.branchLength,
+      cornerRadius:f.cornerRadius,grade,sections,branchAngle:f.branchAngle,
+      streetWidth:main.overallWidth,branchWidth:branch.overallWidth}}
+  const model=new Assembly(plan)
+  const through=bands(main)
+  const row=s=>({s:s+L,center:at(s,0,level),across:Z,cut:true,base})
+  emit(model,through[0],stations.map(row))
+  if(!four){
+    const count=Math.ceil(length/main.blockLength)
+    const far=Array.from({length:count+1},(_,i)=>row(length*i/count-L))
+    for(const band of through.filter(b=>b.side===-1))emit(model,band,far)
+  }
+  for(const a of arms)emitBranch(model,a,through)
   for(const mesh of site?.meshes??[])for(const {points} of plan.surfaces){
     if(mesh.lift(points,{above:main.headroom})>0)
       throw new RangeError('Rock intersects the junction or its headroom. Move the crossing or raise the pad.')

@@ -40,6 +40,7 @@ export const presets={
     ['original','Barrel passage'],
     ['long','Sandstone tunnel',{width:6.8,stone:'sandstone',rise:1.25},0,straight(4.4)],
     ['sluice','Twin sluice',{mode:'sluice',stone:'brick',width:3.2,wingLength:1.2,gateLift:0,rise:1.05},0,straight(6.4)],
+    ['split','Independent gates',{mode:'sluice',stone:'brick',width:3.2,wingLength:1.2,gateLift:.52,splitGates:true,secondLift:.02,rise:1.05},0,straight(6.4)],
     ['lift','Raised shutters',{mode:'sluice',stone:'brick',width:3.2,wingLength:1.2,gateLift:.6,rise:1.05},0,straight(6.4)]
   ],
   labyrinth:[
@@ -70,6 +71,8 @@ export const presets={
   ],
   plaza:[
     ['original','Diamond court'],
+    ['parterre','Radial parterre',{shape:'parterre',width:5.4,sectors:4,pedestal:true,settSize:.12},0,straight(5.4)],
+    ['spokes','Six garden paths',{shape:'parterre',width:6.4,sectors:6,pedestal:false,settSize:.22},0,straight(6.4)],
     ['rosette','Tiled rosette',{pattern:'medallion',width:5.2,settSize:.12},0,straight(5.2)],
     ['corner','Corner court',{shape:'corner',pattern:'chevron',width:4.8,settSize:.13},4,straight(7.5)],
     ['bond','Running bond',{pattern:'bond',width:3.4,settSize:.22},6],
@@ -109,6 +112,7 @@ export const presets={
     ['original','Gable roof'],
     ['arched','Arched glass',{profile:'arched',width:5.6,height:4.1,bay:1.1,plinthHeight:.36},0,straight(7.7)],
     ['tunnel','Polytunnel',{profile:'tunnel',skin:'film',width:4.4,height:2.7,bay:1.5,plinthHeight:.06},0,straight(8.9)],
+    ['airy','Open glasshouse',{profile:'gable',width:3.6,height:3.45,bay:1.4,roofVents:true,ventAngle:32,door:'leaf',doorAngle:74},0,straight(4.2)],
     ['vent','Roof vent',{roofVents:true,door:'leaf',width:3.2,bay:1},0,straight(4.1)]
   ],
   basin:[
@@ -117,6 +121,7 @@ export const presets={
     ['round','Round basin',{shape:'round',source:'none',fill:.5},0,straight(3.25)],
     ['octagon','Octagonal fountain',{shape:'octagon',stone:'slate',depth:.28},0,straight(3.6)],
     ['tap','Drinking trough',{source:'tap',width:.9,rimWidth:.12,stone:'sandstone',fill:.34},0,straight(1.35)],
+    ['trough','Stone water trough',{shape:'capsule',source:'tap',tapAt:'start',slotDrain:true,timberCoping:true,depth:.35,width:1.05,rimWidth:.19,courseHeight:.13,fill:0},0,straight(4.2)],
     ['mirror','Reflecting pool',{shape:'apse',source:'none',width:2.1,depth:.19,fill:.8},0,straight(6.7)],
     ['steps','Wading channel',{shape:'capsule',source:'none',entry:true,width:1.35,depth:.37,fill:.56},0,straight(4.65)]
   ],
@@ -132,6 +137,8 @@ export const presets={
   ],
   roadJunction:[
     ['original','Gravel path'],
+    ['crossroads','Four-way crossing',{arms:4,branchLength:3.5},0,straight(8.4)],
+    ['diagonal','Diagonal crossroads',{arms:4,branchAngle:65,grade:.065,branchLength:4.5,branchProfile:'country'},6.5,straight(9.6)],
     ['grade','Six percent grade',{grade:.06,branchAngle:90},6,straight(8)],
     ['skew','Skew farm lane',{grade:.06,branchAngle:65,branchLength:4.5,branchProfile:'country'},6,straight(9)],
     ['downhill','Downhill left turn',{side:'left',grade:-.085,branchAngle:112,branchLength:4.6},-8.5,straight(9.2)],
@@ -156,9 +163,12 @@ export const presets={
   ],
   road:[
     ['original','Kerbed street'],
-    ['inlet','Cast street inlet',{streetEdge:'inlet',inletLength:.94,width:1.9,gutterWidth:.34,shoulderWidth:.4,blockLength:.46},-2,straight(2.55)],
-    ['linear','Long drain grate',{streetEdge:'inlet',inletLength:1.46,width:1.6,gutterWidth:.14,shoulderWidth:.48,blockLength:.4},2,straight(1.9)],
+    ['inlet','Cast street inlet',{streetEdge:'inlet',inletLength:.94,width:1.9,gutterWidth:.34,sidewalk:'right',sidewalkWidth:1,shoulderWidth:.4,blockLength:.46},-2,straight(2.55)],
+    ['linear','Long drain grate',{streetEdge:'inlet',inletLength:1.46,width:1.6,gutterWidth:.14,sidewalk:'right',sidewalkWidth:1.2,shoulderWidth:.48,blockLength:.4},2,straight(1.9)],
+    ['ramp','Tactile kerb ramp',{streetEdge:'crossing',sidewalk:'right',sidewalkWidth:1.4,width:1.8,blockLength:.5},0,straight(3.6)],
     ['crossing','Dropped kerb & inlet',{streetEdge:'both',width:2.8,gutterWidth:.34,shoulderWidth:.72},3,straight(5.2)],
+    ['walk','Paved sidewalk',{streetEdge:'both',sidewalk:'right',sidewalkWidth:1.8,width:3.2,gutterWidth:.32},3,straight(6.4)],
+    ['slabs','Slab sidewalks',{streetEdge:'inlet',sidewalk:'both',sidewalkWidth:1.8,sidewalkPattern:'slabs',width:3.6,gutterWidth:.32},-2,straight(6.2)],
     ['country','Country lane',{profile:'country',width:3.1,crossfall:.03,shoulderWidth:.56},5],
     ['path','Gravel path',{profile:'path',width:1.6,crossfall:.015,shoulderWidth:.16},-4]
   ],

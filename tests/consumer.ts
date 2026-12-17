@@ -1,4 +1,5 @@
 import {Matrix4} from 'three'
+import {createMotionRig,type MotionChannel} from 'konstruktjs'
 import {createRainBarrelRig} from 'konstruktjs'
 import {planFenceSection,buildWireRun,planWireRun,type WireAnchor} from 'konstruktjs'
 import {createAssemblyRig,type AssemblyStep} from 'konstruktjs'
@@ -23,13 +24,56 @@ buildStructure('roadJunction',[{x:0,z:0},{x:6,z:0}],{branchProfile:'street'})
 // @ts-expect-error a radial field receives a single XYZ direction
 createRadialSite({radius:20,up:{x:0,y:1,z:0},forward:{x:1,y:0,z:0},heightAt:(x:number,z:number)=>x+z})
 const path = [{x:0,z:0},{x:8,z:0}] as const
+const throughNode=buildStructure('roadJunction',path,{arms:4,branchAngle:73,branchLength:4.5,grade:.035})
+const branchSeat:number|undefined=describePlacement(throughNode.plan).junction?.branches[1].origin.y
+throughNode.dispose()
+// @ts-expect-error a four-way node has two additional arms
+buildStructure('roadJunction',path,{arms:5})
 const survey=buildStructure('roadJunction',path,{grade:.06,branchAngle:65})
 const branchCenter:number|undefined=describePlacement(survey.plan).junction?.sections.at(-1)?.center.y
 survey.dispose()
 const samples=[{x:0,z:0},{x:4,z:0}]
 const sluice=buildStructure('vault',samples,{mode:'sluice',gateLift:.3,wingLength:.8})
 const aperture:number|undefined=describePlacement(sluice.plan).vault?.gates[0].blockingPlane[0].y
+const slide=createMotionRig(sluice)
+const firstChannel:MotionChannel=slide.channels[0]
+const gateWalk=createWalkSurface()
+gateWalk.add('lock',slide.describe())
+slide.set({[firstChannel.id]:firstChannel.max,'gate-1':.11})
+gateWalk.replace('lock',slide.describe(new Matrix4(),p=>p.role!=='gate-lug'))
+slide.reset()
+slide.dispose()
+const staggered=buildStructure('vault',samples,{mode:'sluice',gateLifts:[0,.22]})
+staggered.dispose()
+// @ts-expect-error a twin sluice needs a pair of openings
+buildStructure('vault',samples,{mode:'sluice',gateLifts:[0]})
 sluice.dispose()
+const square=buildStructure('plaza',samples,{shape:'parterre',sectors:6,pedestal:true})
+const bedNumber:number|undefined=describePlacement(square.plan).plaza?.beds?.[0].sector
+for(const outlet of square.plan.connectors??[]){
+  const spur=approachTo('paving',outlet,1.8,{slabLength:.42})
+  const approachSlope:number|undefined=spur.options.crossSlope
+  buildStructure(spur.kind,spur.points,spur.options).dispose()
+}
+square.dispose()
+const walkway=buildStructure('road',samples,{profile:'street',sidewalk:'right',sidewalkWidth:1.75,sidewalkPattern:'slabs'})
+const surveyWalk=describePlacement(walkway.plan)
+const sideOffset:number|undefined=surveyWalk.road?.sidewalkBounds.right.innerOffset
+const slabWidth:number|undefined=surveyWalk.sidewalks?.[0].tileWidth
+walkway.dispose()
+// @ts-expect-error a gravel path has no kerb for a raised sidewalk
+buildStructure('road',samples,{profile:'path',sidewalk:'left'})
+const trough=buildStructure('basin',samples,{shape:'capsule',source:'tap',tapAt:'end',slotDrain:true,timberCoping:true,courseHeight:.13})
+const drainBars:string[]|undefined=describePlacement(trough.plan).basin?.drain?.barIds
+trough.dispose()
+const fittedGlass=buildStructure('greenhouse',samples,{door:'leaf',doorAngle:38,roofVents:true,ventAngle:23})
+const openGlass=createMotionRig(fittedGlass)
+openGlass.set({door:85,'vent-0':15})
+const air=openGlass.describe().greenhouse
+const clearDoor:number|undefined=air?.door?.mode==='leaf'?air.door.clearance.clearWidth:air?.door?.width
+const ventilation:number|undefined=air?.vents[0]?.clearance.height
+openGlass.dispose()
+fittedGlass.dispose()
 const kiosk=buildStructure('gazebo',samples,{shape:'hexagon',roof:'slate'})
 const landingY:number|undefined=describePlacement(kiosk.plan).gazebo?.entrance.landing.elevation
 kiosk.dispose()

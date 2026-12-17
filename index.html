@@ -18,36 +18,24 @@
 <body>
 <header>
   <div class="brand"><img src="./demo/mark.svg" alt="">Konstrukt<span>JS</span><a class="walk" href="./garden.html">Walk the garden ↗</a></div>
-  <nav class="tabs" aria-label="Workspace">
-    <button id="orbit" aria-label="Orbit" aria-pressed="true" data-icon="cube">Orbit</button>
-    <button id="edit" aria-label="Edit path" aria-pressed="false" data-icon="path">Edit path</button>
-  </nav>
   <div class="actions">
-    <button id="code" data-icon="code" title="View code">Code</button>
-    <button id="export" aria-label="Export GLB" data-icon="download" class="primary">Export GLB</button>
+    <button id="customize" aria-label="Customize" aria-expanded="false" aria-controls="settings" title="Customize" data-icon="sliders">Customize</button>
+    <button id="code" aria-label="Code" data-icon="code" title="View code">Code</button>
+    <button id="export" aria-label="Export GLB" data-icon="download" title="Export GLB">Export GLB</button>
   </div>
 </header>
 <main>
   <section id="stage" aria-label="Structure preview">
+    <div id="frameGuide" aria-hidden="true"></div>
     <canvas id="view" aria-label="3D preview. Drag to orbit, scroll to zoom, right drag to pan."></canvas>
     <div id="tools">
       <button id="fit" title="Fit model" aria-label="Fit model" data-icon="fit"></button>
       <button id="top" title="View from above" aria-label="View from above" data-icon="top"></button>
       <button id="detail" title="Detail view" aria-label="Detail view" data-icon="zoom"></button>
       <button id="garden" title="Garden planting" aria-label="Garden planting" aria-pressed="true" data-icon="leaf"></button>
+      <button id="edit" aria-label="Edit path" title="Edit path" aria-pressed="false" data-icon="path">Edit path</button>
     </div>
-    <div id="motions" hidden>
-      <button id="sequence" data-icon="play" aria-pressed="false">Assemble</button>
-      <button id="operate" data-icon="play" aria-pressed="false" hidden><span></span></button>
-    </div>
-    <div id="timeline" role="group" aria-label="Assembly playback" hidden>
-      <button id="pauseBuild" aria-label="Pause assembly" title="Pause assembly">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/><path d="M6 4v16l13-8z"/></svg>
-      </button>
-      <input type="range" min="0" max="1" step=".001" value="0" id="seek" aria-label="Assembly progress">
-      <span id="built"></span>
-      <button id="finish" data-icon="close" aria-label="Finish assembly" title="Finish assembly (Esc)"></button>
-    </div>
+    <button id="orbit" aria-label="Orbit" aria-pressed="true" data-icon="cube">Orbit</button>
     <div id="draft" hidden>
       <svg id="plan" role="img" aria-label="Top view of the construction path"></svg>
       <div id="editTools">
@@ -60,20 +48,43 @@
       <div id="hint"></div>
     </div>
     <div id="status" role="status">Building the garden…</div>
-    <button id="stats" title="View parts and build statistics" aria-expanded="false" aria-controls="metrics"></button>
+    <button id="stats" title="View parts and build statistics" aria-expanded="false" aria-controls="metrics"><span><span id="partStats"></span><span id="faceStats"></span></span></button>
     <section id="metrics" hidden aria-label="Parts and build statistics"><h3>Parts by role</h3><div id="parts"></div><div id="report"></div></section>
   </section>
-  <aside>
-    <div class="eyebrow"><span id="family"></span><button id="reset" title="Reset example" aria-label="Reset example" data-icon="reset"></button></div>
-    <h1 id="name"></h1>
-    <div id="summary" hidden></div>
-    <div id="settings"></div>
+  <aside aria-labelledby="name">
+    <div id="caption">
+      <div class="eyebrow"><span id="position"></span><span id="family"></span>
+        <button id="reset" title="Reset example" aria-label="Reset example" data-icon="reset" hidden></button>
+        <button id="collapse" title="Close settings" aria-label="Close settings" data-icon="close" hidden></button>
+      </div>
+      <h1 id="name" aria-live="polite"></h1>
+      <div id="summary" hidden></div>
+      <div id="variants" hidden>
+        <button id="priorPreset" data-icon="back" aria-label="Previous variant" title="Previous variant"></button>
+        <label class="picker"><select id="preset" aria-label="Preset"></select></label>
+        <button id="nextPreset" data-icon="next" aria-label="Next variant" title="Next variant"></button>
+      </div>
+      <div id="motions" hidden>
+        <button id="sequence" data-icon="play" aria-pressed="false">Assemble</button>
+        <button id="operate" data-icon="play" aria-pressed="false" hidden><span></span></button>
+      </div>
+      <div id="timeline" role="group" aria-label="Assembly playback" hidden>
+        <button id="pauseBuild" aria-label="Pause assembly" title="Pause assembly">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/><path d="M6 4v16l13-8z"/></svg>
+        </button>
+        <input type="range" min="0" max="1" step=".001" value="0" id="seek" aria-label="Assembly progress">
+        <span id="built"></span>
+        <button id="finish" data-icon="close" aria-label="Finish assembly" title="Finish assembly (Esc)"></button>
+      </div>
+    </div>
+    <div id="settings" hidden></div>
   </aside>
 </main>
-<footer>
-  <button id="browse" data-icon="grid">Library <small></small></button>
-  <div id="strip"></div>
-  <div id="scroll"><button data-icon="back" aria-label="Previous examples" id="prev"></button><button data-icon="next" aria-label="Next examples" id="next"></button></div>
+<footer aria-label="Browse structures">
+  <button id="browse" data-icon="grid" title="Browse all designs (/)">Library</button>
+  <button data-icon="arrowLeft" aria-label="Previous design" title="Previous design (←)" id="prev"></button>
+  <div id="strip" role="group" aria-label="Designs. Drag to browse, or press left and right to switch designs."></div>
+  <button data-icon="arrowRight" aria-label="Next design" title="Next design (→)" id="next"></button>
 </footer>
 <dialog id="library">
   <div class="dialogtitle"><h2>Structure library</h2><button data-close data-icon="close" aria-label="Close"></button></div>
@@ -87,6 +98,7 @@
   <div class="dialogtitle"><h2>Use in Three.js</h2><button data-close data-icon="close" aria-label="Close"></button></div>
   <p>This recipe recreates the structure in your scene. The display garden stays here.</p>
   <label class="include"><input id="includeAssembly" type="checkbox"> Include assembly animation</label>
+  <label class="include" hidden><input id="includeMotion" type="checkbox"> Include motion controls</label>
   <pre><code id="snippet"></code></pre>
   <div class="actions"><a href="./example.html" target="_blank" rel="noopener">Minimal scene ↗</a><button id="copyLink" data-icon="link">Copy link</button><button class="primary" id="copy" data-icon="copy">Copy JS</button></div>
 </dialog>

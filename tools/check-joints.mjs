@@ -1,4 +1,5 @@
 import { Box3, Matrix4, Raycaster, Vector3 } from 'three'
+import { indexBounds } from '../src/terrain/mesh.js'
 import { approachTo, buildStructure, drainAlongRoad, roadOnBridge } from '../src/index.js'
 import { catalog, example, modelOptions, terrain } from '../demo/catalog.js'
 import { presets } from '../demo/presets.js'
@@ -104,6 +105,27 @@ function members(models,context) {
   return {rows:rows.sort((a,b)=>a.box.min.x-b.box.min.x),meshes,standalone:meshes.slice(hostCount)}
 }
 
+// A bonded sidewalk can put thousands of pavers into a single draw.
+// Cull only XZ-disjoint, tolerance-expanded boxes. The plane, clipping,
+// area and visibility tests below are identical for small and large parts.
+function intersectsMember(x,b,meshes,context){
+  if(b.triangles.length<128)return b.triangles.some(y=>exposed(x,y,meshes,context))
+  if(!b.query){
+    const bounds=new Float64Array(4*b.triangles.length)
+    for(const [i,{box:{min,max}}] of b.triangles.entries()){
+      bounds[4*i]=min.x
+      bounds[4*i+1]=min.z
+      bounds[4*i+2]=max.x
+      bounds[4*i+3]=max.z
+    }
+    b.query=indexBounds(bounds)
+  }
+  const {min,max}=x.box
+  let hit=false
+  b.query(min.x,min.z,max.x,max.z,i=>{if(!hit)hit=exposed(x,b.triangles[i],meshes,context)})
+  return hit
+}
+
 const failures=new Map()
 let tested=0
 function check(name,models,context){
@@ -118,7 +140,7 @@ function check(name,models,context){
     const host=a.host||b.host
     for(const x of a.triangles){
       if(!x.box.intersectsBox(b.box))continue
-      if(b.triangles.some(y=>exposed(x,y,host?meshes:standalone,host))){
+      if(intersectsMember(x,b,host?meshes:standalone,host)){
         failures.set(key,[a.id,b.id])
         break
       }
@@ -139,6 +161,53 @@ for(const {kind} of catalog)if(wants(kind)){
       }finally{m.dispose()}
     }
   }
+}
+if(wants('greenhouse'))for(const detail of ['full','low'])for(const profile of ['gable','arched']){
+  const model=buildStructure('greenhouse',[{x:-1,z:.2},{x:2,z:3.6}],{
+    detail,profile,door:'leaf',doorAt:'end',doorAngle:95,roofVents:true,ventAngle:45
+  },(x,z)=>.045*x-.013*z)
+  try{check(['greenhouse','travel',profile,detail].join('/'),[model])}finally{model.dispose()}
+}
+if(wants('roadJunction'))for(const detail of ['full','low']){
+  const grade=x=>x*.065
+  const node=buildStructure('roadJunction',[{x:-5,z:0},{x:5,z:0}],
+    {arms:4,side:'left',branchAngle:65,branchLength:4.7,grade:.065,detail},grade)
+  const models=[node]
+  try{
+    for(const slot of node.plan.connectors){
+      const r=approachTo('road',slot,2.4,{detail})
+      models.push(buildStructure(r.kind,r.points,r.options,grade))
+    }
+    check('roadJunction/diagonal/extensions/'+detail,models)
+  }finally{for(const m of models)m.dispose()}
+}
+if(wants('plaza'))for(const detail of ['full','low']){
+  const grade=(x,z)=>.025*x-.063*z
+  const model=buildStructure('plaza',[{x:-1.6,z:-1.2},{x:1.6,z:1.2}],
+    {shape:'parterre',width:5.4,sectors:6,detail},grade)
+  const models=[model]
+  try{
+    for(const slot of model.plan.connectors){
+      const r=approachTo('paving',slot,1.8)
+      models.push(buildStructure(r.kind,r.points,r.options,grade))
+    }
+    check('plaza/approaches/'+detail,models)
+  }finally{for(const m of models)m.dispose()}
+}
+if(wants('road'))for(const detail of ['full','low']){
+  const terrain=x=>x*.03
+  const lane=buildStructure('road',[{x:-3,z:0},{x:3,z:0}],{sidewalk:'left',sidewalkPattern:'slabs',
+    crossings:[{side:'left',at:3}],detail},terrain)
+  const models=[lane]
+  try{
+    const drain=drainAlongRoad(lane.plan,'left',{detail,cover:'slot'})
+    models.push(buildStructure(drain.kind,drain.points,drain.options))
+    for(const slot of lane.plan.connectors){
+      const r=approachTo('road',slot,2.4,{detail})
+      models.push(buildStructure(r.kind,r.points,r.options,terrain))
+    }
+    check('road/sidewalk/drain/'+detail,models)
+  }finally{for(const m of models)m.dispose()}
 }
 if(wants('roadJunction'))for(const detail of ['full','low'])for(const side of ['left','right']){
   const node=buildStructure('roadJunction',[{x:-3,z:-1.6},{x:3,z:1.6}],{side,detail})

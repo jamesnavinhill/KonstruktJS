@@ -18,7 +18,7 @@ try {
   const report=await page.evaluate(async()=>{
     const T=await import('three')
     const {WebGPURenderer}=await import('three/webgpu')
-    const {createFinishes,buildStructure,kinds,createWetness,createAssemblyRig}=await import('konstruktjs')
+    const {createFinishes,buildStructure,kinds,createWetness,createAssemblyRig,createMotionRig}=await import('konstruktjs')
     const {createWetness:wetNodes}=await import('../src/terrain/webgpu.js')
     const {example,modelOptions,terrain}=await import('./demo/catalog.js')
     const {studies,buildStudy}=await import('./demo/fit-cases.js')
@@ -133,6 +133,51 @@ try {
     const pixels=[],swatch=document.createElement('canvas')
     swatch.width=w;swatch.height=h
     const sample=swatch.getContext('2d',{willReadFrequently:true})
+    // Test operation as a separate view of the same model. Render the
+    // initial pose twice around a real movement on each graphics backend.
+    const motionCases=[
+      ['vault','split',{'gate-0':0,'gate-1':.6}],
+      ['playFrame','original',{'seat-0':36,'seat-1':-28}],
+      ['greenhouse','vent',{door:88,'vent-0':40}]
+    ]
+    for(const [kind,id,pose] of motionCases){
+      const e=example(kind,id)
+      const model=buildStructure(kind,e.points,modelOptions(e))
+      finishes.apply(model.group)
+      const live=createMotionRig(model)
+      const stage=new T.Scene()
+      stage.background=scene.background
+      stage.add(light.clone(),new T.AmbientLight(0xffffff,1.3),live.group)
+      const center=model.bounds.getCenter(new T.Vector3())
+      camera.position.set(-.42,.34,kind==='vault'?-1:1)
+        .setLength(model.bounds.getSize(new T.Vector3()).length()*1.85).add(center)
+      camera.lookAt(center)
+      for(const r of renderers){
+        const capture=()=>{
+          r.render(stage,camera)
+          sample.drawImage(r.domElement,0,0)
+          return sample.getImageData(0,0,w,h).data
+        }
+        const rest=capture()
+        live.set(pose)
+        const posed=capture()
+        live.reset()
+        const reset=capture()
+        live.set(pose)
+        const replay=capture()
+        live.reset()
+        const again=capture()
+        let delta=0,error=0
+        for(let i=0;i<rest.length;i++){
+          delta+=Math.abs(rest[i]-posed[i])
+          error+=Math.abs(rest[i]-reset[i])+Math.abs(rest[i]-again[i])+Math.abs(posed[i]-replay[i])
+        }
+        if(delta<500||error>delta*.01)throw Error(kind+' '+(r===renderers[0]?'WebGL 2':backend)+' motion '+delta+' replay error '+error)
+      }
+      live.group.removeFromParent()
+      live.dispose()
+      model.dispose()
+    }
     for (const [i,r] of renderers.entries()) {
       function probe(){
         r.render(lab,front)
@@ -175,7 +220,7 @@ try {
     post.geometry.dispose(); post.material.dispose()
     finishes.dispose()
     for(const r of renderers)r.dispose()
-    return {backend,models:kinds.length,measured:measured.length,minimum,worst,largestError,assemblyError,pixels,image:sheet.toDataURL('image/webp',.94).split(',')[1]}
+    return {backend,motions:motionCases.length,models:kinds.length,measured:measured.length,minimum,worst,largestError,assemblyError,pixels,image:sheet.toDataURL('image/webp',.94).split(',')[1]}
   })
   const {image,...stats}=report
   await writeFile('test-results/renderer-gallery.webp',Buffer.from(image,'base64'))

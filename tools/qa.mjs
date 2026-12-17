@@ -64,6 +64,7 @@ try {
   await page.waitForSelector('#draft',{state:'hidden'})
   await idle()
   await shot('curved')
+  await page.click('#customize')
   const width=page.locator('[aria-label="Width"]')
   await width.focus()
   await width.press('ArrowRight')
@@ -78,7 +79,9 @@ try {
   await page.click('#code')
   assert.equal(await page.textContent('#snippet'),code)
   await page.click('#source [data-close]')
+  await page.click('#customize')
   await page.click('#reset')
+  await page.click('#collapse')
   const download=page.waitForEvent('download')
   await page.click('#export')
   const file=await download

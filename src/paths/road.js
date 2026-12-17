@@ -2,6 +2,7 @@ import { Assembly, random, vec, xyz } from '../crossings/geometry.js'
 import { distance as metres } from '../terrain/site.js'
 import { preparePath } from '../stone/path.js'
 import { rowAt, point, verifyRoute, face } from './strip.js'
+import { addSidewalk, sidewalkThickness } from './sidewalk.js'
 import { addStreetDetails, crossingDrop, insertStreetRows, isStreetOpening,
   inletBottom, readStreetDetails, streetPartRole } from './street.js'
 
@@ -28,18 +29,47 @@ export function readProfile(options) {
   const crossfall = bridge ? 0 : number('crossfall',.02,0,.08)
   const blockLength = number('blockLength',.86,.32,1.5)
   const maxGrade = bridge ? .2 : number('maxGrade',.2,0,.5)
-  const overallWidth = width + 2*(shoulderWidth + gutterWidth + kerbWidth)
-  if (shoulderWidth > 0 && shoulderWidth < .06) throw new RangeError('Leave at least 60 mm for a shoulder or use zero.')
+  const sidewalk = options.sidewalk ?? 'none'
+  if (!['none','left','right','both'].includes(sidewalk))
+    throw new RangeError("Choose sidewalk 'none', 'left', 'right' or 'both'.")
+  if (!street && (options.sidewalk !== undefined || options.sidewalkPattern !== undefined || options.sidewalkWidth !== undefined))
+    throw new RangeError('Sidewalk paving needs a road with profile street.')
+  const sidewalkPattern = options.sidewalkPattern ?? 'bond'
+  if (!['bond','slabs'].includes(sidewalkPattern))
+    throw new RangeError("Choose sidewalkPattern 'bond' or 'slabs'.")
+  const sidewalkWidth = number('sidewalkWidth',1.6,1,4)
+  const sidewalkSides = {left:sidewalk==='left'||sidewalk==='both',right:sidewalk==='right'||sidewalk==='both'}
+  const leftSideWidth = sidewalkSides.left ? sidewalkWidth : shoulderWidth
+  const rightSideWidth = sidewalkSides.right ? sidewalkWidth : shoulderWidth
+  const leftExtent = width/2 + gutterWidth + kerbWidth + leftSideWidth
+  const rightExtent = width/2 + gutterWidth + kerbWidth + rightSideWidth
+  const overallWidth = leftExtent + rightExtent
+  const sidewalkSeatDepth = sidewalkSides.left||sidewalkSides.right
+    ? sidewalkThickness(sidewalkPattern)+.008+.02*sidewalkWidth+.02 : .095
+  const sidewalkBounds = Object.fromEntries(['left','right'].map(side=>{
+    const sign=side==='right'?1:-1, enabled=sidewalkSides[side]
+    const inner=sign*(width/2+gutterWidth+kerbWidth)
+    const outer=sign*(width/2+gutterWidth+kerbWidth+(enabled?sidewalkWidth:shoulderWidth))
+    return [side,{enabled,width:enabled?sidewalkWidth:0,innerOffset:inner,outerOffset:outer,
+      minOffset:Math.min(inner,outer),maxOffset:Math.max(inner,outer)}]
+  }))
+  // The route compiler and fold check need a centred envelope even when only
+  // one verge is paved. The construction cross-section itself remains offset.
+  const safetyWidth = 2*Math.max(leftExtent,rightExtent)
+  if ((!sidewalkSides.left || !sidewalkSides.right) && shoulderWidth > 0 && shoulderWidth < .06)
+    throw new RangeError('Leave at least 60 mm for a shoulder or use zero.')
   for (const key of ['startY','endY']) if (options[key]!==undefined) number(key,0,-1e5,1e5)
   const headroom=metres(options.headroom===undefined?1.9:options.headroom,'headroom')
   return {profile, headroom, width, overallWidth, shoulderWidth, gutterWidth, kerbHeight, kerbWidth,
-    crossfall, blockLength, maxGrade}
+    crossfall, blockLength, maxGrade, sidewalk, sidewalkPattern, sidewalkWidth, sidewalkSides,
+    leftSideWidth, rightSideWidth, leftExtent, rightExtent, safetyWidth, sidewalkBounds,sidewalkSeatDepth}
 }
 
 // Positive offsets point towards +Z on a +X run. Each band is a
 // piecewise-linear cross section. Neighbouring strips share the same cut.
 export function bands(o) {
-  const {profile, width, crossfall, gutterWidth:g, kerbHeight:h, kerbWidth:k, shoulderWidth:w} = o
+  const {profile, width, crossfall, gutterWidth:g, kerbHeight:h, kerbWidth:k,
+    leftSideWidth, rightSideWidth, sidewalkSides} = o
   const t = width/2, edge = -t*crossfall
   const colour = profile==='path' ? 0xb69c78 : profile==='country' ? 0x746e64 : 0x514f4b
   const strips = [{role:'carriageway',color:colour,section:crossfall ? [[-t,edge],[0,0],[t,edge]] : [[-t,0],[t,0]]}]
@@ -53,22 +83,27 @@ export function bands(o) {
       add('gutter',0x958a79,[[t,edge],[t+g*.64,edge-.09*g],[a,edge]])
       add('kerb',0xc7bba4,[[a,edge+h-.016],[a+.014,edge+h],[b-.008,edge+h],[b,edge+h-.008]])
     }
-    if (w) add('shoulder',profile==='path'?0x92816a:0xaa9575,[[b,edge],[b+w,edge-.04*w]])
+    const w=side<0?leftSideWidth:rightSideWidth
+    if (w && !sidewalkSides[side<0?'left':'right'])
+      add('shoulder',profile==='path'?0x92816a:0xaa9575,[[b,edge],[b+w,edge-.04*w]])
   }
   return strips
 }
 
-function survey(points,o,options,heightAt) {
-  const {overallWidth,blockLength,maxGrade}=o, half=overallWidth/2
+function survey(points,o,options,heightAt,kind) {
+  const {safetyWidth,blockLength,maxGrade}=o, half=safetyWidth/2
   const {startY,endY}=options
-  const path = preparePath(points,overallWidth)
+  const path = preparePath(points,safetyWidth)
   if (path.closed && (startY!==undefined || endY!==undefined))
     throw new RangeError('Closed roads have no end elevations.')
+  const details=readStreetDetails(kind,options,o,path.length)
   const blocks=Math.max(1,Math.round(path.length/blockLength))
   const steps=Math.max(2,Math.ceil(path.length/blocks/.2))
-  const count=blocks*steps, ds=path.length/count, dy=maxGrade*ds
+  const count=blocks*steps, ds=path.length/count
   const rows=Array.from({length:count+1},(_,i)=>rowAt(path,i*ds))
   if (path.closed) rows[count]={...rows[0],s:path.length}
+  if (details) insertStreetRows(rows,details.stations)
+  const last=rows.length-1
   verifyRoute(rows,half)
   // Sample the rims and every profile break as well as the interior. Pinning
   // a centre height must never bury the gutter on a cross slope.
@@ -81,12 +116,28 @@ function survey(points,o,options,heightAt) {
       offsets.set(t,Math.min(offsets.get(t)??Infinity,ya+(yb-ya)*k/n))
     }
   }
+  const sidewalkOffsets=[]
+  for (const side of ['left','right']) if (o.sidewalkSides[side]) {
+    const bounds=o.sidewalkBounds[side]
+    const n=Math.max(1,Math.ceil(o.sidewalkWidth/.19))
+    for (let k=0;k<=n;k++) {
+      const d=bounds.innerOffset+(bounds.outerOffset-bounds.innerOffset)*k/n
+      const outward=Math.abs(d-bounds.innerOffset)
+      sidewalkOffsets.push({d,y:-o.width*o.crossfall/2+o.kerbHeight-.008-.02*outward,side})
+    }
+  }
   const elevations=[]
   for (const row of rows) {
     let high=-Infinity, low=Infinity
     for (const [t,offset] of offsets) {
       const p=point(row,t,0), ground=heightAt(p.x,p.z)
       high=Math.max(high,ground-offset)
+      low=Math.min(low,ground)
+    }
+    for (const {d,y,side} of sidewalkOffsets) {
+      const p=point(row,d,0),ground=heightAt(p.x,p.z)
+      const drop=crossingDrop(side==='right'?1:-1,row.s,details?.crossings??[],o.kerbHeight)
+      high=Math.max(high,ground-y+drop)
       low=Math.min(low,ground)
     }
     row.low=low
@@ -97,26 +148,26 @@ function survey(points,o,options,heightAt) {
     elevations.push(Math.max(high+.028,design))
   }
   if (startY!==undefined) elevations[0]=Math.max(elevations[0],startY)
-  if (endY!==undefined) elevations[count]=Math.max(elevations[count],endY)
+  if (endY!==undefined) elevations[last]=Math.max(elevations[last],endY)
   // Least upper envelope respecting the grade. A second sweep propagates
   // the higher side of the common seam around a closed route.
   for (let pass=0;pass<(path.closed?2:1);pass++) {
-    for (let i=1;i<=count;i++) elevations[i]=Math.max(elevations[i],elevations[i-1]-dy)
-    for (let i=count;i>0;i--) elevations[i-1]=Math.max(elevations[i-1],elevations[i]-dy)
-    if (path.closed) elevations[0]=elevations[count]=Math.max(elevations[0],elevations[count])
+    for (let i=1;i<=last;i++) elevations[i]=Math.max(elevations[i],elevations[i-1]-maxGrade*(rows[i].s-rows[i-1].s))
+    for (let i=last;i>0;i--) elevations[i-1]=Math.max(elevations[i-1],elevations[i]-maxGrade*(rows[i].s-rows[i-1].s))
+    if (path.closed) elevations[0]=elevations[last]=Math.max(elevations[0],elevations[last])
   }
-  for (const [i,y] of [[0,startY],[count,endY]]) if (y!==undefined) {
+  for (const [i,y] of [[0,startY],[last,endY]]) if (y!==undefined) {
     if (elevations[i]>y+1e-7) throw new RangeError('The fixed road end conflicts with the terrain or maximum grade.')
     elevations[i]=y
   }
   for (const [i,row] of rows.entries()) {
     row.center.y=elevations[i]
-    row.base=row.center.y-o.width*o.crossfall/2-.04*o.shoulderWidth-.095
+    row.base=row.center.y-o.width*o.crossfall/2-.04*o.shoulderWidth-o.sidewalkSeatDepth
     row.bottom=Math.min(row.low-.045,row.base-.065)
     if (row.bottom < -1e5 || row.center.y+o.kerbHeight>1e5 || row.center.y-row.bottom>30)
       throw new RangeError('Road fill outside local limits. Use a bridge for deep crossings.')
   }
-  return {rows,steps,anchors:path.anchors,closed:path.closed,length:path.length}
+  return {rows,steps,anchors:path.anchors,closed:path.closed,length:path.length,details}
 }
 
 // A surveyed crossing specifies every chord of the upper road. Preserve
@@ -267,6 +318,8 @@ export function course(model,strip,rows,index,level=(r,x,h)=>r.center.y+h,openin
 export function roadEnd(o,id,center,direction) {
   const road=o.profile==='bridge' ? undefined : {
     profile:o.profile, crossfall:o.crossfall, shoulderWidth:o.shoulderWidth,
+    ...(o.sidewalk!=='none'?{sidewalk:o.sidewalk,sidewalkPattern:o.sidewalkPattern,
+      sidewalkWidth:o.sidewalkWidth}:{}),
     ...(o.kerbHeight ? {gutterWidth:o.gutterWidth,kerbHeight:o.kerbHeight} : {})
   }
   return {id,position:xyz(center),direction:xyz(direction),width:o.width,...(road?{road}:{})}
@@ -275,17 +328,18 @@ export function roadEnd(o,id,center,direction) {
 export function buildRoad(kind,points,options={},heightAt=()=>0,site) {
   const o=readProfile(options)
   const bridge=o.profile==='bridge'
-  const {rows,steps,anchors,closed,length}=bridge ? bridgeSurvey(points,o,options) : survey(points,o,options,heightAt)
-  const details=readStreetDetails(kind,options,o,length)
-  if (details) insertStreetRows(rows,details.stations)
-  const half=o.overallWidth/2
+  const surveyed=bridge ? bridgeSurvey(points,o,options) : survey(points,o,options,heightAt,kind)
+  const {rows,steps,anchors,closed,length}=surveyed
+  const details=bridge ? readStreetDetails(kind,options,o,length) : surveyed.details
+  if (bridge && details) insertStreetRows(rows,details.stations)
+  const half=o.safetyWidth/2
   const plan={kind,anchors,closed,length,width:o.width,seed:options.seed??7,detail:options.detail??'full',
     connectors:[],surfaces:[],parts:[],road:{...o,sections:rows.map(r=>({
       station:r.s, center:xyz(r.center), across:xyz(r.across)
     }))},...(details?{streetDetails:{
       inlets:details.inlets.map(inlet=>({id:inlet.id,at:inlet.at,side:inlet.side,length:inlet.length,
         bottom:inletBottom(rows,o,inlet)})),
-      crossings:details.crossings.map(({id,at,side,width,ramp,tactileLength})=>({id,at,side,width,ramp,tactileLength}))
+      crossings:details.crossings.map(({id,at,side,width,ramp,tactileLength,low,high})=>({id,at,side,width,ramp,tactileLength,low,high}))
     }}:{})}
   if (!closed) [rows[0],rows.at(-1)].forEach(({center,across},i)=>{
     const direction=vec(across.z,0,-across.x).multiplyScalar(i?1:-1)
@@ -295,7 +349,7 @@ export function buildRoad(kind,points,options={},heightAt=()=>0,site) {
   markCuts(rows,steps,half,model.full || bridge ? 1e-8 : .002)
   for (const row of rows) if (row.streetDetail) row.cut=true
   const strips=bands(o)
-  if (!bridge) strips.unshift({role:'roadbed',color:0x826b55,section:[[-half,0],[half,0]]})
+  if (!bridge) strips.unshift({role:'roadbed',color:0x826b55,section:[[-o.leftExtent,0],[o.rightExtent,0]]})
   for (const strip of strips) {
     const run=steps*(['kerb','gutter'].includes(strip.role)?1:3)
     for (let i=0;i<rows.length-1;) {
@@ -312,6 +366,8 @@ export function buildRoad(kind,points,options={},heightAt=()=>0,site) {
       i=end
     }
   }
+  for (const side of ['left','right']) if (o.sidewalkSides[side])
+    addSidewalk(model,rows,o,side,details?.crossings??[],(s,station)=>crossingDrop(s,station,details?.crossings??[],o.kerbHeight))
   addStreetDetails(model,rows,o,details)
   for (const mesh of site?.meshes??[]) for (const {points} of plan.surfaces) {
     if (mesh.lift(points,{above:o.headroom})>0)

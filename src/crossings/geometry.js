@@ -1,6 +1,7 @@
 import {
   BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial, Vector3
 } from 'three'
+import { outletSection } from '../outlet.js'
 
 export const vec = (x, y, z) => new Vector3(x, y, z)
 export const xyz = ({ x, y, z }) => ({ x, y, z })
@@ -200,7 +201,9 @@ export function strand(model, role, color, path, diameter, options = {}) {
   let length = 0
   for (let i = 1; i < path.length; i++) length += path[i].distanceTo(path[i - 1])
   return model.add(role, material, color, { from: xyz(from), to: xyz(to), diameter, length, ...info }, batch => {
-    let u, last, distance = 0
+    // A rotating frame can supply its own first radial direction. The
+    // following sections transport it instead of re-seeding from world up.
+    let u = options.radial?.clone(), last, distance = 0
     const radial = vec(0, 0, 0), vertex = vec(0, 0, 0)
     for (let i = 0; i < path.length; i++) {
       const center = path[i]
@@ -223,7 +226,25 @@ export function strand(model, role, color, path, diameter, options = {}) {
         ring.push(batch.vertex(vertex, radial, distance, k * Math.PI * diameter / sides, .94 + .10 * lay))
       }
       if (last) for (let k = 0; k < sides; k++) batch.quad(last[k], last[k + 1], ring[k + 1], ring[k])
-      if (cap.length) batch.cap(cap, center, axis, !i, .88)
+      if (cap.length && i && info.boreDiameter) {
+        const {lip, back, depth} = outletSection(cap, center, axis, diameter / 2,
+          info.boreDiameter, center.distanceTo(path[i - 1]))
+        for (let k = 0; k < sides; k++) {
+          const j = (k + 1) % sides, step = cap[k].distanceTo(cap[j])
+          const first = batch.vertex(cap[k], axis, 0, 0, .88)
+          batch.vertex(cap[j], axis, step, 0, .88)
+          batch.vertex(lip[j], axis, step, (diameter - info.boreDiameter) / 2, .88)
+          batch.vertex(lip[k], axis, 0, (diameter - info.boreDiameter) / 2, .88)
+          batch.quad(first, first + 1, first + 2, first + 3)
+          const a = along(lip[k], center), b = along(lip[j], center)
+          const inner = batch.vertex(lip[k], a, 0, 0, .14)
+          batch.vertex(lip[j], b, step, 0, .14)
+          batch.vertex(back[j], b, step, depth, .14)
+          batch.vertex(back[k], a, 0, depth, .14)
+          batch.quad(inner, inner + 1, inner + 2, inner + 3)
+        }
+        batch.cap(back, center.clone().addScaledVector(axis, -depth), axis, false, .017)
+      } else if (cap.length) batch.cap(cap, center, axis, !i, .88)
       last = ring
     }
   })

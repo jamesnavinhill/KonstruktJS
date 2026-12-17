@@ -5,19 +5,48 @@ import {catalog} from '../demo/catalog.js'
 
 const terrace=process.argv.includes('--terrace'),courtyard=terrace||process.argv.includes('--courtyard'),garden=process.argv.includes('--garden')
 const gorge=process.argv.includes('--gorge')
+const collection=process.argv.includes('--collection')
 const {url,close}=await serve()
 const browser=await chromium.launch(process.argv.includes('--chrome')?{channel:'chrome'}:{})
-const width=Number(process.env.WIDTH)||960, height=Number(process.env.HEIGHT)||560
+const width=collection?320:Number(process.env.WIDTH)||960, height=collection?184:Number(process.env.HEIGHT)||560
 const output=process.env.OUT||'docs/media'
-await mkdir(output,{recursive:true})
+if(!collection)await mkdir(output,{recursive:true})
 try {
-  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1})
+  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:collection?1.5:1})
   page.on('pageerror',e=>console.error(e.stack))
   page.on('console',m=>{if(['warning','error'].includes(m.type()))console.log(m.text().slice(0,600))})
   page.on('response',r=>{if(r.status()>=400)console.error(r.status(),r.url())})
-  await page.goto(url+(gorge?'gorge.html?plate':garden?'garden.html?plate':terrace?'courtyard.html?plate&site=terrace':courtyard?'courtyard.html?plate':'?plate'))
+  await page.goto(url+(collection?'?plate':gorge?'gorge.html?plate':garden?'garden.html?plate':terrace?'courtyard.html?plate&site=terrace':courtyard?'courtyard.html?plate':'?plate'))
   await page.waitForFunction(()=>Number(document.body.dataset.frames)>0,null,{timeout:45000})
-  if(gorge)await page.waitForSelector('body[data-quality=fine]',{timeout:45000})
+  if(gorge&&!collection)await page.waitForSelector('body[data-quality=fine]',{timeout:45000})
+  if(collection) {
+    const columns=10,cellWidth=320,cellHeight=184,rows=Math.ceil(catalog.length/columns)
+    await page.evaluate(({width,height})=>{
+      const {renderer}=window.viewer.stage
+      renderer.setClearColor(0x000000,0)
+      const canvas=document.createElement('canvas')
+      canvas.width=width;canvas.height=height
+      window.collectionAtlas={canvas,ctx:canvas.getContext('2d',{alpha:true})}
+    },{width:columns*cellWidth,height:rows*cellHeight})
+    for(let i=0;i<catalog.length;i++) {
+      const {kind}=catalog[i]
+      await page.evaluate(({kind,x,y,width,height})=>{
+        window.select(kind,'design')
+        const {scene,camera,renderer}=window.viewer.stage
+        camera.zoom=.94
+        camera.updateProjectionMatrix()
+        renderer.setClearAlpha(0)
+        renderer.render(scene,camera)
+        window.collectionAtlas.ctx.drawImage(renderer.domElement,x,y,width,height)
+      },{kind,x:(i%columns)*cellWidth,y:Math.floor(i/columns)*cellHeight,width:cellWidth,height:cellHeight})
+      if(i%10===9||i===catalog.length-1)console.log('collection',i+1+'/'+catalog.length,kind)
+    }
+    const data=await page.evaluate(()=>window.collectionAtlas.canvas.toDataURL('image/webp',.75).split(',')[1])
+    const path='demo/collection.webp'
+    await writeFile(path,Buffer.from(data,'base64'))
+    console.log(path,catalog.length+' models',columns+' × '+rows,'320 × 184 px cells')
+  }
+  if(!collection) {
   const shots=process.argv.slice(2).filter(s=>!s.startsWith('--'))
   if(gorge&&!shots.length)shots.push('gorge','gorge-flood','gorge-refit')
   for(const shot of shots.length?shots:garden?['brook','roses','brush','play','kitchen','gate','gateOpen','robin','butterfly','meadow']:terrace?['walk','lane','passage','temple','cloister','lookout','site']:courtyard?['walk','arbor','arch','joint','site']:catalog.map(c=>c.kind)) {
@@ -68,5 +97,6 @@ try {
     if(courtyard||garden||gorge){console.log(shot);continue}
     const {triangles,sceneTriangles,calls,buildMs}=result[1]
     console.log(shot,triangles,sceneTriangles,calls,Math.round(buildMs)+'ms')
+  }
   }
 } finally { await browser.close();close() }

@@ -1,9 +1,11 @@
 import {axisLimits} from '../src/index.js'
 import {attachIcons} from './icons.js'
 import {makeViewer} from './viewer.js'
+import {motionRecipe} from './motion.js'
 import {bridgeGround,catalog,example,modelOptions,visible} from './catalog.js'
 import {presets} from './presets.js'
 import {pathEditor} from './editor.js'
+import {bindStrip} from './strip.js'
 import {exportGlb} from './export.js'
 
 attachIcons()
@@ -31,7 +33,10 @@ function listParts(plan) {
   $('parts').replaceChildren(...rows)
 }
 function metrics(m) {
-  $('stats').textContent=m.pathLength.toFixed(2)+' m  ·  '+comma(m.members)+(m.members===1?' part':' parts')+'  ·  '+comma(m.triangles)+' tris'
+  const parts=m.pathLength.toFixed(2)+' m · '+comma(m.members)+(m.members===1?' part':' parts')
+  const faces=' · '+comma(m.triangles)+' tris'
+  if($('partStats').textContent!==parts)$('partStats').textContent=parts
+  if($('faceStats').textContent!==faces)$('faceStats').textContent=faces
   $('report').textContent=[
     'Structure · '+m.batches+(m.batches===1?' batch':' batches'),
     comma(m.vertices)+' vertices · '+m.buildMs.toFixed(1)+' ms CPU build',
@@ -83,7 +88,7 @@ function asLink(recipe,viewer) {
   if(!viewer.garden)url.searchParams.set('garden','off')
   return url.href
 }
-function snippet({kind,points,options,slope},style,progress) {
+function snippet({kind,points,options,slope},style,progress,motion) {
   options=modelOptions({kind,points,options})
   const survey=kind==='timberBridge'?'const {soil:heightAt} = ('+bridgeGround.toString()+')(points, '+slope+')':
     'const heightAt = (x, z) => '+(slope?'x * '+slope+' / 100':'0')+(kind==='courtWall'?' + z * 0.25':kind==='hillside'?' + Math.min(1.3, Math.max(0, (x + 1.4) * .43))':'')
@@ -105,10 +110,19 @@ function advanceAssembly(dt) {
 
 // On removal, stop calling advanceAssembly and dispose both.
 // assembly.dispose()
+// model.dispose()`:motion?`const rig = ${motion.factory}(model)
+scene.add(rig.group)
+
+// Example update from a game or input event
+${motion.command}
+
+// On removal, detach the rig and release its buffers first.
+// rig.group.removeFromParent()
+// rig.dispose()
 // model.dispose()`:`scene.add(model.group)
 
 // On removal: model.dispose()`
-  return `import { buildStructure, createFinishes${animated?', createAssemblyRig':''} } from 'konstruktjs'
+  return `import { buildStructure, createFinishes${animated?', createAssemblyRig':motion?', '+motion.factory:''} } from 'konstruktjs'
 
 const points = [
   ${points.map(p=>'{ x: '+p.x+', z: '+p.z+' }').join(',\n  ')}
@@ -143,21 +157,24 @@ async function start() {
       if(plan.portal)summary=plan.portal.width.toFixed(2)+' m span · '+(plan.portal.crownY-plan.portal.sillY).toFixed(2)+' m at crown'
       if(plan.arch)summary=plan.arch.clearSpan.toFixed(2)+' m clear · '+plan.arch.clearRise.toFixed(2)+' m rise'
       if(plan.road)summary=plan.road.overallWidth.toFixed(2)+' m overall · '+plan.road.width.toFixed(2)+' m lane'
-      if(plan.junction)summary=(plan.junction.grade*100).toFixed(1)+'% grade · '+plan.junction.branchAngle+'° branch'
+      if(plan.junction)summary=plan.junction.arms+' arms · '+(plan.junction.grade*100).toFixed(1)+'% grade · '+plan.junction.branchAngle+'° branch'
       if(plan.roundabout)summary=plan.roundabout.arms+' approaches · '+(2*plan.roundabout.islandRadius).toFixed(2)+' m island'
       if(plan.driveway)summary=(plan.driveway.trackSpacing-plan.driveway.trackWidth).toFixed(2)+' m open centre · '+plan.parts.length+' slabs'
       if(plan.drain)summary=(plan.drain.fall*100).toFixed(1)+' cm fall · outlet at '+plan.drain.outlet
       if(plan.basin)summary=plan.basin.volume.toFixed(2)+' m³ · '+plan.basin.area.toFixed(2)+' m² clear area'
       if(plan.stonePath)summary=plan.stonePath.width.toFixed(2)+' m clear · '+plan.length.toFixed(2)+' m along path'
       if(plan.vault)summary=plan.vault.passages.length+' × '+plan.vault.passages[0].clearSpan.toFixed(2)+' m clear · '+plan.vault.clearHeight.toFixed(2)+' m crown'
+      if(plan.vault?.gates.length)summary='Gate openings · '+plan.vault.gates.map(g=>g.lift.toFixed(2)+' m').join(' / ')
       if(plan.labyrinth)summary=plan.labyrinth.circuits+' circuits · '+plan.labyrinth.length.toFixed(1)+' m walk'
       if(plan.bond)summary=plan.bond.courses.length+' courses · '+plan.bond.finish
       if(plan.gazebo)summary=plan.gazebo.sides+' posts · '+plan.gazebo.steps.length+' approach steps'
       if(plan.plaza)summary=plan.parts.length+' pieces · '+plan.width.toFixed(2)+' m wide'
+      if(plan.plaza?.beds)summary=plan.plaza.beds.length+' beds · '+plan.width.toFixed(2)+' m diameter'
       if(plan.playFrame)summary=plan.playFrame.mode==='swing'?plan.playFrame.seats.length+' suspended · '+plan.playFrame.ropeLength.toFixed(2)+' m drop':plan.playFrame.mode+' · '+plan.width.toFixed(2)+' m wide'
       if(plan.shelter)summary=plan.shelter.bayCount+' bays · '+(plan.shelter.racks.length?plan.shelter.racks.length+' cycle stands':plan.shelter.roof.shape+' roof')
       if(plan.radialSteps)summary=plan.radialSteps.steps+' steps · '+(plan.radialSteps.riser*100).toFixed(1)+' cm per rise'
       if(plan.greenhouse)summary=plan.greenhouse.bayCount+' bays · '+plan.greenhouse.skin+' covering'
+      if(plan.greenhouse?.door?.clearance)summary=plan.greenhouse.door.clearance.clearWidth.toFixed(2)+' m clear · '+plan.greenhouse.door.angle+'° door'
       if(plan.timberBridge)summary=plan.timberBridge.bayCount+' bays · '+plan.width.toFixed(2)+' m deck'
       if(plan.culvert)summary=plan.culvert.clearSpan.toFixed(2)+' m span · '+plan.culvert.clearHeight.toFixed(2)+' m headroom'
       if(next.kind==='revetment')summary=plan.footings.length+' driven piles · water on the '+plan.profile.waterSide
@@ -177,7 +194,7 @@ async function start() {
       $('summary').hidden=!summary
       $('summary').textContent=summary
       recipe=structuredClone(next)
-      if($('preset'))$('preset').value=matchPreset(recipe)
+      if(started&&!plate)markPreset()
       status('')
       document.body.dataset.kind=recipe.kind
       syncLink()
@@ -222,8 +239,8 @@ async function start() {
     drain:'entwässerung rinne schlitzrinne drainage gully channel grate rost regenwasser kies kiesdrainage gravel trench',
     culvert:'durchlass unterführung straße brücke bach graben flügelmauer culvert skew bridge creek stream',
     revetment:'ufer uferverbau bohlwand spundwand kai quay timber retaining wall piles creek',
-    road:'straße strasse weg fahrbahn kies gravel asphalt bankett bordstein rinne shoulder gutter curb',
-    roadJunction:'t kreuzung einmündung abzweig abzweigung straße weg street road crossing path branch junction kerb',
+    road:'gehweg bürgersteig bordstein gehwegplatten sidewalk paving tactile ramp pathway straße strasse weg fahrbahn kies gravel asphalt bankett bordstein rinne shoulder gutter curb',
+    roadJunction:'t-junction kreuzung crossroads four-way intersection einmündung abzweig abzweigung straße weg street road crossing path branch junction kerb',
     roundabout:'kreisverkehr kreisel insel mittelinsel zebrastreifen street junction crossing rotary traffic circle',
     driveway:'einfahrt spurweg radspur zweispurig betonplatten driveway wheel tracks farm access',
     stonePath:'plattenweg bruchstein natursteinplatten trockenmauer gartenweg wasserlauf bachlauf feldstein pflastersteine cobbles flagstones stone stream rill alley',
@@ -231,23 +248,25 @@ async function start() {
     labyrinth:'steinlabyrinth labyrinth circles maze irrgarten kreise begehbar',
     bondedWall:'eckverband mauerecke hochbeet steinbeet bruchstein putz kalkputz gartenmauer brick repairs patched lime raised bed corner planting rubble',
     gazebo:'pavillon sockel stufen holzpavillon gartenlaube achteck hexagon octagon timber pavilion steps',
-    plaza:'platz pflaster mosaik baumscheibe baumrost insel rechteck dreieck rund medallion diamond square tree grate paving mosaic planting island',
+    plaza:'parterre runder platz sockel beete radial plinth planting beds platz pflaster mosaik baumscheibe baumrost insel rechteck dreieck rund medallion diamond square tree grate paving mosaic planting island',
     playFrame:'swing climbing net arch holzschaukel schaukel seil kletterbogen seilklettergerüst spielplatz',
     shelter:'wartehalle unterstand holzunterstand fahrrad markthalle pavilion cycling shelter bus stop shed racks market',
-    greenhouse:'gewächshaus folientunnel glashaus bogenhaus polytunnel hothouse glasshouse canopy',
+    greenhouse:'gewächshaus tür dachklappe fenster roof vent door folientunnel glashaus bogenhaus polytunnel hothouse glasshouse canopy',
     radialSteps:'gartentreppe fächertreppe gebogen amphitheater arena curved stairs amphitheatre fan seating',
     arborGate:'gartenpforte holztor tor zaun pergolapforte rankbogen gate arch trellis wicket door',
     timberBridge:'holzbrücke gedeckt überdacht fachwerksteg holzsteg truss timber arcade covered footbridge',
-    basin:'becken brunnen wandbrunnen steinbecken springbrunnen trog wasserstelle wasser spiegelbecken kneipp fountain tap jet water trough reflecting pool wading',
+    basin:'trog brunnen trinkbrunnen ablauf schlitzrinne trough tap slot drain becken brunnen wandbrunnen steinbecken springbrunnen trog wasserstelle wasser spiegelbecken kneipp fountain tap jet water trough reflecting pool wading',
     playTower:'spielplatz tower playground',slide:'rutsche playground',ladder:'leiter playground',climbingNet:'netz playground',
     roseArch:'rosenbogen',vineArbor:'laubengang weinreben',wireTrellis:'spalier rankhilfe',raisedBed:'hochbeet',
     bench:'bank garden seat',lounge:'sofa couch',parasol:'umbrella sonnenschirm',shadeSail:'sonnensegel',
     rainBarrel:'regentonne water butt',clothesline:'wäscheleine',compostBin:'kompost',poolCoping:'pool edge beckenrand',
     pool:'schwimmbecken schwimmbad pool wasser lamellen abdeckung roll cover swimming stairs'
   }
+  const columns=10,rows=Math.ceil(catalog.length/columns)
+  document.body.style.setProperty('--thumb-size',columns*100+'% '+rows*100+'%')
   function cards(target,filter,query='') {
     target.replaceChildren()
-    for(const entry of catalog) {
+    for(const [index,entry] of catalog.entries()) {
       if(filter&&entry.family!==filter)continue
       const haystack=[entry.name,entry.kind,entry.family,aliases[entry.kind]??'',...(presets[entry.kind]??[]).map(row=>row[1])].join(' ').toLowerCase()
       if(!query.trim().toLowerCase().split(/\s+/).every(word=>haystack.includes(word)))continue
@@ -255,28 +274,141 @@ async function start() {
       btn.className='card'
       btn.dataset.kind=entry.kind
       btn.setAttribute('aria-pressed',String(entry.kind===recipe.kind))
-      const img=new Image()
-      img.alt=''
-      img.src='./docs/media/'+entry.kind+'.webp'
-      btn.append(img,entry.name)
+      const img=document.createElement('span'),label=document.createElement('span')
+      img.className='thumb'
+      img.setAttribute('aria-hidden','true')
+      img.style.backgroundPosition=(index%columns)*100/(columns-1)+'% '+Math.floor(index/columns)*100/Math.max(1,rows-1)+'%'
+      label.textContent=entry.name
+      btn.append(img,label)
       btn.onclick=()=>{
-        if(select(entry.kind))$('library').close()
+        if($('library').open&&select(entry.kind))$('library').close()
+        else if(target===strip&&entry.kind!==recipe.kind)select(entry.kind)
       }
       target.append(btn)
     }
     if(target===$('cards'))$('empty').hidden=target.childElementCount>0
   }
+  const strip=$('strip'), preset=$('preset'), settingsBox=$('settings')
+  const digits=String(catalog.length).length
+  const drag=bindStrip(strip)
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+  let currentIndex=-1
+  function reveal(center=false) {
+    const active=strip.children[currentIndex]
+    if(!active)return
+    const a=active.getBoundingClientRect(),b=strip.getBoundingClientRect()
+    if(center||a.left<b.left-1||a.right>b.right+1) {
+      const slot=Math.floor(Math.round(b.width/a.width-1)/2)
+      strip.scrollLeft+=a.left-b.left-slot*a.width
+    }
+  }
+  new ResizeObserver(()=>reveal(true)).observe(strip)
+
+  const ruler=document.createElement('canvas').getContext('2d')
+  function textWidth(el,text){
+    ruler.font='100px '+getComputedStyle(el).fontFamily
+    return ruler.measureText(text).width/100
+  }
+  function markPreset(){
+    preset.value=matchPreset(recipe)
+    const label=preset.selectedOptions[0]?.text
+    if(label)preset.style.setProperty('--label-width',textWidth(preset,label)+1.4)
+  }
+
+  function setVariants(){
+    const choices=presets[recipe.kind]??[]
+    $('variants').hidden=choices.length<2
+    preset.replaceChildren()
+    for(const [key,name] of choices)preset.add(new Option(name,key))
+    const custom=new Option('Custom','custom')
+    custom.disabled=true
+    preset.add(custom)
+    markPreset()
+  }
+  function changeVariant(id){
+    if(!select(recipe.kind,'design',id))preset.value=matchPreset(recipe)
+  }
+  function stepVariant(by){
+    const choices=presets[recipe.kind]
+    if(!choices?.length)return
+    const i=preset.value==='custom'?(by>0?-1:0):preset.selectedIndex
+    changeVariant(choices[(i+by+choices.length)%choices.length][0])
+  }
+  preset.onchange=()=>changeVariant(preset.value)
+  $('priorPreset').onclick=()=>stepVariant(-1)
+  $('nextPreset').onclick=()=>stepVariant(1)
+
+  function customize(value){
+    document.body.classList.toggle('customizing',value)
+    $('customize').setAttribute('aria-expanded',String(value))
+    for(const el of [settingsBox,$('reset'),$('collapse')])el.hidden=!value
+    if(value){
+      settings(false)
+      settingsBox.scrollTop=0
+    }else if(document.querySelector('aside').contains(document.activeElement)){
+      $('customize').focus({preventScroll:true})
+    }
+  }
+  $('customize').onclick=()=>customize(settingsBox.hidden)
+  $('collapse').onclick=()=>customize(false)
+
   function show() {
-    const entry=selected(recipe.kind)
+    const entry=selected(recipe.kind), first=currentIndex<0
+    const index=catalog.indexOf(entry)
+    const changed=currentIndex!==index
+    currentIndex=index
+    $('position').textContent=String(index+1).padStart(digits,'0')+' / '+catalog.length
     $('name').textContent=entry.name
+    $('name').classList.toggle('long',entry.name.length>12)
+    const longest=Math.max(...entry.name.split(' ').map(word=>textWidth($('name'),word)-.045*word.length))
+    $('name').style.setProperty('--fit-title',98/longest+'cqi')
     $('family').textContent=entry.family
     document.title=entry.name+' · KonstruktJS'
-    document.querySelectorAll('.card').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.kind===entry.kind)))
-    const active=$('strip').querySelector('[aria-pressed=true]')
-    active?.scrollIntoView({block:'nearest',inline:'center'})
-    document.querySelector('aside').scrollTop=0
-    settings(false)
+    if(changed){
+      drag.stop()
+      for(const btn of strip.children){
+        const selected=btn.dataset.kind===entry.kind
+        btn.setAttribute('aria-pressed',String(selected))
+        btn.tabIndex=selected?0:-1
+      }
+      reveal(first)
+      settingsBox.scrollTop=0
+      if(!first&&!reduced.matches){
+        $('name').animate([{opacity:.42,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:190,easing:'ease-out'})
+      }
+    }
+    setVariants()
+    if(!settingsBox.hidden)settings(false)
   }
+  function moveDesign(i){
+    const focus=strip.contains(document.activeElement)
+    const target=catalog[(i+catalog.length)%catalog.length]
+    if(target.kind!==recipe.kind&&!select(target.kind))return
+    reveal()
+    if(focus)strip.children[currentIndex].focus({preventScroll:true})
+  }
+  $('next').onclick=()=>moveDesign(currentIndex+1)
+  $('prev').onclick=()=>moveDesign(currentIndex-1)
+  window.addEventListener('keydown',e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||e.defaultPrevented||document.querySelector('dialog[open]')||
+       document.body.classList.contains('editing'))return
+    if(e.key==='Escape'){
+      if(!$('metrics').hidden)$('stats').click()
+      else if(!settingsBox.hidden)customize(false)
+      return
+    }
+    if(e.target.closest('input,textarea,select,[contenteditable=true]'))return
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+      e.preventDefault()
+      moveDesign(currentIndex+(e.key==='ArrowLeft'?-1:1))
+    }else if(e.key==='/'){
+      e.preventDefault()
+      $('browse').click()
+    }else if(strip.contains(e.target)&&(e.key==='Home'||e.key==='End')){
+      e.preventDefault()
+      moveDesign(e.key==='Home'?0:catalog.length-1)
+    }
+  })
   function settings(advanced) {
     const fields=[...selected(recipe.kind).fields]
     const axis=axisLimits(recipe.kind,recipe.options)
@@ -286,25 +418,6 @@ async function start() {
     details.open=advanced
     details.innerHTML='<summary>Construction details</summary>'
     box.replaceChildren()
-    const variants=presets[recipe.kind]
-    if(variants) {
-      const row=document.createElement('label')
-      row.className='row preset'
-      const menu=document.createElement('select')
-      menu.id='preset'
-      menu.setAttribute('aria-label','Preset')
-      for(const [key,name] of variants)menu.add(new Option(name,key))
-      const custom=new Option('Custom','custom')
-      custom.disabled=true
-      menu.add(custom)
-      menu.value=matchPreset(recipe)
-      menu.onchange=()=>{
-        if(commit(example(recipe.kind,menu.value),true))show()
-        else menu.value=matchPreset(recipe)
-      }
-      row.append('Preset',menu)
-      box.append(row)
-    }
     const draft=structuredClone(recipe)
     function add(field,target) {
       const {key,label,values,min,max,step,unit}=field
@@ -328,8 +441,14 @@ async function start() {
         const rebuild=()=>{
           if(!commit(draft,['axis','width','wings','rise','height','radius','roof','steps','parapet','profile','clearRise','capOverhang'].includes(key))) {
             if(final)settings(details.open)
-          } else if(key==='mode'&&draft.kind==='playFrame'){
+          } else if((key==='mode'&&draft.kind==='playFrame') ||
+                    (priority&&['profile','skin','door','roofVents','shape','mode','source',
+                      'splitGates','streetEdge','sidewalk'].includes(key))){
+            // Re-rank newly visible controls. A switch from country lane
+            // to street should expose its gutter without a page reload.
+            const restore=document.activeElement===input
             settings(details.open)
+            if(restore)box.querySelector('[data-key="'+key+'"] :is(select,input)')?.focus({preventScroll:true})
           } else {
             for(const f of fields)box.querySelector('[data-key="'+f.key+'"]').hidden=!visible(f,draft.options)
           }
@@ -369,8 +488,23 @@ async function start() {
       row.hidden=!visible(field,draft.options)
       row.append(input)
     }
-    // Keep gutter width next to the inlet controls when changing profiles.
-    const primaryCount=recipe.kind==='road'?7:6
+    const priority={
+      road:['profile','width','streetEdge','gutterWidth','sidewalk','sidewalkPattern','sidewalkWidth',
+        'inletLength','shoulderWidth','crossfall','blockLength'],
+      greenhouse:['profile','door','doorAngle','roofVents','ventAngle','width','height'],
+      vault:['mode','gateLift','splitGates','secondLift','width','springHeight','rise'],
+      plaza:['shape','width','sectors','pedestal','settSize','pattern','openingRatio'],
+      basin:['shape','source','tapAt','fill','slotDrain','timberCoping','width','depth']
+    }[recipe.kind]
+    if(priority){
+      const rank=field=>{
+        if(field.key==='axis')return visible(field,draft.options)?-1:Infinity
+        const i=priority.indexOf(field.key)
+        return i<0||!visible(field,draft.options)?Infinity:i
+      }
+      fields.sort((a,b)=>rank(a)-rank(b))
+    }
+    const primaryCount=recipe.kind==='road'?8:6
     fields.forEach((f,i)=>add(f,i<primaryCount?box:details))
     const row=document.createElement('label')
     row.className='row'
@@ -381,7 +515,10 @@ async function start() {
     row.append('Finish',finish)
     box.append(row)
     add(slopeField,box)
-    if(fields.length>primaryCount)box.append(details)
+    if(fields.length>primaryCount){
+      details.hidden=!!priority&&!details.querySelector('.row:not([hidden])')
+      box.append(details)
+    }
   }
   try {
     if(!commit(recover(),true))throw new Error('Could not build that link.')
@@ -395,7 +532,7 @@ async function start() {
   started=true
   cards($('strip'))
   show()
-  $('browse').querySelector('small').textContent=catalog.length+' designs'
+  $('browse').setAttribute('aria-label','Library, '+catalog.length+' designs')
   $('browse').onclick=()=>{
     $('filters').replaceChildren()
     $('find').value=''
@@ -415,15 +552,13 @@ async function start() {
     $('filters').firstChild.click()
     $('library').showModal()
     $('library').scrollTop=0
+    if(!matchMedia('(pointer:coarse)').matches)$('find').focus({preventScroll:true})
   }
   if(params.has('catalog'))$('browse').click()
   for(const btn of document.querySelectorAll('[data-close]'))btn.onclick=()=>btn.closest('dialog').close()
   for(const dialog of document.querySelectorAll('dialog'))dialog.onclick=e=>{
     if(e.target===dialog&&!dialog.matches(':hover'))dialog.close()
   }
-  const scroll=direction=>$('strip').scrollBy({left:direction*$('strip').clientWidth*.8,behavior:'smooth'})
-  $('next').onclick=()=>scroll(1)
-  $('prev').onclick=()=>scroll(-1)
   $('garden').onclick=toggleGarden
   $('stats').onclick=()=>{
     $('metrics').hidden=!$('metrics').hidden
@@ -450,13 +585,17 @@ async function start() {
   $('edit').onclick=()=>{clearTimeout(timeout);viewer.stop();edit(recipe,viewer.current.plan)}
   $('code').onclick=()=>{
     const progress=viewer.assemblyProgress
+    const motion=motionRecipe(viewer.current),controls=$('includeMotion')
+    controls.parentElement.hidden=!motion
+    controls.checked=!!motion&&viewer.operating
     viewer.stop();viewer.invalidate(true)
     const input=$('includeAssembly')
     input.checked=progress!==null
     const refresh=()=>{
-      $('snippet').textContent=snippet(recipe,viewer.style,input.checked?progress??0:null)
+      $('snippet').textContent=snippet(recipe,viewer.style,input.checked?progress??0:null,controls.checked?motion:null)
     }
-    input.onchange=refresh
+    input.onchange=()=>{if(input.checked)controls.checked=false;refresh()}
+    controls.onchange=()=>{if(controls.checked)input.checked=false;refresh()}
     refresh()
     $('source').showModal()
   }

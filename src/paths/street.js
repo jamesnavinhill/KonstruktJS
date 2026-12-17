@@ -1,5 +1,6 @@
 import { vec, xyz } from '../crossings/geometry.js'
 import { face, point } from './strip.js'
+import { pavingSides, sidewalkSurfaceY, sidewalkThickness } from './sidewalk.js'
 
 const finite = n => Number.isFinite(n) && Math.abs(n) <= 1e5
 const signOf = side => side === 'right' ? 1 : -1
@@ -101,7 +102,7 @@ export function readStreetDetails(kind, options, road, length) {
     const width = value.width === undefined ? 1.4 : value.width
     if (!finite(width) || width < .7 || width > 4)
       throw new RangeError('Choose a crossing width between 0.7 and 4 metres.')
-    if (road.shoulderWidth < .2)
+    if (!road.sidewalkSides?.[feature.side] && road.shoulderWidth < .2)
       throw new RangeError('A tactile crossing needs at least 200 mm of shoulder width.')
     feature.width = width
     feature.ramp = .42
@@ -111,10 +112,16 @@ export function readStreetDetails(kind, options, road, length) {
     feature.tactileLength = Math.min(.64, width * .62)
     feature.tactileStart = feature.at - feature.tactileLength / 2
     feature.tactileEnd = feature.at + feature.tactileLength / 2
-    const t = road.width / 2, g = road.gutterWidth, k = road.kerbWidth
-    const a = feature.sign * (t + g + k), b = feature.sign * (t + g + k + road.shoulderWidth)
-    feature.low = Math.min(a, b)
-    feature.high = Math.max(a, b)
+    if (road.sidewalkSides?.[feature.side]) {
+      const bounds=road.sidewalkBounds[feature.side]
+      feature.low=bounds.minOffset
+      feature.high=bounds.maxOffset
+    } else {
+      const t = road.width / 2, g = road.gutterWidth, k = road.kerbWidth
+      const a = feature.sign * (t + g + k), b = feature.sign * (t + g + k + road.shoulderWidth)
+      feature.low = Math.min(a, b)
+      feature.high = Math.max(a, b)
+    }
     return feature
   })
 
@@ -143,7 +150,7 @@ export function readStreetDetails(kind, options, road, length) {
   const stations = []
   for (const feature of inlets) stations.push(feature.start, feature.start + feature.frame,
     feature.end - feature.frame, feature.end)
-  for (const feature of crossings) stations.push(feature.start, feature.at - feature.width / 2,
+  for (const feature of crossings) stations.push(feature.start, feature.at, feature.at - feature.width / 2,
     feature.tactileStart, feature.tactileEnd, feature.at + feature.width / 2, feature.end)
   return { inlets, crossings, openings, stations }
 }
@@ -340,39 +347,59 @@ function addBump(batch, center, across, radius, height, tone) {
     topCenter, up, false, tone)
 }
 
-function addTactile(model, allRows, road, feature) {
+function addTactile(model, allRows, road, feature, crossings) {
   const start = feature.tactileStart, end = feature.tactileEnd
   const rows = featureRows(allRows, start, end)
   const lo = feature.low, hi = feature.high
+  const sidewalk=road.sidewalkSides?.[feature.side]
+  const drop=(row)=>crossingDrop(feature.sign,row.s,crossings,road.kerbHeight)
+  const top=(row,d)=>sidewalk
+    ? point(row,d,sidewalkSurfaceY(row,d,road,feature.side,drop(row)))
+    : topPoint(row,d,road)
+  const quad=(a,b,d0,d1)=>[top(a,d0),top(a,d1),top(b,d1),top(b,d0)]
+  const thickness=sidewalkThickness(road.sidewalkPattern)
+  const bounds=road.sidewalkBounds?.[feature.side]
+  const bandInner=sidewalk?bounds.innerOffset:lo
+  const bandOuter=sidewalk?bandInner+feature.sign*Math.min(.32,road.sidewalkWidth):hi
+  const bumpLo=Math.min(bandInner,bandOuter),bumpHi=Math.max(bandInner,bandOuter)
+  const alongCount=model.full?7:4,acrossCount=model.full?3:2
   const data = {
-    from: xyz(topPoint(rows[0], (lo + hi) / 2, road)), to: xyz(topPoint(rows.at(-1), (lo + hi) / 2, road)),
-    stationStart: start, stationEnd: end, side: feature.side, width: hi - lo, featureId: feature.id
+    from: xyz(top(rows[0], (lo + hi) / 2)), to: xyz(top(rows.at(-1), (lo + hi) / 2)),
+    stationStart: start, stationEnd: end, side: feature.side, width: hi - lo, featureId: feature.id,
+    tactileLength:end-start,bumpWidth:bumpHi-bumpLo,bumpRows:acrossCount,
+    bumpCount:alongCount*acrossCount
   }
   const part = model.add('crossing-tactile', 'stone', 0xd7c59e, data, batch => {
     for (let i = 1; i < rows.length; i++) {
       const a = rows[i - 1], b = rows[i]
-      face(batch, ...topPoints(a, b, lo, hi, road), hi - lo, b.s - a.s, .97, lo, a.s)
+      const surface=quad(a,b,lo,hi)
+      face(batch,...surface,hi-lo,b.s-a.s,.97,lo,a.s)
+      // The unpaved shoulder has its own bottom face at roadbed level.
+      // A paved verge instead carries the tactile panel on the paver bed.
+      pavingSides(batch,surface,thickness,.72,{start:i===1,end:i===rows.length-1,
+        base:sidewalk?null:[a.base,b.base],sole:sidewalk&&model.full})
     }
-    const alongCount = model.full ? 7 : 4, acrossCount = model.full ? 3 : 2
-    const radius = Math.min(.018, (end - start) / (alongCount * 2.8), (hi - lo) / (acrossCount * 2.8))
+    const radius = Math.min(.018, (end - start) / (alongCount * 2.8), (bumpHi - bumpLo) / (acrossCount * 2.8))
     const bumpHeight = .009
     for (let i = 0; i < alongCount; i++) for (let j = 0; j < acrossCount; j++) {
       const station = start + (i + .5) * (end - start) / alongCount
-      const offset = lo + (j + .5) * (hi - lo) / acrossCount
+      const offset = bumpLo + (j + .5) * (bumpHi - bumpLo) / acrossCount
       const row = rowAt(allRows, station)
-      const center = topPoint(row, offset, road)
+      const center = top(row, offset)
       addBump(batch, center, row.across, radius, bumpHeight, .83)
     }
   })
   for (let i = 1; i < rows.length; i++) {
     const a = rows[i - 1], b = rows[i]
-    model.plan.surfaces.push({ id: part.id, role: 'shoulder',
-      points: topPoints(a, b, lo, hi, road).map(xyz), below: .04 })
+    model.plan.surfaces.push({ id: part.id, role: sidewalk?'sidewalk':'shoulder',
+      points: quad(a,b,lo,hi).map(xyz), below: sidewalk?thickness:.04 })
   }
 }
 
 export function addStreetDetails(model, rows, road, details) {
   if (!details) return
   for (const inlet of details.inlets) addInlet(model, rows, road, inlet)
-  for (const crossing of details.crossings) addTactile(model, rows, road, crossing)
+  // The crossing drop is applied to both the kerb and the pedestrian finish,
+  // so their rear edge shares one exact elevation at the lowered transition.
+  for (const crossing of details.crossings) addTactile(model, rows, road, crossing, details.crossings)
 }

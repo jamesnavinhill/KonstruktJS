@@ -1,4 +1,5 @@
 import { DoubleSide } from 'three'
+import { updateDoorClearance } from './hinges.js'
 import { Assembly, beam, member, random, strand, vec, xyz } from '../crossings/geometry.js'
 
 const timber = 0x704830
@@ -21,6 +22,40 @@ function range(value, name, min, max, fallback) {
     throw new RangeError('Choose ' + name + ' between ' + min + ' and ' + max + '.')
   return resolved
 }
+
+const degrees = value => value * Math.PI / 180
+
+function rotatePoint(point, pivot, axis, angle) {
+  return point.clone().sub(pivot).applyAxisAngle(axis, degrees(angle)).add(pivot)
+}
+
+function pointBounds(points, padding = 0) {
+  const min = vec(Infinity, Infinity, Infinity), max = vec(-Infinity, -Infinity, -Infinity)
+  for (const point of points) { min.min(point); max.max(point) }
+  min.addScalar(-padding); max.addScalar(padding)
+  return { min: xyz(min), max: xyz(max) }
+}
+
+function unionBounds(bounds) {
+  const min = vec(Infinity, Infinity, Infinity), max = vec(-Infinity, -Infinity, -Infinity)
+  for (const box of bounds) {
+    min.min(vec(box.min.x, box.min.y, box.min.z))
+    max.max(vec(box.max.x, box.max.y, box.max.z))
+  }
+  return { min: xyz(min), max: xyz(max) }
+}
+
+function colliderBounds(corners, normal, thickness = .012) {
+  const half = thickness / 2
+  const volumeCorners = corners.flatMap(point => [
+    point.clone().addScaledVector(normal, half), point.clone().addScaledVector(normal, -half),
+  ])
+  // An axis aligned conservative collider must retain measurable thickness even
+  // when the pane is parallel to a world axis.
+  return pointBounds(volumeCorners, .003)
+}
+
+export { updateDoorClearance }
 
 function settings(kind, points, options, heightAt) {
   if (kind !== 'greenhouse') throw new RangeError('Choose greenhouse as the structure kind.')
@@ -55,10 +90,12 @@ function settings(kind, points, options, heightAt) {
   if (!['start', 'end'].includes(doorAt)) throw new RangeError('Choose start or end for doorAt.')
   const doorWidth = range(options.doorWidth, 'doorWidth', .65, 1.8, 1)
   const requestedDoorHeight = range(options.doorHeight, 'doorHeight', 1.5, 2.65, 2.05)
+  const doorAngle = range(options.doorAngle, 'doorAngle', 0, 95, 0)
   const roofVents = options.roofVents ?? false
   if (typeof roofVents !== 'boolean') throw new TypeError('Expected a boolean for roofVents.')
   if (roofVents && profile === 'tunnel') throw new RangeError('Roof vents are available on glazed profiles.')
   if (roofVents && skin !== 'glass') throw new RangeError('Roof vents require a glass skin.')
+  const ventAngle = range(options.ventAngle, 'ventAngle', 0, 45, 0)
   const detail = options.detail ?? 'full'
   if (!['full', 'low'].includes(detail)) throw new TypeError('Expected full or low detail.')
   const seed = options.seed ?? 19
@@ -67,7 +104,7 @@ function settings(kind, points, options, heightAt) {
 
   return {
     a, b, length, profile, skin, width, bay, height, eaveHeight, plinthHeight,
-    door, doorAt, doorWidth, requestedDoorHeight, roofVents, detail, seed, heightAt,
+    door, doorAt, doorWidth, requestedDoorHeight, doorAngle, roofVents, ventAngle, detail, seed, heightAt,
     bayCount: Math.max(1, Math.ceil(length / bay)),
     ventBayIndex: Math.floor(Math.max(1, Math.ceil(length / bay)) / 2),
   }
@@ -421,6 +458,35 @@ function topAtAcross(s, frame, station, across) {
   return base + (frame.crownY - base) * arch
 }
 
+// The leaf is rectangular and swings in a horizontal plane. Survey the
+// complete arc once, so changing the pose never moves the jambs or sill.
+function swingOpening(s, frame, station, outward) {
+  const half=s.doorWidth/2, overlap=.03, hingeAcross=-half-overlap
+  const leafStation=station+outward*.094
+  let high=-Infinity, low=Infinity
+  const span=s.doorWidth+2*overlap, steps=Math.ceil(span/.075)
+  for(let i=0;i<=steps;i++){
+    const d=span*i/steps
+    for(const t of [-.145,0,.145]){
+      const ground=frame.groundAt(station+t,hingeAcross+d)
+      low=Math.min(low,ground)
+      high=Math.max(high,ground)
+    }
+    for(let n=0;n<=38;n++){
+      const a=degrees(95*n/38),u=Math.sin(a),v=Math.cos(a)
+      for(const depth of [-.0275,.0275]){
+        high=Math.max(high,frame.groundAt(leafStation+outward*(d*u+depth*v),hingeAcross+d*v-depth*u))
+      }
+    }
+  }
+  const sillY=high+.015
+  const top=Math.min(frame.eaveY,topAtAcross(s,frame,station,-half-.09),topAtAcross(s,frame,station,half+.09))-.1
+  const height=Math.min(frame.doorHeight,top-sillY)
+  if(height<1.42||sillY-low>.4)
+    throw new RangeError('Level the ground in front of the greenhouse door to clear its swing.')
+  return {hingeAcross,leafStation,sillY,height,base:low-.065}
+}
+
 function addEndPanels(model, s, frame, end) {
   const { width, profile, skin, plinthHeight, door, doorAt, doorWidth } = s
   const station = end === 'start' ? 0 : s.length
@@ -430,6 +496,9 @@ function addEndPanels(model, s, frame, end) {
   const tint = skin === 'film' ? film : glass
   const doorHere = door !== 'none' && doorAt === end
   const halfDoor = doorWidth / 2
+  const outward = end === 'start' ? -1 : 1
+  const opening = doorHere && door === 'leaf' ? swingOpening(s,frame,station,outward) : null
+  const height = opening?.height ?? frame.doorHeight
   const breaks = new Set([-width / 2, width / 2])
   const divisions = profile === 'gable' ? 8 : profile === 'tunnel' ? 10 : 12
   for (let i = 1; i < divisions; i++) breaks.add(-width / 2 + width * i / divisions)
@@ -438,7 +507,7 @@ function addEndPanels(model, s, frame, end) {
   const mullionMaterial = profile === 'gable' ? 'wood' : 'metal'
   const mullionColor = profile === 'gable' ? timberLight : metal
   if (profile === 'gable') for (const z of across.slice(1, -1)) {
-    if (doorHere && Math.abs(z) <= halfDoor + .035) continue
+    if (doorHere && Math.abs(z) <= halfDoor + .115) continue
     const bottom = frame.groundAt(station, z) + plinthHeight
     const top = topAtAcross(s, frame, station, z)
     if (top - bottom < .12) continue
@@ -456,8 +525,8 @@ function addEndPanels(model, s, frame, end) {
     const base0 = floor0 + plinthHeight, base1 = floor1 + plinthHeight
     const top0 = topAtAcross(s, frame, station, z0)
     const top1 = topAtAcross(s, frame, station, z1)
-    const doorTop0 = floor0 + frame.doorHeight
-    const doorTop1 = floor1 + frame.doorHeight
+    const doorTop0 = (opening?.sillY ?? floor0) + height
+    const doorTop1 = (opening?.sillY ?? floor1) + height
     const paneBottom0 = inDoor ? Math.max(base0, doorTop0) : base0
     const paneBottom1 = inDoor ? Math.max(base1, doorTop1) : base1
     const a = frame.world(panelStation, z0, paneBottom0 + .012)
@@ -469,55 +538,167 @@ function addEndPanels(model, s, frame, end) {
         { end, acrossStart: z0, acrossEnd: z1, aboveDoor: inDoor })
     }
     if (!inDoor && plinthHeight > .04) {
-      const q0 = frame.world(panelStation, z0, floor0 + .012)
-      const q1 = frame.world(panelStation, z1, floor1 + .012)
-      const q2 = frame.world(panelStation, z1, base1 - .012)
-      const q3 = frame.world(panelStation, z0, base0 - .012)
+      const q0 = frame.world(panelStation, z0, floor0 + .002)
+      const q1 = frame.world(panelStation, z1, floor1 + .002)
+      const q2 = frame.world(panelStation, z1, base1 - .003)
+      const q3 = frame.world(panelStation, z0, base0 - .003)
       const corners = end === 'start' ? [q0, q1, q2, q3] : [q0, q3, q2, q1]
       panel(model, 'plinth-panel', 'stone', stone, corners, [z1 - z0, plinthHeight], { end })
     }
   }
   if (doorHere) {
-    const left = frame.world(station, -halfDoor, frame.groundAt(station, -halfDoor))
-    const right = frame.world(station, halfDoor, frame.groundAt(station, halfDoor))
-    const topLeft = frame.world(station, -halfDoor, left.y + frame.doorHeight)
-    const topRight = frame.world(station, halfDoor, right.y + frame.doorHeight)
+    const foot = sign => frame.world(station, sign*(halfDoor+.045),frame.groundAt(station,sign*(halfDoor+.045)))
+    const left = frame.world(station,-halfDoor,opening?.sillY ?? frame.groundAt(station,-halfDoor))
+    const right = frame.world(station,halfDoor,opening?.sillY ?? frame.groundAt(station,halfDoor))
+    const topLeft = frame.world(station,-halfDoor,left.y+height)
+    const topRight = frame.world(station,halfDoor,right.y+height)
     const jambColor = profile === 'gable' ? timberLight : metal
     const jambMaterial = profile === 'gable' ? 'wood' : 'metal'
-    for (const [side, position] of [['left', left], ['right', right]]) {
+    const forward = vec(frame.dx, 0, frame.dz)
+    const acrossAxis = vec(frame.rx, 0, frame.rz)
+    const posts = []
+    for (const sign of [-1,1]) {
+      const side=sign<0?'left':'right',position=foot(sign)
       const footing = beam(model, 'footing', 'stone', stone,
         position.clone().addScaledVector(up, -.14), position, .18, .18,
-        { info: { station, side: 'door-' + side, embed: .14 } })
+        { across:acrossAxis,info: { station, side: 'door-' + side, embed: .14 } })
       model.plan.footings.push({ id: footing.id, position: xyz(position), embed: .14 })
+      const head=position.clone().setY(sign<0?topLeft.y:topRight.y)
+      posts.push(head)
+      beam(model, 'door-jamb', jambMaterial, jambColor, position, head, .09, .085,
+        { across:acrossAxis,info:{end,side} })
     }
-    beam(model, 'door-jamb', jambMaterial, jambColor, left, topLeft, .09, .085, { info: { end, side: 'left' } })
-    beam(model, 'door-jamb', jambMaterial, jambColor, right, topRight, .09, .085, { info: { end, side: 'right' } })
-    beam(model, 'door-header', jambMaterial, jambColor, topLeft, topRight, .12, .11,
-      { info: { end, clearWidth: doorWidth, clearHeight: frame.doorHeight } })
-    if (door === 'leaf') {
-      const inset = .07
-      const p0 = frame.world(station + (end === 'start' ? .018 : -.018), -halfDoor + inset, left.y + .04)
-      const p1 = frame.world(station + (end === 'start' ? .018 : -.018), halfDoor - inset, right.y + .04)
-      const p2 = frame.world(station + (end === 'start' ? .018 : -.018), halfDoor - inset, right.y + frame.doorHeight - .06)
-      const p3 = frame.world(station + (end === 'start' ? .018 : -.018), -halfDoor + inset, left.y + frame.doorHeight - .06)
+    beam(model, 'door-header', jambMaterial, jambColor, posts[0].clone().addScaledVector(up,.055),
+      posts[1].clone().addScaledVector(up,.055),.12,.11,{across:forward,info:{end,clearWidth:doorWidth,clearHeight:height}})
+    let moving = null
+    if (opening) {
+      const {leafStation,hingeAcross:leftAcross,sillY,base}=opening
+      const axis=vec(0,outward,0), rightAcross=-leftAcross
+      const leftBottomY=sillY+.008, rightBottomY=leftBottomY
+      const leftTopY=sillY+height-.008, rightTopY=leftTopY
+      const sill=beam(model,'door-sill','stone',stone,
+        frame.world(station,-halfDoor,(sillY+base)/2),frame.world(station,halfDoor,(sillY+base)/2),
+        .29,sillY-base,{across:forward,info:{end}})
+      model.plan.surfaces.push({id:sill.id,role:'greenhouse-floor',below:sillY-base,
+        points:[[-1,-1],[-1,1],[1,1],[1,-1]].map(([i,j])=>xyz(frame.world(station+i*.145,j*halfDoor,sillY)))})
+      const closedCorners = [
+        frame.world(leafStation, leftAcross, leftBottomY),
+        frame.world(leafStation, rightAcross, rightBottomY),
+        frame.world(leafStation, rightAcross, rightTopY),
+        frame.world(leafStation, leftAcross, leftTopY),
+      ]
+      const pivot = closedCorners[0].clone()
+      const angle = s.doorAngle
+      const corners = closedCorners.map(point => rotatePoint(point, pivot, axis, angle))
+      const partIds = [], sockets = []
+      const movingBeam = (role, a, b, beamWidth, beamHeight, info = {}, material = jambMaterial, color = jambColor,
+        sectionAcross = forward.clone().applyAxisAngle(axis, degrees(angle))) => {
+        const part = beam(model, role, material, color,
+          rotatePoint(a, pivot, axis, angle), rotatePoint(b, pivot, axis, angle), beamWidth, beamHeight,
+          { across: sectionAcross, info: { end, ...info } })
+        partIds.push(part.id)
+        return part
+      }
+
+      // Real stiles and rails surround the moving glazing.
+      const stileCenterInset = .0425
+      movingBeam('door-stile', frame.world(leafStation, leftAcross + stileCenterInset, leftBottomY),
+        frame.world(leafStation, leftAcross + stileCenterInset, leftTopY), .055, .065, { side: 'hinge' })
+      movingBeam('door-stile', frame.world(leafStation, rightAcross - stileCenterInset, rightBottomY),
+        frame.world(leafStation, rightAcross - stileCenterInset, rightTopY), .055, .065, { side: 'latch' })
+      // The rails terminate on the stile inner faces, so their caps meet the
+      // stiles without overlapping a full half-section.
+      const railStart = leftAcross + stileCenterInset + .0325
+      const railEnd = rightAcross - stileCenterInset - .0325
+      for (const [rail, fraction, size] of [['bottom', .03, .055], ['middle', .54, .045], ['top', .97, .055]]) {
+        const y0 = leftBottomY + (leftTopY - leftBottomY) * fraction
+        const y1 = rightBottomY + (rightTopY - rightBottomY) * fraction
+        movingBeam('door-rail', frame.world(leafStation, railStart, y0), frame.world(leafStation, railEnd, y1),
+          size, .05, { rail })
+      }
+
+      const glazingInset = .071
+      const glassBottom = .065
+      const glassTopInset = .065
+      const glassBehind = forward.clone().multiplyScalar(-outward * .008)
+      const closedGlazingCorners = [
+        frame.world(leafStation, leftAcross + glazingInset, leftBottomY + glassBottom).add(glassBehind),
+        frame.world(leafStation, rightAcross - glazingInset, rightBottomY + glassBottom).add(glassBehind),
+        frame.world(leafStation, rightAcross - glazingInset, rightTopY - glassTopInset).add(glassBehind),
+        frame.world(leafStation, leftAcross + glazingInset, leftTopY - glassTopInset).add(glassBehind),
+      ]
       const doorMaterial = skin === 'film' ? 'film' : 'glass'
-      panel(model, 'door-leaf', doorMaterial, skin === 'film' ? film : glass, [p0, p1, p2, p3],
-        [doorWidth - inset * 2, frame.doorHeight - .1], { end, hingeSide: 'left' })
-      beam(model, 'door-handle', 'metal', metal,
-        frame.world(station + (end === 'start' ? .055 : -.055), halfDoor - inset - .055, left.y + frame.doorHeight * .52),
-        frame.world(station + (end === 'start' ? .055 : -.055), halfDoor - inset - .055, left.y + frame.doorHeight * .52 + .08),
-        .018, .018, { info: { end } })
+      const glazingCorners = closedGlazingCorners.map(point => rotatePoint(point, pivot, axis, angle))
+      const leafNormal = normalFor(...glazingCorners.slice(0, 3))
+      const leaf = panel(model, 'door-leaf', doorMaterial, skin === 'film' ? film : glass, glazingCorners,
+        [rightAcross - leftAcross - glazingInset * 2, height - glassBottom - glassTopInset],
+        { end, hingeSide: 'left', colliderBounds: colliderBounds(glazingCorners, leafNormal) })
+      if (leaf) partIds.push(leaf.id)
+
+      // Hinges have a stationary pin and three straps bonded to the sash.
+      const hingeBottom = sillY + .12, hingeTop = sillY + height - .12
+      const pin = strand(model, 'door-hinge-pin', metal,
+        [frame.world(leafStation, leftAcross, hingeBottom), frame.world(leafStation, leftAcross, hingeTop)],
+        .018, { material: 'metal', stripe: false, sides: model.full ? 8 : 6, info: { end } })
+      for (const fraction of [.18, .5, .82]) {
+        const y = hingeBottom + (hingeTop - hingeBottom) * fraction
+        const seat=beam(model,'door-hinge-plate','metal',metal,
+          frame.world(station+outward*.0725,leftAcross-.048,y),
+          frame.world(station+outward*.0725,leftAcross-.008,y),
+          .060,.043,{across:forward,info:{end,hinge:sockets.length}})
+        const strap = movingBeam('door-hinge-strap', frame.world(leafStation, leftAcross, y),
+          frame.world(leafStation+outward*.030,leftAcross+.071,y), .014, .039, { hinge: sockets.length }, 'metal', metal)
+        sockets.push({ id: 'hinge-' + sockets.length,
+          pivot: xyz(frame.world(leafStation, leftAcross, y)), axis: xyz(axis),
+          fixedPartId: pin.id, seatPartId:seat.id, movingPartId: strap.id })
+      }
+
+      // The outside lever and through spindle stay attached to the latch stile.
+      const handleAcross = rightAcross - stileCenterInset
+      const handleBase = frame.world(leafStation, handleAcross,
+        sillY + height * .57)
+      const handleOut = forward.clone().multiplyScalar(outward)
+      const handlePoints = [
+        handleBase.clone().addScaledVector(handleOut, -.012),
+        handleBase.clone().addScaledVector(handleOut, .035),
+        handleBase.clone().addScaledVector(handleOut, .035).addScaledVector(acrossAxis, -.105),
+      ]
+      movingBeam('door-handle-spindle', handleBase.clone().addScaledVector(handleOut, -.012),
+        handleBase.clone().addScaledVector(handleOut, .035), .024, .024, { side: 'outside' }, 'metal', metal, up.clone())
+      movingBeam('door-handle', handleBase.clone().addScaledVector(handleOut, .035),
+        handleBase.clone().addScaledVector(handleOut, .035).addScaledVector(acrossAxis, -.105),
+        .016, .018, { side: 'outside' }, 'metal', metal)
+
+      const subdivisions = Math.max(1, Math.ceil(angle / 5))
+      const sweepAngles = Array.from({ length: subdivisions + 1 }, (_, index) => angle * index / subdivisions)
+      const sweep = sweepAngles.map(value => {
+        return closedCorners.map(point => rotatePoint(point, pivot, axis, value))
+      })
+      const leafWidth = Math.hypot(rightAcross - leftAcross, rightBottomY - leftBottomY)
+      const clearance = {
+        ...updateDoorClearance({ width: doorWidth, leafWidth }, angle),
+        sweptBounds: pointBounds([
+          ...sweep.flat(), ...sweepAngles.flatMap(value => handlePoints.map(point => rotatePoint(point, pivot, axis, value))),
+        ], .045),
+        swingPath: sweep.map(atAngle => xyz(atAngle[1])),
+      }
+      moving = {
+        pivot: xyz(pivot), axis: xyz(axis), angle, partIds, corners: corners.map(xyz),
+        restCorners: closedCorners.map(xyz), glazingCorners: glazingCorners.map(xyz),
+        restGlazingCorners: closedGlazingCorners.map(xyz), leafId: leaf?.id ?? null,
+        leafWidth, clearance, sockets, hingePinId: pin.id,
+      }
     }
-    const threshold = frame.world(station, 0, frame.groundAt(station, 0) + .015)
+    const threshold = frame.world(station, 0, opening?.sillY ?? frame.groundAt(station, 0) + .015)
     const direction = end === 'start' ? vec(-frame.dx, 0, -frame.dz) : vec(frame.dx, 0, frame.dz)
     model.plan.connectors.push({ id: end, position: xyz(threshold), direction: xyz(direction), width: doorWidth })
     const clearOpening = [xyz(left), xyz(right), xyz(topRight), xyz(topLeft)]
-    const leafPart = door === 'leaf' ? model.plan.parts.find(part => part.role === 'door-leaf' && part.end === end) : null
     model.plan.greenhouse.door = {
-      end, mode: door, width: doorWidth, height: frame.doorHeight,
+      end, mode: door, width: doorWidth, height,
       threshold: xyz(threshold), leftJamb: xyz(left), rightJamb: xyz(right),
       topLeft: xyz(topLeft), topRight: xyz(topRight), clearOpening,
-      leafId: leafPart?.id ?? null, obstruction: leafPart ? { id: leafPart.id, bounds: leafPart.bounds } : null,
+      ...(moving ?? { angle: 0, partIds: [], corners: null, pivot: null, axis: null, sockets: [] }),
+      obstruction: moving?.leafId ? { id: moving.leafId, bounds: null, colliderBounds: null } : null,
     }
   } else {
     const direction = end === 'start' ? vec(-frame.dx, 0, -frame.dz) : vec(frame.dx, 0, frame.dz)
@@ -540,19 +721,141 @@ function addRoofVents(model, s, frame) {
     across0 = -s.width / 2 + s.width * j / divisions + .012 * s.width
     across1 = -s.width / 2 + s.width * (j + 1) / divisions - .012 * s.width
   }
-  const corners = [
-    sectionAt(s, frame, start, across0).addScaledVector(up, .025),
-    sectionAt(s, frame, end, across0).addScaledVector(up, .025),
-    sectionAt(s, frame, end, across1).addScaledVector(up, .025),
-    sectionAt(s, frame, start, across1).addScaledVector(up, .025),
+  const acrossSign = Math.sign(across1 - across0)
+  const axis = vec(frame.dx, 0, frame.dz).multiplyScalar(-acrossSign).normalize()
+  const rawPoint = (station, across) => sectionAt(s, frame, station, across)
+  const normalAt = (station, across) => {
+    const ds = Math.min(.01, Math.max(.001, s.length - station))
+    const da = Math.min(.01, Math.max(.001, s.width / 2 - Math.abs(across)))
+    const center = rawPoint(station, across)
+    const along = rawPoint(Math.min(s.length, station + ds), across).sub(center)
+    let cross = rawPoint(station, Math.min(s.width / 2, across + da)).sub(center)
+    if (cross.lengthSq() < 1e-8) cross = center.clone().sub(rawPoint(station, Math.max(-s.width / 2, across - da)))
+    let normal = along.cross(cross).normalize()
+    if (normal.y < 0) normal.negate()
+    return normal
+  }
+  const onSkin = (station, across, lift = .012) => {
+    const point = rawPoint(station, across)
+    return point.addScaledVector(normalAt(station, across), lift)
+  }
+  const seatInset = .024
+  const seatStart = start + .008, seatEnd = end - .008
+  const seatAcross0 = across0 + acrossSign * .006
+  const seatAcross1 = across1 - acrossSign * .006
+  const fixedPartIds = [], hingeSockets = []
+  const seatRails = [
+    strand(model, 'roof-vent-seat', metal, [onSkin(seatStart, across0), onSkin(seatEnd, across0)], .018,
+      { material: 'metal', stripe: false, sides: model.full ? 8 : 6, info: { edge: 'hinge' } }),
+    strand(model, 'roof-vent-seat', metal, [onSkin(seatStart, across1), onSkin(seatEnd, across1)], .018,
+      { material: 'metal', stripe: false, sides: model.full ? 8 : 6, info: { edge: 'latch' } }),
   ]
-  const p0 = sectionAt(s, frame, start, across0)
-  const p1 = sectionAt(s, frame, end, across0)
-  const hinge = strand(model, 'roof-vent-hinge', metal, [p0, p1], .014,
-    { material: 'metal', stripe: false, sides: 6 })
-  const leaf = panel(model, 'roof-vent-leaf', 'glass', glass, corners,
-    [end - start, Math.abs(across1 - across0)], { side, stationStart: start, stationEnd: end })
-  vents.push({ id: leaf?.id, hingeId: hinge.id, from: xyz(p0), to: xyz(p1), corners: corners.map(xyz) })
+  const endRailPoints = station => Array.from({ length: 5 }, (_, i) =>
+    onSkin(station, seatAcross0 + (seatAcross1 - seatAcross0) * i / 4))
+  seatRails.push(
+    strand(model, 'roof-vent-seat', metal, endRailPoints(seatStart), .018,
+      { material: 'metal', stripe: false, sides: model.full ? 8 : 6, info: { edge: 'start' } }),
+    strand(model, 'roof-vent-seat', metal, endRailPoints(seatEnd), .018,
+      { material: 'metal', stripe: false, sides: model.full ? 8 : 6, info: { edge: 'end' } }),
+  )
+  fixedPartIds.push(...seatRails.map(part => part.id))
+
+  const leafStart = start + seatInset, leafEnd = end - seatInset
+  const leafAcross0 = across0 + acrossSign * seatInset
+  const leafAcross1 = across1 - acrossSign * seatInset
+  const restCorners = [
+    onSkin(leafStart, leafAcross0, .027),
+    onSkin(leafEnd, leafAcross0, .027),
+    onSkin(leafEnd, leafAcross1, .027),
+    onSkin(leafStart, leafAcross1, .027),
+  ]
+  const pivot = restCorners[0].clone()
+  const angle = s.ventAngle
+  const corners = restCorners.map(point => rotatePoint(point, pivot, axis, angle))
+  const partIds = []
+  const movingStrand = (role, points, diameter, info = {}) => {
+    const moved = points.map(point => rotatePoint(point, pivot, axis, angle))
+    const part = strand(model, role, metal, moved, diameter,
+      { material: 'metal', stripe: false, sides: model.full ? 8 : 6, info,
+        radial: up.clone().applyAxisAngle(axis, degrees(angle)) })
+    partIds.push(part.id)
+    return part
+  }
+  movingStrand('roof-vent-sash', [
+    onSkin(leafStart, leafAcross0, .027), onSkin(leafEnd, leafAcross0, .027),
+  ], .018, { edge: 'hinge' })
+  movingStrand('roof-vent-sash', [
+    onSkin(leafStart, leafAcross1, .027), onSkin(leafEnd, leafAcross1, .027),
+  ], .018, { edge: 'latch' })
+  movingStrand('roof-vent-sash', Array.from({ length: 5 }, (_, i) =>
+    onSkin(leafStart, leafAcross0 + (leafAcross1 - leafAcross0) * i / 4, .027)), .018, { edge: 'start' })
+  movingStrand('roof-vent-sash', Array.from({ length: 5 }, (_, i) =>
+    onSkin(leafEnd, leafAcross0 + (leafAcross1 - leafAcross0) * i / 4, .027)), .018, { edge: 'end' })
+
+  // The pin sticks out through the two end eyes. Coaxial barrel and
+  // hinge caps cannot share the same end plane.
+  const along = restCorners[1].clone().sub(restCorners[0]).normalize()
+  const hingeStart = restCorners[0].clone().addScaledVector(along,-.015)
+  const hingeEnd = restCorners[1].clone().addScaledVector(along,.015)
+  const hinge = strand(model, 'roof-vent-hinge', metal, [hingeStart, hingeEnd], .014,
+    { material: 'metal', stripe: false, sides: model.full ? 8 : 6 })
+  fixedPartIds.push(hinge.id)
+  for (const fraction of [.2, .5, .8]) {
+    const station = leafStart + (leafEnd - leafStart) * fraction
+    const moving = onSkin(station, leafAcross0, .027)
+    const strapEnd = onSkin(station, leafAcross0 + acrossSign * .052, .027)
+    const strap = movingStrand('roof-vent-hinge-strap', [moving, strapEnd], .012, { station })
+    const fixed = onSkin(station, across0, .012)
+    const support = strand(model, 'roof-vent-hinge-support', metal, [fixed, moving], .012,
+      { material: 'metal', stripe: false, sides: model.full ? 8 : 6, info: { station } })
+    fixedPartIds.push(support.id)
+    hingeSockets.push({ id: 'hinge-' + hingeSockets.length, pivot: xyz(moving), axis: xyz(axis),
+      fixedPartId: support.id, pinPartId: hinge.id, seatPartId: seatRails[0].id, movingPartId: strap.id })
+  }
+
+  const paneInsetAlong = .006
+  const paneInsetAcross = .005
+  const paneAcross0 = leafAcross0 + acrossSign * paneInsetAcross
+  const paneAcross1 = leafAcross1 - acrossSign * paneInsetAcross
+  const glassCorners = [
+    onSkin(leafStart + paneInsetAlong, paneAcross0, .027),
+    onSkin(leafEnd - paneInsetAlong, paneAcross0, .027),
+    onSkin(leafEnd - paneInsetAlong, paneAcross1, .027),
+    onSkin(leafStart + paneInsetAlong, paneAcross1, .027),
+  ].map(point => rotatePoint(point, pivot, axis, angle))
+  const leafNormal = normalFor(...glassCorners.slice(0, 3))
+  const leaf = panel(model, 'roof-vent-leaf', 'glass', glass, glassCorners,
+    [leafEnd - leafStart - paneInsetAlong * 2, Math.abs(paneAcross1 - paneAcross0)],
+    { side, stationStart: leafStart, stationEnd: leafEnd,
+      colliderBounds: colliderBounds(glassCorners, leafNormal) })
+  if (leaf) partIds.push(leaf.id)
+
+  const widthAt = points => {
+    const hingeCenter = points[0].clone().add(points[1]).multiplyScalar(.5)
+    const freeCenter = points[2].clone().add(points[3]).multiplyScalar(.5)
+    return Math.hypot(freeCenter.x - hingeCenter.x, freeCenter.z - hingeCenter.z)
+  }
+  const clearanceHeight = Math.max(corners[2].y - restCorners[2].y, corners[3].y - restCorners[3].y)
+  const vent = {
+    id: leaf?.id, hingeId: hinge.id, from: xyz(hingeStart), to: xyz(hingeEnd),
+    pivot: xyz(pivot), axis: xyz(axis), angle, partIds, fixedPartIds, corners: corners.map(xyz),
+    restCorners: restCorners.map(xyz), glazingCorners: glassCorners.map(xyz),
+    restGlazingCorners: [
+      onSkin(leafStart + paneInsetAlong, paneAcross0, .027),
+      onSkin(leafEnd - paneInsetAlong, paneAcross0, .027),
+      onSkin(leafEnd - paneInsetAlong, paneAcross1, .027),
+      onSkin(leafStart + paneInsetAlong, paneAcross1, .027),
+    ].map(xyz),
+    sockets: hingeSockets,
+    clearance: {
+      angle,
+      height: clearanceHeight,
+      horizontalInset: Math.max(0, widthAt(restCorners) - widthAt(corners)),
+      bounds: pointBounds(corners, .018),
+      aperture: { stationStart: start, stationEnd: end, acrossStart: across0, acrossEnd: across1 },
+    },
+  }
+  vents.push(vent)
   return vents
 }
 
@@ -572,6 +875,7 @@ export function buildGreenhouse(kind, points, options = {}, heightAt = () => 0, 
     greenhouse: {
       profile, skin, length, width, bay: length / frame.bayCount, bayCount: frame.bayCount,
       eaveY: frame.eaveY, crownY: frame.crownY, floorY: frame.datum,
+      doorAngle: s.doorAngle, ventAngle: s.ventAngle,
       door: null, sections: frame.sections, vents: [],
     },
   })
@@ -623,9 +927,25 @@ export function buildGreenhouse(kind, points, options = {}, heightAt = () => 0, 
   model.plan.greenhouse.floorSections = floorSections
 
   const { group, plan } = model.compile()
-  if (plan.greenhouse.door?.leafId) {
-    const leaf = plan.parts.find(part => part.id === plan.greenhouse.door.leafId)
-    if (leaf) plan.greenhouse.door.obstruction.bounds = leaf.bounds
+  if (plan.greenhouse.door?.obstruction?.id) {
+    const door = plan.greenhouse.door
+    const leaf = plan.parts.find(part => part.id === door.obstruction.id)
+    if (leaf) {
+      door.obstruction.bounds = leaf.bounds
+      door.obstruction.colliderBounds = leaf.colliderBounds ?? leaf.bounds
+    }
+    const movingParts = plan.parts.filter(part => door.partIds.includes(part.id))
+    if (door.clearance) {
+      door.clearance.bounds = unionBounds(movingParts.map(part => part.bounds))
+      door.clearance.colliderBounds = unionBounds(movingParts.map(part => part.colliderBounds ?? part.bounds))
+    }
+  }
+  for (const vent of plan.greenhouse.vents) {
+    const leaf = plan.parts.find(part => part.id === vent.id)
+    if (leaf) vent.obstruction = { id: leaf.id, bounds: leaf.bounds, colliderBounds: leaf.colliderBounds ?? leaf.bounds }
+    const movingParts = plan.parts.filter(part => vent.partIds.includes(part.id))
+    vent.clearance.bounds = unionBounds(movingParts.map(part => part.bounds))
+    vent.clearance.colliderBounds = unionBounds(movingParts.map(part => part.colliderBounds ?? part.bounds))
   }
   for (const mesh of group.children) {
     if (mesh.name === 'glass' || mesh.name === 'film') {

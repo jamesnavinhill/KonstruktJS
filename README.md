@@ -26,6 +26,30 @@ Draw a fence across a slope. The posts stay upright, the rails follow the grade 
 
 KonstruktJS turns a path, dimensions and terrain samples into a Three.js group and a plan of named parts. A [bench](https://maxliebscher.github.io/KonstruktJS/?kind=bench) takes two points. A [willow fence](https://maxliebscher.github.io/KonstruktJS/?kind=livingWillow) can follow an entire garden boundary. The same geometry runs in a browser, a worker or Node.js.
 
+## Moving parts and connected paths · 0.12
+
+Open one sluice gate while the other holds its level. Swing two seats in opposite directions, or open a greenhouse door and tilt the roof vent. [`createMotionRig`](docs/placement.md#moving-parts) moves the original parts and reports the new clearances without rebuilding the model.
+
+<table>
+  <tr>
+    <td width="33%"><a href="https://maxliebscher.github.io/KonstruktJS/?kind=greenhouse&amp;preset=airy"><img src="docs/media/greenhouse-preset-airy.webp" alt="A hinged glass door and an open pane in a pitched roof"><br>Greenhouse door and vent</a></td>
+    <td width="33%"><a href="https://maxliebscher.github.io/KonstruktJS/?kind=vault&amp;preset=split"><img src="docs/media/vault-preset-split.webp" alt="Two wooden shutters at different heights below a masonry bridge"><br>Twin sluice</a></td>
+    <td width="33%"><a href="https://maxliebscher.github.io/KonstruktJS/?kind=basin&amp;preset=trough"><img src="docs/media/basin-preset-trough.webp" alt="An end tap, timber coping and a recessed drain in a dry trough"><br>Stone trough</a></td>
+  </tr>
+  <tr>
+    <td width="33%"><a href="https://maxliebscher.github.io/KonstruktJS/?kind=road&amp;preset=walk"><img src="docs/media/road-preset-walk.webp" alt="A running bond sidewalk beside a sloped kerb and street inlet"><br>Paved sidewalk</a></td>
+    <td width="33%"><a href="https://maxliebscher.github.io/KonstruktJS/?kind=roadJunction&amp;preset=diagonal"><img src="docs/media/roadJunction-preset-diagonal.webp" alt="Two side arms meet a crowned street at 65 degrees"><br>Skew crossroads</a></td>
+    <td width="33%"><a href="https://maxliebscher.github.io/KonstruktJS/?kind=plaza&amp;preset=parterre"><img src="docs/media/plaza-preset-parterre.webp" alt="Four paths between planting beds in a circular paved court"><br>Radial courtyard</a></td>
+  </tr>
+</table>
+
+Select **[Try swings](https://maxliebscher.github.io/KonstruktJS/?kind=playFrame)** in the studio, then open the code panel to copy the controls. Your game supplies the clock. [Update the floor probe](docs/terrain.md#vaults-and-sluices) to check whether a small boat clears a raised shutter.
+
+Extend [both side roads](docs/terrain.md#crossroads) on a slope, follow a dropped kerb with [pavers or slabs](docs/terrain.md#sidewalks), or join [radial paths](docs/terrain.md#radial-courtyards) to a paved court. All **94 generators** support reversible assembly.
+
+<details>
+<summary>Earlier releases · 0.5–0.11</summary>
+
 ## Garden structures and site works · 0.11
 
 **15 new generators bring the library to 94.** Lay out a path, connect a crossing and walk through it. Each design comes with editable inputs, measured parts and a reversible assembly sequence.
@@ -103,6 +127,8 @@ At [high water](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge
 
 [Terrain and game integration](docs/terrain.md) · [Scene recipe](demo/gorge-site.js) · [Procedural Rock & Cliff Lab](https://github.com/maxliebscher/threejs-procedural-rocks-cliffs)
 
+</details>
+
 ## In the workshop
 
 **94 generators · [All designs](#structure-library) · [Assembly studies](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) · [Pool and cover](https://maxliebscher.github.io/KonstruktJS/?kind=pool)**
@@ -113,7 +139,9 @@ At [high water](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge
   <a href="https://maxliebscher.github.io/KonstruktJS/?kind=pavilion"><img src="docs/media/pavilion.webp" width="32%" alt="Raised pavilion with a hipped roof"></a>
 </p>
 
-Open the [studio](https://maxliebscher.github.io/KonstruktJS/) and press **Assemble** to see how the pergola fits together. Choose **Edit path** to draw a new route or drag a control point. Inspect the part counts, then copy the JavaScript, share a link to the current settings or export the finished structure as a GLB. The display garden stays in the studio.
+Drag or swipe the thumbnail strip in the [studio](https://maxliebscher.github.io/KonstruktJS/) and pick a design. Press **←** or **→** to step through the 94 models, or **/** to search. Use the arrows beside the variant name to compare builds. **Assemble** shows how the parts fit together.
+
+Open **Customize** for dimensions and materials, or **Edit path** to draw a route. **Code** gives you the JavaScript and a link to your settings. **Export GLB** saves the finished structure. The display garden stays in the studio.
 
 ## Quick start
 
@@ -323,7 +351,7 @@ Each link opens an editable example. Use the leaf button to hide the garden, **E
 
 | Family | Designs |
 | --- | --- |
-| Roads | [Road](https://maxliebscher.github.io/KonstruktJS/?kind=road) · [T-junction](https://maxliebscher.github.io/KonstruktJS/?kind=roadJunction) · [Roundabout](https://maxliebscher.github.io/KonstruktJS/?kind=roundabout) · [Twin-track driveway](https://maxliebscher.github.io/KonstruktJS/?kind=driveway) · [Channel drain](https://maxliebscher.github.io/KonstruktJS/?kind=drain) |
+| Roads | [Road](https://maxliebscher.github.io/KonstruktJS/?kind=road) · [Road junction](https://maxliebscher.github.io/KonstruktJS/?kind=roadJunction) · [Roundabout](https://maxliebscher.github.io/KonstruktJS/?kind=roundabout) · [Twin-track driveway](https://maxliebscher.github.io/KonstruktJS/?kind=driveway) · [Channel drain](https://maxliebscher.github.io/KonstruktJS/?kind=drain) |
 | Paths and plazas | [Stone path](https://maxliebscher.github.io/KonstruktJS/?kind=stonePath) · [Plaza](https://maxliebscher.github.io/KonstruktJS/?kind=plaza) · [Labyrinth](https://maxliebscher.github.io/KonstruktJS/?kind=labyrinth) · [Fan steps and tiers](https://maxliebscher.github.io/KonstruktJS/?kind=radialSteps) |
 | Frames and roofs | [Garden gazebo](https://maxliebscher.github.io/KonstruktJS/?kind=gazebo) · [Greenhouse](https://maxliebscher.github.io/KonstruktJS/?kind=greenhouse) · [Shelter](https://maxliebscher.github.io/KonstruktJS/?kind=shelter) · [Pergola gate](https://maxliebscher.github.io/KonstruktJS/?kind=arborGate) |
 | Vaults and spans | [Covered timber bridge](https://maxliebscher.github.io/KonstruktJS/?kind=timberBridge) · [Barrel vault](https://maxliebscher.github.io/KonstruktJS/?kind=vault) · [Twin sluice](https://maxliebscher.github.io/KonstruktJS/?kind=vault&preset=lift) |
@@ -384,7 +412,8 @@ Open [the studio](http://127.0.0.1:4878/), [Sandstone Gorge](http://127.0.0.1:48
 | `node tools/qa.mjs --dist --exports` | Compares every exported GLB with its source geometry after a build. |
 | `npm run check:renderers` | Draws every generator and selected field-study models in WebGLRenderer and WebGPURenderer, checks assembly, reverse seeks and silhouettes, and reports the active backend. |
 | `npm run check:pages` | Serves the built site under the repository path and checks the published examples locally in Chrome. |
-| `npm run gallery` | Regenerates the studio thumbnails. Add `-- gardenPortal-preset-loschwitz` for one variant, `-- --terrace passage temple` for two garden views or `-- --gorge` for the river comparison. |
+| `npm run gallery -- --collection` | Rebuilds the transparent studio thumbnails in catalogue order. Run after adding or reordering designs. |
+| `npm run gallery` | Regenerates the documentation images. Add `-- gardenPortal-preset-loschwitz` for one variant, `-- --terrace passage temple` for two garden views or `-- --gorge` for the river comparison. |
 | `npm run reel -- --preview` · `npm run reel` | Renders a contact sheet or a 1080p60 film to `test-results/`. Requires Chrome, FFmpeg and ffprobe. Use `--loop` for the README and `--poster` for the cover. After rendering, `npm run reel -- --post` makes a smaller H.264 copy. |
 
 The [Pages workflow](.github/workflows/pages.yml) builds from `main` and also supports a manual run. To suggest a new structure or share a reproducible example, [open an issue](https://github.com/maxliebscher/KonstruktJS/issues/new/choose).

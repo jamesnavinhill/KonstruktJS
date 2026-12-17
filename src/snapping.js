@@ -18,6 +18,7 @@ function point(p) {
 function socket(c) {
   if (!c?.id || !Number.isFinite(c.width) || c.width<0) throw new TypeError('Invalid connector.')
   return {...c,position:point(c.position),direction:point(c.direction),...(c.road?{road:{...c.road}}:{}),
+    ...(c.paving?{paving:{...c.paving}}:{}),
     ...(c.driveway?{driveway:{...c.driveway}}:{}),...(c.timberBridge?{timberBridge:{...c.timberBridge}}:{})}
 }
 
@@ -27,6 +28,7 @@ function centreline(source) {
   if (Array.isArray(source)) return source
   if (source.road) return source.road.sections.map(s=>s.center)
   if (source.stonePath) return source.stonePath.sections.map(s=>s.center)
+  if (source.connectors?.length===2&&source.connectors.every(c=>c.paving))return source.connectors.map(c=>c.position)
   if (source.labyrinth) return source.labyrinth.route
   if (source.drain) return source.drain.sections.map(s=>s.invert)
   const crest=source.guides?.find(g=>g.id==='copingEdge')
@@ -63,12 +65,18 @@ function records(id,source) {
     const deck=source.connectors.filter(s=>s.id.startsWith('deck-'))
     if(deck.length===2)routes.push(deck.map(s=>s.position))
   }
+  if(source?.plaza?.shape==='parterre'){
+    const {center,pedestal,centerRadius,connectorRadius,radius}=source.plaza
+    // Do not infer traversable chords across planting beds or a raised plinth.
+    routes=source.connectors.filter(s=>s.id.startsWith('radial-')).map(({position:p})=>
+      [pedestal?mix(center,p,centerRadius/(connectorRadius??radius)):center,p])
+  }
   if(source?.junction){
-    const {center,branchOrigin,branchCrown}=source.junction
-    const [a,b,c]=source.connectors
-    const branch=[center,branchOrigin,branchCrown]
-    if(source.junction.branchTransition)branch.push(source.junction.branchTransition)
-    routes=[[a.position,b.position],[...branch,c.position]]
+    const {center,branchOrigin,branchCrown,branchTransition}=source.junction
+    const [a,b,...sockets]=source.connectors
+    const arms=source.junction.branches??[{origin:branchOrigin,crown:branchCrown,transition:branchTransition}]
+    routes=[[a.position,b.position],...arms.map(({origin,crown,transition},i)=>
+      [center,origin,crown,...(transition?[transition]:[]),sockets[i].position])]
   }
   if(source?.culvert)routes.push(source.culvert.sections.map(s=>s.invert))
   let index=0

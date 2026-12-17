@@ -120,7 +120,7 @@ function swing(f, o) {
     for (const { offset, depth } of attachments) {
       const bottom = [x + offset, centerY + depthAxis[1] * depth, centerZ + depthAxis[2] * depth]
       const rope = f.tube('suspension-rope', [[x + offset, pivotY, 0], bottom], .014,
-        cord, 'rope', f.low ? 4 : 7)
+        cord, 'rope', f.low ? 4 : 7, .014, [1, 0, 0])
       rope.parent = seatId
       partIds.push(rope.id)
     }

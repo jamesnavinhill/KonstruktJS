@@ -34,6 +34,13 @@ export async function makeViewer(canvas,onRender) {
   const rim=new T.DirectionalLight(0xfff4e3,.55)
   rim.position.set(1,2,-3)
   scene.add(sun,sun.target,sky,rim)
+  const guide=document.documentElement.classList.contains('plate')?null:document.getElementById('frameGuide')
+  if(guide) {
+    sun.color.setHex(0xffebcc)
+    sun.intensity=4
+    rim.intensity=1.28
+    sky.intensity=1.36
+  }
   const finishes=createFinishes()
   let current,lot,recipe,green=true,style='natural',view='design',pending=false,last=-Infinity,frames=0
   let buildMs=0,lost=false,preview=null
@@ -43,11 +50,13 @@ export async function makeViewer(canvas,onRender) {
   function stop(){
     if(!preview)return
     const focus=timeline.contains(document.activeElement)
+    if(preview.motion.readout)$('summary').textContent=preview.summary
     preview.motion.group.removeFromParent()
     preview.motion.dispose()
     preview=null
     if(lot.surface)lot.surface.visible=true
     lot.water?.setTime(0)
+    lot.setGates?.()
     current.group.visible=true
     timeline.hidden=true
     motions.hidden=false
@@ -69,7 +78,7 @@ export async function makeViewer(canvas,onRender) {
     stop()
     const motion=assembly?createAssemblyRig(current):motionFor(current)
     const duration=assembly?Math.min(5,2.4+Math.log2(motion.total)*.2):motion.duration
-    preview={motion,assembly,duration,elapsed:0,last:null,paused:false}
+    preview={motion,assembly,duration,elapsed:0,last:null,paused:false,summary:$('summary').textContent}
     scene.add(motion.group)
     current.group.visible=false
     if(assembly){
@@ -121,7 +130,14 @@ export async function makeViewer(canvas,onRender) {
           $('built').textContent=count
           seek.setAttribute('aria-valuetext',count+' parts placed')
           if(lot.surface)lot.surface.visible=motion.placed===motion.total
-        }else lot.water?.setTime(elapsed,motion.tip)
+        }else{
+          lot.water?.setTime(elapsed,motion.tip)
+          lot.setGates?.(motion.channels)
+          if(motion.readout){
+            const text=motion.readout()
+            if($('summary').textContent!==text)$('summary').textContent=text
+          }
+        }
         renderer.shadowMap.needsUpdate=true
         if(!paused)invalidate()
       }
@@ -172,7 +188,7 @@ export async function makeViewer(canvas,onRender) {
       current.plan.radialSteps?new V(.45,current.plan.radialSteps.mode==='fan'?.75:1,1).normalize():
       current.plan.streetDetails?new V(.27,1.21,.98).normalize():
       current.plan.driveway?new V(1,.97,.76).normalize():
-      current.plan.basin?new V(.57,current.plan.basin.source==='wall'?.47:.79,1).normalize():
+      current.plan.basin?new V(.57,current.plan.basin.drain?1.42:current.plan.basin.source==='wall'?.47:.79,1).normalize():
       current.plan.greenhouse?new V(current.plan.greenhouse.door?.end==='end'?1.1:-1.1,.55,1).normalize():
       current.plan.timberBridge?new V(-.61,.39,1).normalize():
       new V(side*Math.sin(angle),elevation,Math.cos(angle)).normalize()
@@ -180,23 +196,48 @@ export async function makeViewer(canvas,onRender) {
     camera.lookAt(focus)
     const inverse=camera.quaternion.clone().invert()
     const tan=Math.tan(T.MathUtils.degToRad(camera.fov/2))
+    const area=guide?.getBoundingClientRect(),screen=canvas.getBoundingClientRect()
+    const fit=area?.width>1&&area?.height>1&&screen.width>0&&screen.height>0
+    const tx=tan*camera.aspect*(fit?area.width/screen.width:1)
+    const ty=tan*(fit?area.height/screen.height:1)
+    if(fit)camera.setViewOffset(screen.width,screen.height,
+      (screen.width-area.width)/2-area.left+screen.left,
+      (screen.height-area.height)/2-area.top+screen.top,screen.width,screen.height)
+    else camera.clearViewOffset()
     let distance=0
-    for(const p of corners(box)) {
-      p.sub(focus).applyQuaternion(inverse)
-      distance=Math.max(distance,p.z+Math.max(Math.abs(p.y),Math.abs(p.x)/camera.aspect)/tan)
+    if(fit) {
+      // Fit the diorama and the structure separately. The empty space above
+      // the lawn must not force a distant camera, especially on wide screens.
+      const slab=box.clone()
+      slab.max.y=Math.min(box.max.y,lot.groundTop+.32)
+      const model=current.bounds.clone()
+      model.max.y=box.max.y
+      let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity
+      for(const p of [...corners(slab),...corners(model)]){
+        p.sub(focus).applyQuaternion(inverse)
+        left=Math.min(left,p.x-tx*p.z)
+        right=Math.max(right,p.x+tx*p.z)
+        bottom=Math.min(bottom,p.y-ty*p.z)
+        top=Math.max(top,p.y+ty*p.z)
+      }
+      distance=Math.max((right-left)/(2*tx),(top-bottom)/(2*ty))
+      focus.add(new V((left+right)/2,(bottom+top)/2,0).applyQuaternion(camera.quaternion))
+    }else{
+      // Keep the capture camera used by the documentation and atlas.
+      for(const p of corners(box)) {
+        p.sub(focus).applyQuaternion(inverse)
+        distance=Math.max(distance,p.z+Math.max(Math.abs(p.y)/ty,Math.abs(p.x)/tx))
+      }
+      let top=-Infinity,bottom=Infinity,left=Infinity,right=-Infinity
+      for(const p of corners(box)) {
+        p.sub(focus).applyQuaternion(inverse)
+        const s=distance/(distance-p.z)
+        top=Math.max(top,p.y*s);bottom=Math.min(bottom,p.y*s)
+        right=Math.max(right,p.x*s);left=Math.min(left,p.x*s)
+      }
+      focus.add(new V((left+right)*.47,(bottom+top)*.47,0).applyQuaternion(camera.quaternion))
     }
-    // A perspective view projects the near soil edge lower than the far edge.
-    // Balance the actual projected bounds around the optical centre.
-    let top=-Infinity, bottom=Infinity, left=Infinity, right=-Infinity
-    for(const p of corners(box)) {
-      p.sub(focus).applyQuaternion(inverse)
-      const s=distance/(distance-p.z)
-      top=Math.max(top,p.y*s);bottom=Math.min(bottom,p.y*s)
-      right=Math.max(right,p.x*s);left=Math.min(left,p.x*s)
-    }
-    const offset=new V((left+right)*.47,(bottom+top)*.47,0).applyQuaternion(camera.quaternion)
-    focus.add(offset)
-    distance*=mode==='far'?1.5:mode==='detail'?.46:1.04
+    distance*=mode==='far'?1.5:mode==='detail'?.46:fit?1.015:1.04
     if(mode==='detail') {
       focus.copy(current.bounds.getCenter(new V()))
       if(recipe.kind==='pergola') {
@@ -222,7 +263,9 @@ export async function makeViewer(canvas,onRender) {
     camera.updateProjectionMatrix()
     frame(view)
   }
-  new ResizeObserver(resize).observe(canvas)
+  const resizeObserver=new ResizeObserver(resize)
+  resizeObserver.observe(canvas)
+  if(guide)resizeObserver.observe(guide)
   resize()
 
   function finish() {
@@ -237,7 +280,7 @@ export async function makeViewer(canvas,onRender) {
     const fresh=buildStructure(next.kind,next.points,modelOptions(next),heightAt)
     buildMs=performance.now()-start
     let site
-    try { site=garden(fresh,next,heightAt,green) }
+    try { site=garden(fresh,next,heightAt,green,!!guide) }
     catch (error) {fresh.dispose();throw error}
     stop()
     current?.dispose()
@@ -265,6 +308,7 @@ export async function makeViewer(canvas,onRender) {
   return {build,frame,invalidate,
     get current(){return current},
     get assemblyProgress(){return preview?.assembly?preview.motion.progress:null},
+    get operating(){return !!preview&&!preview.assembly},
     get stage(){return {camera,scene,renderer,lot,recipe}},
     get garden(){return green},
     setGarden(value){green=value;build(recipe)},

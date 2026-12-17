@@ -18,7 +18,7 @@ for(const file of ['index.html','example.html','courtyard.html','garden.html','g
   const html=(await readFile(file,'utf8')).replace(/<script type="importmap">.*?<\/script>/,'')
   await writeFile('dist/'+file,html)
 }
-for(const file of ['demo/mark.svg','demo/style.css','demo/studio.css','demo/fits.css','demo/plants.glb','demo/trail.css','demo/gorge.css','demo/brook.glb','demo/wildlife.glb','LICENSE','THIRD_PARTY.md']){
+for(const file of ['demo/mark.svg','demo/collection.webp','demo/style.css','demo/studio.css','demo/fits.css','demo/plants.glb','demo/trail.css','demo/gorge.css','demo/brook.glb','demo/wildlife.glb','LICENSE','THIRD_PARTY.md']){
   await copyFile(file,'dist/'+file)
 }
 await cp('docs/media','dist/docs/media',{recursive:true})

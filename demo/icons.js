@@ -1,10 +1,12 @@
 const paths={
+  sliders:'M2 5h4m4 0h12M6 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0M2 12h12m4 0h4m-8 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0M2 19h6m4 0h10M8 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  arrowLeft:'M22 12H2m8-8-8 8 8 8', arrowRight:'M2 12h20m-8-8 8 8-8 8',
   cube:'M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10',
   path:'M3 15h5v5H3zM16 4h5v5h-5zM5.5 15C6 3 18 21 18.5 9',
   code:'m7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
   download:'M4 15v5h16v-5M12 3v12m-5-5 5 5 5-5',
   fit:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
-  top:'M3 5h18v14H3zM3 10h10v9M17 5v14',
+  top:'M2 9l10-6 10 6-10 6zM2 14l10 6 10-6',
   zoom:'M19 11a8 8 0 1 1-16 0 8 8 0 1 1 16 0zm-2 6 5 5M7 11h8m-4-4v8',
   leaf:'M5 18C-2 5 14 7 20 3c1 10-2 19-13 16M3 22 15 11',
   play:'M6 4v16l13-8z',
@@ -20,6 +22,6 @@ const paths={
 export function attachIcons() {
 for(const button of document.querySelectorAll('[data-icon]')) {
   const d=paths[button.dataset.icon]
-  button.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="'+d+'"/></svg>')
+  button.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.55"><path d="'+d+'"/></svg>')
 }
 }

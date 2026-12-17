@@ -1,4 +1,5 @@
 import { Assembly, tau, vec, xyz } from '../crossings/geometry.js'
+import { face } from './strip.js'
 import { sett } from './setts.js'
 
 function dimensions(points,o){
@@ -11,8 +12,8 @@ function dimensions(points,o){
     return v
   }
   const {shape='rectangle',pattern='diamonds'}=o
-  if(!['rectangle','corner','island','triangle','grate'].includes(shape))
-    throw new RangeError('Choose a rectangle, corner, island, triangle or grate.')
+  if(!['rectangle','corner','island','triangle','grate','parterre'].includes(shape))
+    throw new RangeError('Choose a rectangle, corner, island, triangle, grate or parterre.')
   if(!['diamonds','chevron','medallion','bond'].includes(pattern))
     throw new RangeError('Choose diamonds, chevron, medallion or bond.')
   const width=value('width',4,2,16), size=value('settSize',.16,.09,.55)
@@ -155,14 +156,34 @@ function survey(f,cells,ground,level){
   if(Math.hypot(dx,dz)>.5)throw new RangeError('Choose a gentler grade for the plaza.')
   let low=Infinity,high=-Infinity
   for(const {foot} of cells){
-    const [a,b,c,d]=foot
-    const n=Math.ceil(Math.max(Math.hypot(a[0]-b[0],a[1]-b[1]),Math.hypot(c[0]-d[0],c[1]-d[1]))/.17)
-    const m=Math.ceil(Math.max(Math.hypot(a[0]-d[0],a[1]-d[1]),Math.hypot(c[0]-b[0],c[1]-b[1]))/.17)
-    for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){
-      const u=i/n,v=j/m
-      const p=a.map((t,k)=>(t*(1-u)+b[k]*u)*(1-v)+(d[k]*(1-u)+c[k]*u)*v)
-      const h=y(at(p))-grade(p)
-      low=Math.min(low,h);high=Math.max(high,h)
+    if(foot.length===4){
+      const [a,b,c,d]=foot
+      const n=Math.ceil(Math.max(Math.hypot(a[0]-b[0],a[1]-b[1]),Math.hypot(c[0]-d[0],c[1]-d[1]))/.17)
+      const m=Math.ceil(Math.max(Math.hypot(a[0]-d[0],a[1]-d[1]),Math.hypot(c[0]-b[0],c[1]-b[1]))/.17)
+      for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){
+        const u=i/n,v=j/m
+        const p=a.map((t,k)=>(t*(1-u)+b[k]*u)*(1-v)+(d[k]*(1-u)+c[k]*u)*v)
+        const h=y(at(p))-grade(p)
+        low=Math.min(low,h);high=Math.max(high,h)
+      }
+    }else{
+      const minX=Math.min(...foot.map(p=>p[0])),maxX=Math.max(...foot.map(p=>p[0]))
+      const minZ=Math.min(...foot.map(p=>p[1])),maxZ=Math.max(...foot.map(p=>p[1]))
+      const n=Math.max(1,Math.ceil((maxX-minX)/.17)),m=Math.max(1,Math.ceil((maxZ-minZ)/.17))
+      const sample=p=>{
+        const h=y(at(p))-grade(p)
+        low=Math.min(low,h);high=Math.max(high,h)
+      }
+      for(const p of foot)sample(p)
+      for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){
+        const x=minX+(maxX-minX)*i/n,z=minZ+(maxZ-minZ)*j/m
+        let inside=false
+        for(let a=0,b=foot.length-1;a<foot.length;b=a++){
+          const [ax,az]=foot[a],[bx,bz]=foot[b]
+          if((az>z)!==(bz>z)&&x<(bx-ax)*(z-az)/(bz-az)+ax)inside=!inside
+        }
+        if(inside)sample([x,z])
+      }
     }
   }
   const base=level===undefined?high+f.clearance:level
@@ -172,8 +193,231 @@ function survey(f,cells,ground,level){
   return {point,depth:Math.max(.115,base-low+.05)}
 }
 
+function radialCell(f,r0,r1,a0,a1){
+  const at=(r,a)=>[r*Math.cos(a),r*Math.sin(a)]
+  return [at(r0,a0(r0)),at(r1,a0(r1)),at(r1,a1(r1)),at(r0,a1(r0))]
+}
+
+function radialPavers(f,add,{sectors,tileSize,pathWidth,diskRadius,innerRadius,
+  outerInnerRadius,radius}){
+  const count=sectors, step=tau/count, axisAngle=0
+  const half=at=>Math.asin(Math.min(.999999,pathWidth/(2*at)))
+  const lower=(i,r)=>axisAngle+i*step+half(r)
+  const upper=(i,r)=>axisAngle+(i+1)*step-half(r)
+  const rows=(a,b)=>Math.max(1,Math.ceil((b-a)/tileSize))
+  const acrossPath=()=>{
+    const n=Math.max(1,Math.round(pathWidth/tileSize))
+    return n%2?n:Math.max(1,n-1)
+  }
+  const fillArcBand=(r0,r1,role,color)=>{
+    const radialRows=rows(r0,r1)
+    for(let sector=0;sector<count;sector++){
+      // Keep the angular facet count fixed across every radial row. Matching
+      // vertices on adjoining rings prevent coplanar slivers and z-fighting.
+      const span=Math.max(0,upper(sector,r1)-lower(sector,r1))
+      const across=Math.max(1,Math.ceil(span*r1/tileSize))
+      if(span<1e-7)continue
+      for(let row=0;row<radialRows;row++){
+        const lo=r0+(r1-r0)*row/radialRows,hi=r0+(r1-r0)*(row+1)/radialRows
+        for(let col=0;col<across;col++){
+          const u=col/across,v=(col+1)/across
+          const a0=r=>lower(sector,r)+(upper(sector,r)-lower(sector,r))*u
+          const a1=r=>lower(sector,r)+(upper(sector,r)-lower(sector,r))*v
+          add(role,radialCell(f,lo,hi,a0,a1),color(sector,row,col,radialRows,across))
+        }
+      }
+    }
+  }
+  const fillSpokes=()=>{
+    const across=acrossPath()
+    const endRadius=radius*Math.cos(half(radius))
+    for(const [start,end] of [[diskRadius,innerRadius],[innerRadius,outerInnerRadius],[outerInnerRadius,radius]]){
+      const radialRows=rows(start,end)
+      for(let spoke=0;spoke<count;spoke++)for(let row=0;row<radialRows;row++){
+        const lo=start+(end-start)*row/radialRows
+        const hi=start+(end-start)*(row+1)/radialRows
+        for(let col=0;col<across;col++){
+          const u=col/across,v=(col+1)/across,angle=axisAngle+spoke*step
+          const a0=r=>angle-half(r)+2*half(r)*u
+          const a1=r=>angle-half(r)+2*half(r)*v
+          const endCut=end===radius&&row===radialRows-1
+          const chord=q=>[
+            endRadius*Math.cos(angle)-pathWidth*(q-.5)*Math.sin(angle),
+            endRadius*Math.sin(angle)+pathWidth*(q-.5)*Math.cos(angle)
+          ]
+          const foot=endCut?[
+            [lo*Math.cos(a0(lo)),lo*Math.sin(a0(lo))],
+            chord(u),chord(v),
+            [lo*Math.cos(a1(lo)),lo*Math.sin(a1(lo))]
+          ]:radialCell(f,lo,hi,a0,a1)
+          add('mosaic-sett',foot,(row+col+spoke)%5===0?0x9d8b72:0xc1b293,endCut?0:undefined)
+        }
+      }
+    }
+  }
+
+  const pathAcross=acrossPath(),diskAngles=[]
+  for(let sector=0;sector<count;sector++){
+    const phi=axisAngle+sector*step,lo=phi-half(diskRadius),hi=phi+half(diskRadius)
+    for(let col=0;col<pathAcross;col++)diskAngles.push(lo+(hi-lo)*col/pathAcross)
+    const gapLo=lower(sector,diskRadius),gapHi=upper(sector,diskRadius)
+    const gapSpan=upper(sector,innerRadius)-lower(sector,innerRadius)
+    const gapAcross=Math.max(1,Math.ceil(gapSpan*innerRadius/tileSize))
+    for(let col=0;col<gapAcross;col++)diskAngles.push(gapLo+(gapHi-gapLo)*col/gapAcross)
+  }
+  const disk=diskAngles.map(a=>[diskRadius*Math.cos(a),diskRadius*Math.sin(a)])
+  add('mosaic-sett',disk,0xb7a385)
+  fillArcBand(diskRadius,innerRadius,'border-sett',()=>0xd0c1a4)
+  fillSpokes()
+  const rimBands=[0x8b8172,0xd1c2a5,0x748078,0xc0ad8e]
+  fillArcBand(outerInnerRadius,radius,'border-sett',(sector,row,col,radialRows)=>
+    rimBands[Math.min(rimBands.length-1,Math.floor((row+.5)*rimBands.length/radialRows))])
+
+  const outline=[]
+  for(let sector=0;sector<count;sector++){
+    const phi=axisAngle+sector*step,lo=phi-half(radius),hi=phi+half(radius),
+      endRadius=radius*Math.cos(half(radius))
+    const chordPoints=acrossPath()
+    for(let i=0;i<=chordPoints;i++){
+      const s=pathWidth*(i/chordPoints-.5)
+      outline.push([endRadius*Math.cos(phi)-s*Math.sin(phi),endRadius*Math.sin(phi)+s*Math.cos(phi)])
+    }
+    const gapLo=lower(sector,radius),gapHi=upper(sector,radius)
+    const across=Math.max(1,Math.ceil((gapHi-gapLo)*radius/tileSize))
+    for(let i=1;i<across;i++){
+      const a=gapLo+(gapHi-gapLo)*i/across
+      outline.push([radius*Math.cos(a),radius*Math.sin(a)])
+    }
+  }
+  const beds=[]
+  for(let sector=0;sector<count;sector++){
+    const radialSteps=Math.max(4,Math.min(24,Math.ceil((outerInnerRadius-innerRadius)/.34)))
+    const arcSteps=Math.max(4,Math.min(32,Math.ceil((upper(sector,outerInnerRadius)-lower(sector,outerInnerRadius))*outerInnerRadius/.24)))
+    const outlineLocal=[]
+    for(let i=0;i<=radialSteps;i++){
+      const r=innerRadius+(outerInnerRadius-innerRadius)*i/radialSteps
+      outlineLocal.push(radialCell(f,r,r,r=>lower(sector,r),r=>lower(sector,r))[0])
+    }
+    for(let i=1;i<=arcSteps;i++){
+      const u=i/arcSteps,a=lower(sector,outerInnerRadius)*(1-u)+upper(sector,outerInnerRadius)*u
+      outlineLocal.push([outerInnerRadius*Math.cos(a),outerInnerRadius*Math.sin(a)])
+    }
+    for(let i=radialSteps-1;i>=0;i--){
+      const r=innerRadius+(outerInnerRadius-innerRadius)*i/radialSteps
+      const a=upper(sector,r)
+      outlineLocal.push([r*Math.cos(a),r*Math.sin(a)])
+    }
+    for(let i=arcSteps-1;i>=0;i--){
+      const u=i/arcSteps,a=lower(sector,innerRadius)*(1-u)+upper(sector,innerRadius)*u
+      outlineLocal.push([innerRadius*Math.cos(a),innerRadius*Math.sin(a)])
+    }
+    beds.push({sector,outline:outlineLocal.map(([x,z])=>{
+      const p=f.at(x,z)
+      return {x:p.x,y:f.ground(p.x,p.z),z:p.z}
+    })})
+  }
+  return {outline,beds,step,pathAcross:acrossPath()}
+}
+
+function pedestalCourse(model,f,point,role,radius,bottomY,topY,color,gradeBottom=false,sides=48){
+  const angle0=0,center=f.center
+  const lowerRing=[],upperRing=[]
+  for(let i=0;i<sides;i++){
+    const angle=angle0+tau*i/sides,x=radius*Math.cos(angle),z=radius*Math.sin(angle)
+    const world=f.at(x,z)
+    lowerRing.push(gradeBottom?point([x,z]):world.clone().setY(bottomY))
+    upperRing.push(world.clone().setY(topY))
+  }
+  const footCenter=gradeBottom?point([0,0]):center.clone().setY(bottomY)
+  const capCenter=center.clone().setY(topY)
+  const part=model.add(role,'stone',color,{center:xyz(capCenter),radius,height:topY-bottomY},batch=>{
+    const tone=.96
+    const top=batch.vertex(capCenter,vec(0,1,0),0,0,tone)
+    for(const p of upperRing)batch.vertex(p,vec(0,1,0),p.x-center.x,p.z-center.z,tone)
+    for(let i=0;i<sides;i++)batch.indices.push(top,top+1+(i+1)%sides,top+1+i)
+    const dx=point([1,0]).y-point([0,0]).y,dz=point([0,1]).y-point([0,0]).y
+    const down=vec(dx,-1,dz).normalize(),bottom=batch.vertex(footCenter,down,0,0,tone*.62)
+    for(const p of lowerRing)batch.vertex(p,down,p.x-center.x,p.z-center.z,tone*.62)
+    for(let i=0;i<sides;i++)batch.indices.push(bottom,bottom+1+i,bottom+1+(i+1)%sides)
+    for(let i=0;i<sides;i++){
+      const j=(i+1)%sides
+      face(batch,upperRing[i],upperRing[j],lowerRing[j],lowerRing[i],
+        upperRing[i].distanceTo(upperRing[j]),topY-bottomY,tone*.78)
+    }
+  })
+  model.plan.surfaces.push({id:part.id,role:'slab',points:upperRing.map(xyz),
+    below:Math.max(0,topY-Math.min(...lowerRing.map(p=>p.y)))})
+  return {part,upperRing}
+}
+
+function buildParterre(kind,f,o,heightAt,site){
+  if(!Number.isInteger(o.sectors??4)||(o.sectors??4)<3||(o.sectors??4)>8)
+    throw new RangeError('Choose between 3 and 8 parterre sectors.')
+  if(o.pedestal!==undefined&&typeof o.pedestal!=='boolean')
+    throw new RangeError('Choose whether the parterre has a central pedestal.')
+  const detail=o.detail??'full'
+  if(detail!=='full'&&detail!=='low')throw new RangeError('Choose full or low plaza detail.')
+  const sectors=o.sectors??4,pedestal=o.pedestal??true,diameter=f.width,radius=diameter/2
+  const tileSize=detail==='full'?Math.max(f.size,diameter/96):Math.max(f.size*1.6,diameter/64)
+  const pathWidth=Math.max(.075*diameter,.22)
+  const ringWidth=Math.max(.06,.035*diameter)
+  const outerWidth=.15*diameter
+  const clearanceWidth=pathWidth/(2*Math.sin(Math.PI/sectors))
+  const innerRadius=Math.max(.16*diameter,clearanceWidth+Math.max(.045,f.size*.32)+ringWidth)
+  const diskRadius=innerRadius-ringWidth
+  const outerInnerRadius=radius-outerWidth
+  if(innerRadius>=outerInnerRadius-.12)
+    throw new RangeError('Choose a wider parterre for this sector count and paving size.')
+
+  f.ground=heightAt
+  const cells=[],add=(role,foot,color,bevel)=>cells.push({role,foot,color,bevel,lift:0,material:'stone'})
+  const grid=radialPavers(f,add,{sectors,tileSize,pathWidth,diskRadius,innerRadius,
+    outerInnerRadius,radius})
+  const {point,depth}=survey(f,cells,heightAt,o.levelY)
+  const world=p=>xyz(point(p))
+  const outline=grid.outline.map(world)
+  const connectorRadius=radius*Math.cos(Math.asin(pathWidth/(2*radius)))
+  const plan={kind,anchors:f.anchors,length:f.length,width:diameter,seed:o.seed??19,detail,closed:false,
+    parts:[],connectors:[],surfaces:[],plaza:{shape:'parterre',pattern:null,center:world([0,0]),
+      outline,hole:[],radius,pathWidth,connectorRadius,diskRadius,centerRadius:innerRadius,bedOuterRadius:outerInnerRadius,
+      sectors,pedestal,beds:grid.beds}}
+  const model=new Assembly(plan)
+  for(const {role,foot,color,bevel,lift,material} of cells){
+    const top=foot.map(p=>point(p,lift))
+    for(const mesh of site?.meshes??[])if(mesh.lift(top,{above:f.headroom})>0)
+      throw new RangeError('A rock intersects the paving or its headroom.')
+    sett(model,role,material,color,top,depth+lift,bevel??(role==='border-sett'?.009:.004),'slab')
+  }
+  if(pedestal){
+    const centerY=point([0,0]).y,diskR=diskRadius
+    const baseH=Math.min(.12,Math.max(.06,diameter*.03)),capH=Math.min(.09,Math.max(.05,diameter*.022))
+    const totalH=Math.min(.8,Math.max(.28,diameter*.14)),shaftTop=centerY+totalH-capH
+    const base=pedestalCourse(model,f,point,'pedestal-base',diskR*.70,centerY,centerY+baseH,0xcbbb9f,true)
+    const shaft=pedestalCourse(model,f,point,'pedestal-shaft',diskR*.52,centerY+baseH,shaftTop,0xb7a384,false)
+    const cap=pedestalCourse(model,f,point,'pedestal-cap',diskR*.62,shaftTop,centerY+totalH,0xd3c2a2,false)
+    for(const row of [base,shaft,cap])for(const mesh of site?.meshes??[])
+      if(mesh.lift(row.upperRing,{above:f.headroom})>0)
+        throw new RangeError('A rock intersects the parterre pedestal or its headroom.')
+  }
+  for(let i=0;i<sectors;i++){
+    const angle=i*grid.step,local=[connectorRadius*Math.cos(angle),connectorRadius*Math.sin(angle)]
+    const direction=f.axis.clone().multiplyScalar(Math.cos(angle))
+      .addScaledVector(f.side,Math.sin(angle))
+    const acrossLocal=[-Math.sin(angle),Math.cos(angle)]
+    const left=point([local[0]-acrossLocal[0]*pathWidth/2,local[1]-acrossLocal[1]*pathWidth/2])
+    const right=point([local[0]+acrossLocal[0]*pathWidth/2,local[1]+acrossLocal[1]*pathWidth/2])
+    plan.connectors.push({id:'radial-'+i,position:xyz(point(local)),direction:xyz(direction),width:pathWidth,
+      paving:{crossSlope:(right.y-left.y)/pathWidth}})
+  }
+  return model.compile()
+}
+
 export function buildPlaza(kind,points,o={},heightAt=()=>0,site){
   const f=dimensions(points,o), cells=[]
+  if(f.shape==='parterre'){
+    f.anchors=points
+    return buildParterre(kind,f,o,heightAt,site)
+  }
   const add=(role,foot,color,lift=0,material='stone')=>cells.push({role,foot,color,lift,material})
   const {shape,pattern,width,length,axis}=f
   const make=shape==='grate'?grille:shape==='triangle'||shape==='island'?island:rectangle

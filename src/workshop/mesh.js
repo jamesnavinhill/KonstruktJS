@@ -1,4 +1,5 @@
 import { Box3, BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three'
+import { outletSection } from '../outlet.js'
 
 function batch() {
   const pos=[],normal=[],uv=[],color=[],index=[]
@@ -41,13 +42,9 @@ function batch() {
       face([A[j],B[j],B[i],A[i]])
     }
   }
-  // An outlet shares its terminal frame with the tube. Measure the clear
-  // diameter across the flats, so the same stream fits either polygon.
   function mouth(outer,center,forward,r,boreDiameter,run) {
-    const n=outer.length,scale=boreDiameter/(2*r*Math.cos(Math.PI/n))
-    const depth=Math.min(r*1.1,run*.55)
-    const lip=outer.map(p=>center.clone().lerp(p,scale))
-    const back=lip.map(p=>p.clone().addScaledVector(forward,-depth))
+    const n=outer.length
+    const {lip,back}=outletSection(outer,center,forward,r,boreDiameter,run)
     for(let i=0;i<n;i++){
       const j=(i+1)%n
       face([outer[i],outer[j],lip[j],lip[i]])
@@ -137,11 +134,10 @@ export function compile(kind,objects,seed) {
     const variation=key==='wood'||key==='stone'?.88+.22*seed/4294967296:1
     materials.get(key).append(item,new Color(item.color).multiplyScalar(variation))
   }
-  // A millimetre-scale pool bevel can collapse when converted to Float32
-  // far from the origin. Keep plan bounds in the survey frame and use one
-  // common offset for all meshes, including the moving cover.
+  // Millimetre-scale bevels and suspension points lose precision in
+  // Float32 far from the origin. Use one offset for fixed and moving parts.
   let origin
-  if(['pool','estateFence','gardenPortal','arborGate','yardFence','rainBarrel'].includes(kind)) {
+  if(['pool','estateFence','gardenPortal','arborGate','yardFence','rainBarrel','playFrame'].includes(kind)) {
     const {min,max}=objects[0].member.bounds
     const center=new Vector3().lerpVectors(min,max,.5)
     if(Math.max(Math.abs(center.x),Math.abs(center.y),Math.abs(center.z))>=1000)origin=center

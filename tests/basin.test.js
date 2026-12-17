@@ -82,8 +82,84 @@ test('tap and wall spouts terminate above the wet footprint',()=>{
   }
 })
 
+test('a slotted trough has real openings, a walkable grate and a separate water level',()=>{
+  const ends=[{x:1.55,z:-2.3},{x:4.75,z:.1}]
+  const matrix=new Matrix4().makeRotationY(.86).setPosition(8610,15,-728)
+  const v=p=>new Vector3().copy(p)
+  for(const detail of ['low','full'])for(const tapAt of ['start','end']){
+    const m=buildStructure('basin',ends,{shape:'capsule',width:1.35,source:'tap',tapAt,detail,
+      slotDrain:true,timberCoping:true,depth:.42,courseHeight:.095,fill:0},grade)
+    const rig=createAssemblyRig(m)
+    try{
+      const b=m.plan.basin, d=b.drain, parts=new Map(m.plan.parts.map(p=>[p.id,p]))
+      assert.equal(b.tapAt,tapAt)
+      assert.equal(b.courses,4)
+      assert.ok(m.plan.parts.some(p=>p.role==='timber-coping'&&p.material==='wood'))
+      assert.equal(d.barIds.length,d.slots+1)
+      assert.ok(d.barIds.every(id=>parts.get(id)?.role==='drain-bar'))
+      assert.equal(parts.get(d.invertId).role,'drain-invert')
+      assert.equal(createBasinWater(m.plan).volume,0)
+      const water=createBasinWater(m.plan,.5)
+      const walk=createWalkSurface({heightAt:grade,waterAt:water.waterAt})
+      walk.add('trough',m.plan)
+      const spout=m.plan.connectors.find(c=>c.id==='spout')
+      const axis=v(ends[1]).setY(0).sub(v(ends[0]).setY(0)).normalize()
+      assert.equal(Math.sign(v(spout.position).sub(b.center).dot(axis)),tapAt==='start'?-1:1)
+      near(water.waterAt(spout.position.x,spout.position.z),b.center.y+.21)
+      const placed=describePlacement(m.plan,matrix)
+      for(const key of ['from','to'])near(v(d[key]).applyMatrix4(matrix).distanceTo(placed.basin.drain[key]),0)
+      assert.notEqual(placed.basin.drain.barIds,d.barIds)
+      rig.setProgress(.61)
+      assert.ok(rig.placed>0&&rig.placed<rig.total)
+      rig.setProgress(1)
+      for(const group of [m.group,rig.group]){
+        group.updateMatrixWorld(true)
+        for(let i=0;i<2*d.slots;i++){
+          const p=v(d.from).lerp(v(d.to),i/(2*d.slots))
+          const ray=new Raycaster(v(p).add(new Vector3(0,.1,0)),new Vector3(0,-1,0))
+          const hit=ray.intersectObject(group,true)[0]
+          assert.equal(hit.object.name,'metal')
+          near(hit.point.y,b.center.y-(i%2?d.depth:0))
+          const floor=walk.sample(p.x,p.z)
+          near(floor.floorY,b.center.y)
+          near(floor.depth,.21)
+        }
+      }
+    }finally{rig.dispose();m.dispose()}
+  }
+})
+
+test('short ends receive timber coping and spouts keep their measured bore clear in both LODs',()=>{
+  for(const detail of ['full','low'])for(const [shape,source,tapAt] of [
+    ['round','tap','end'],['rectangle','tap','side'],['apse','tap','start'],
+    ['capsule','tap','end'],['octagon','jet'],['rectangle','wall']
+  ]){
+    const len=source==='wall'?3:1.2
+    const m=buildStructure('basin',[{x:0,z:0},{x:len*.8,z:len*.6}],
+      {shape,source,tapAt,detail,width:.78,timberCoping:true,slotDrain:source!=='jet'},grade)
+    try{
+      assert.ok(m.plan.parts.some(p=>p.role==='timber-coping'),shape)
+      const c=m.plan.connectors.find(c=>c.id==='spout')
+      const dir=new Vector3().copy(c.direction)
+      m.group.updateMatrixWorld(true)
+      for(let i=0;i<24;i++){
+        const a=i*Math.PI/12
+        const hit=r=>new Raycaster(new Vector3().copy(c.position).addScaledVector(dir,.03)
+          .add(new Vector3(r*Math.cos(a),0,r*Math.sin(a))),dir.clone().negate(),0,.035)
+          .intersectObject(m.group,true)[0]
+        assert.equal(hit(c.boreDiameter*.49),undefined)
+        const rim=hit(c.width*.46)
+        assert.equal(rim?.object.name,'metal')
+        near(rim.distance,.03)
+        near(dir.dot(rim.face.normal),1)
+      }
+    }finally{m.dispose()}
+  }
+})
 test('basins reject collapsed ends, excessive fill, invalid fittings and extra anchors',()=>{
-  for(const opts of [{shape:'capsule',width:4},{fill:1.1},{depth:.08},{shape:'oval'},{source:'rain'}])
+  for(const opts of [{shape:'capsule',width:4},{fill:1.1},{depth:.08},{shape:'oval'},{source:'rain'},
+    {source:'jet',slotDrain:true},{tapAt:'start'},{source:'tap',tapAt:'right'},
+    {courseHeight:.08},{slotDrain:0},{timberCoping:'yes'}])
     assert.throws(()=>buildStructure('basin',endpoints,opts))
   assert.throws(()=>buildStructure('basin',[...endpoints,{x:2,z:4}]))
   assert.throws(()=>createBasinWater({},.3))

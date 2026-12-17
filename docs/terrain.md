@@ -111,7 +111,20 @@ const street = buildStructure('road', [{x:0,z:0},{x:7,z:0}], {
 }, ground)
 ```
 
-Inlets need at least 0.12 m of gutter. Choose a length of 0.4–1.5 m. The inlet replaces a section of the surface with a frame, recessed sump and grate. Walking queries bridge the gaps between bars. Crossings need at least 0.2 m of shoulder. Allow an extra 0.42 m of transition at each end of the 0.7–4 m opening. Both lists accept up to 32 entries. Leave the openings and transitions inside the road ends. Read the resulting stations on `plan.streetDetails`.
+Inlets need at least 0.12 m of gutter. Choose a length of 0.4–1.5 m. The inlet replaces a section of the surface with a frame, recessed sump and grate. Walking queries bridge the gaps between bars. A crossing needs a sidewalk or at least 0.2 m of shoulder on its side. Allow an extra 0.42 m of transition at each end of the 0.7–4 m opening. Both lists accept up to 32 entries. Leave the openings and transitions inside the road ends. Read the resulting stations on `plan.streetDetails`.
+
+### Sidewalks
+
+Set `sidewalk` on a street to `'left'`, `'right'` or `'both'`. The default is `'none'`. On each selected side the paving takes the place of the shoulder. Choose a `sidewalkWidth` of 1–4 m (default 1.6 m) and a `sidewalkPattern` of `'bond'` (200 × 100 mm) or `'slabs'` (600 × 600 mm). The rows follow the street, fall 2% outwards and meet the tactile panel at a dropped kerb. Walking queries span the recessed joints.
+
+```js
+const lane = buildStructure('road', [{x:0,z:0},{x:8,z:0}], {
+  profile:'street', sidewalk:'left', sidewalkWidth:1.8,
+  sidewalkPattern:'slabs', crossings:[{side:'left', at:4, width:1.5}]
+}, x => .04 * x)
+```
+
+Read `plan.sidewalks` for the tile dimensions, counts and member IDs. `plan.road.leftExtent` and `rightExtent` measure from the crown. Their sum gives `overallWidth`. Use the signed offsets in `sidewalkBounds.left` and `sidewalkBounds.right` for placement. `safetyWidth` reserves the larger extent on both sides for bend checks. [Roadside drains](#channel-drains) follow the selected outer edge. `approachTo('road', socket, run)` preserves the paved side in world space even when the new run approaches against the original direction.
 
 ## Roundabouts
 
@@ -164,6 +177,10 @@ The shell is dry geometry. The host can render the water polygon from `waterline
 - `source` accepts `'none'`, `'jet'`, `'tap'` or `'wall'`. A wall needs at least 1.26 m of straight back edge. Its outlet and the tap point down into the basin. Use the connector position, direction and bore diameter to attach a stream.
 - `entry: true` adds stone steps against a straight side and an `entry` connector. The front rim remains continuous. Use `stone: 'limestone'`, `'sandstone'` or `'slate'`.
 
+For a [stone trough](https://maxliebscher.github.io/KonstruktJS/?kind=basin&preset=trough), try `{shape:'capsule', width:1.35, source:'tap', tapAt:'end', timberCoping:true, courseHeight:.11, slotDrain:true, fill:0}`. Move the tap to `'start'` or `'side'` (default). `courseHeight` sets the target maximum course height in metres (0.085–0.45). Timber caps replace selected stones.
+
+The slot drain cuts through the finished floor. Read `plan.basin.drain` for its ends, width, depth, slot count, clear slot width and bar IDs. The walk surface runs across the grate. Water volume is measured above that surface. The host sets fill and discharge. A centre jet would cover the drain, so choose one fitting.
+
 ## Twin-track driveways
 
 ```js
@@ -214,7 +231,20 @@ const hill = buildStructure('roadJunction', [{x:-4,z:0},{x:4,z:0}], {
 const [downhill, uphill, spur] = hill.plan.connectors
 ```
 - Use `plan.junction.center`, `branchOrigin` and `branchCrown` to follow the path across the street crown, edge and first full branch section. `createSnapIndex` uses both axes independently. The walk polygons use the same cuts as the mesh. Keep the junction footprint clear of other road meshes.
-- The two input points can face any direction. This construction supports a single perpendicular arm. Plan curves and changes in grade as separate approach runs.
+- The two input points can face any direction. Plan curves and changes in grade as separate approach runs.
+
+### Crossroads
+
+Set `arms:4` for a second opening across the main street. The two side arms share a line through the centre, even on a skew crossing. One continuous crown carries both. `side` chooses the first branch. The sockets are `start`, `end`, `branch` and `opposite`. Extend them with the same loop as above.
+
+```js
+const junction = buildStructure('roadJunction', [{x:-4.8,z:0},{x:4.8,z:0}], {
+  arms:4, branchAngle:65, grade:.065, branchLength:4.5, branchProfile:'country'
+}, x => .065 * x)
+const [first, second] = junction.plan.junction.branches
+```
+
+Each branch reports its own `origin`, `crown`, `transition`, angle and side. Snapping and placement use both axes. With the default `arms:3` the original single branch and its three connectors are unchanged.
 
 ## Vaults and sluices
 
@@ -238,6 +268,19 @@ console.log(above.role, below.role, gate.headroom) // deck, channel-floor, 0.4 m
 ```
 
 The floor query follows the facets of the arch, the solid piers and the lower edge of the shutter. A closed gate leaves zero headroom. The example uses a constant water level for the point probe. The host owns the water surface, current and bank profile. For a dry barrel vault use `mode:'passage'` and omit the gate controls.
+Use `gateLifts:[.12,.48]` to set the two shutters separately at build time or `gateLift` to move both together. The maximum stroke is the smaller of 0.6 m and `springHeight - gateHeight - .08`. Each gate reports its `maxLift`, `clearWidth`, moving `partIds` and current `blockingPlane`.
+
+```js
+// Continue the span example with createMotionRig imported from 'konstruktjs'.
+const shutters = createMotionRig(span)
+scene.add(shutters.group)
+shutters.set({'gate-0':0, 'gate-1':.55})
+walk.replace('sluice', shutters.describe())
+console.log(walk.sample((a.x+b.x)/2, (a.z+b.z)/2, p.y).headroom) // 0
+```
+
+[Move the shutters](placement.md#moving-parts) from the game clock. Update the floor query when the new pose matters to gameplay. The studio illustrates changing water levels. Your host supplies the water model.
+
 ## Box culverts
 
 Use a `culvert` for a narrow channel under a road. The two endpoints describe the **road** in the local XZ plane. With zero skew the stream runs across the road. A positive `skew` moves the right-hand portal towards the end of the road. The measured clear span is perpendicular to the stream, even on a diagonal.
@@ -405,6 +448,8 @@ On a [dressed-stone arch](stone-bridge.md), `plan.arch.soffit` supplies an indep
 
 With [host paving](stone-bridge.md#under-an-existing-road), `add` registers just the bridge clearance and returns empty vertex and index buffers. Add the road separately, in either order. The bridge and road can then be removed independently.
 
+`replace(id, planOrPlacement)` swaps a registered floor and its overhead clearance together. It returns fresh triangle buffers like `add`. An unknown ID or invalid replacement leaves the current entry intact. For a transformed rig, pass the updated world matrix to `describe` first.
+
 Omit the third coordinate for a top-down spawn. During movement pass the current foot elevation. This lets a character pass below a bridge without snapping to its deck. `stepHeight` limits upward reach. A height field steeper than that reach or a ceiling too low for the character sets `blocked`. For swimmers the occupied height rises with the water column. Respect `blocked` before moving.
 
 | Result | Meaning |
@@ -417,6 +462,24 @@ Omit the third coordinate for a top-down spawn. During movement pass the current
 The probe uses explicit deck, stair, landing, ramp, slab, balance beam, stepping stone, stump, coping, pool floor, ledge and sand surfaces. It spans small drainage joints between bridge boards and preserves open water between separate stepping stones. A ladder, table, planting bed or abstract clearance zone cannot become a walking floor. For an excavated pool, supply the cut ground and its water mask in the same frame.
 
 This is a vertical point query. The host still controls lateral sweeps, body radius, gravity, jumping, fall distance, buoyancy and navigation. Use [member boxes](placement.md) for a broad phase or snapshot a static structure with `createTerrainMesh(model.group)` for a triangle collider. Keep walls, handrails and roofs out of the list of walkable floors.
+
+## Radial courtyards
+
+For `plaza` with `shape:'parterre'`, the two points locate the centre and orient the first path. `width` gives the diameter. Choose 3–8 `sectors` and set `pedestal:false` to keep the centre open. The planting beds are cut out of the paving. Read each `plan.plaza.beds[i].outline` to supply soil or planting in your scene.
+
+```js
+import { approachTo, buildStructure } from 'konstruktjs'
+
+const slope = (x,z) => .04*x - .02*z
+const court = buildStructure('plaza', [{x:-2,z:0},{x:2,z:0}], {
+  shape:'parterre', width:5.4, sectors:6, pedestal:false
+}, slope)
+const socket = court.plan.connectors.find(c => c.id === 'radial-0')
+const run = approachTo('paving', socket, 3.8)
+const path = buildStructure(run.kind, run.points, run.options, slope)
+```
+
+Each spoke ends at a straight cut. The approach ends at that cut with the same width, centre elevation and transverse slope. A fitted `paving` run uses two points and accepts `startY`, `endY` and `crossSlope` in rise per metre. Leave one end free to survey it. A fitted run may be as narrow as 0.22 m. Ordinary terrain-following paving keeps its 0.45 m minimum. A fixed end buried in the terrain or a longitudinal grade above 0.5 raises a `RangeError`.
 
 ## Stone paths and rills
 

@@ -9,11 +9,18 @@ const vector = p => new Vector3(p.x,p.y,p.z)
 
 // Boxes deliberately follow the local member bounds. A game can cheaply discard
 // trim and fasteners by role, or use its own exact collision below this broad phase.
-export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) {
+export function describePlacement(plan, matrix, include) {
+  return describePose(plan, matrix, include)
+}
+
+// Apply each fitted part's absolute displacement in model space, before
+// the plot transform. Its original box stays oriented with the member.
+export function describePose(plan, matrix=new Matrix4(), include=()=>true, displacements) {
   const m=checkMatrix(matrix)
   const at=p=>point(vector(p).applyMatrix4(m))
   const direction=p=>point(vector(p).transformDirection(m))
   const slot=s=>({...s,position:at(s.position),direction:direction(s.direction),...(s.road?{road:{...s.road}}:{}),
+    ...(s.paving?{paving:{...s.paving}}:{}),
     ...(s.driveway?{driveway:{...s.driveway}}:{}),...(s.timberBridge?{timberBridge:{...s.timberBridge}}:{})})
   const poly=s=>({...s,points:s.points.map(at)})
   const mapped=(source,keys)=>Object.fromEntries(keys.map(k=>[k,at(source[k])]))
@@ -56,7 +63,7 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     return {...v,...levels(v),xAxis:direction(v.xAxis),zAxis:direction(v.zAxis),
       cover:v.cover.map(poly),soffit:v.soffit.map(face=>face.map(at)),
       passages:v.passages.map(p=>({...p,...levels(p),portals:p.portals.map(at),portalStations:[...p.portalStations]})),
-      gates:v.gates.map(g=>({...g,planks:[...g.planks],blockingPlane:g.blockingPlane.map(at),
+      gates:v.gates.map(g=>({...g,planks:[...g.planks],partIds:[...g.partIds],blockingPlane:g.blockingPlane.map(at),
         bottomY:level(g.blockingPlane[0],g.bottomY),topY:level(g.blockingPlane[0],g.topY)}))}
   }
   const shelter=s=>{
@@ -76,10 +83,30 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
   const greenhouse=g=>{
     const sections=g.sections.map(s=>({...s,...mapped(s,['leftGround','rightGround','eaveLeft','eaveRight','crown']),
       profile:s.profile.map(p=>({...p,point:at(p.point)}))}))
-    const door=g.door&&{...g.door,...mapped(g.door,['threshold','leftJamb','rightJamb','topLeft','topRight'])}
-    return {...g,sections,door,floor:g.floor.map(at),floorY:at({...g.floor[0],y:g.floorY}).y,
-      eaveY:sections[0].eaveLeft.y,crownY:sections[0].crown.y,
-      vents:g.vents.map(v=>({...v,from:at(v.from),to:at(v.to),corners:v.corners.map(at)}))}
+    const bounds=b=>{
+      const box=new Box3(vector(b.min),vector(b.max)).applyMatrix4(m)
+      return {min:point(box.min),max:point(box.max)}
+    }
+    const boxes=b=>({...b,bounds:bounds(b.bounds),colliderBounds:bounds(b.colliderBounds)})
+    const hinge=h=>{
+      const sockets=h.sockets.map(s=>({...s,pivot:at(s.pivot),axis:direction(s.axis)}))
+      const common={partIds:[...h.partIds],sockets}
+      if(!h.pivot)return common
+      const c=h.clearance
+      return {...common,pivot:at(h.pivot),axis:direction(h.axis),
+        corners:h.corners.map(at),restCorners:h.restCorners.map(at),
+        glazingCorners:h.glazingCorners.map(at),restGlazingCorners:h.restGlazingCorners.map(at),
+        obstruction:h.obstruction&&boxes(h.obstruction),
+        clearance:{...boxes(c),
+          ...(c.aperture?{aperture:{...c.aperture}}:{}),
+          ...(c.swingPath?{sweptBounds:bounds(c.sweptBounds),swingPath:c.swingPath.map(at)}:{})}}
+    }
+    const d=g.door
+    const door=d&&{...d,...mapped(d,['threshold','leftJamb','rightJamb','topLeft','topRight']),
+      clearOpening:d.clearOpening.map(at),...hinge(d)}
+    return {...g,sections,door,floor:g.floor.map(at),floorSections:g.floorSections.map(poly),
+      floorY:at({...g.floor[0],y:g.floorY}).y,eaveY:sections[0].eaveLeft.y,crownY:sections[0].crown.y,
+      vents:g.vents.map(v=>({...v,from:at(v.from),to:at(v.to),fixedPartIds:[...v.fixedPartIds],...hinge(v)}))}
   }
   const bridge=t=>{
     const sections=t.sections.map(s=>({...s,...mapped(s,['center','left','right']),across:direction(s.across),
@@ -128,8 +155,11 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     const center=box.getCenter(new Vector3()),size=box.getSize(new Vector3())
     // Flat end-grain decals and guide membranes do not enclose a volume.
     if(Math.min(size.x,size.y,size.z)<1e-6)continue
-    const transform=m.clone().multiply(new Matrix4().makeTranslation(center)).scale(size)
-    colliders.push({id:p.id,role:p.role,material:p.material,matrix:transform,center:at(center),size:point(size)})
+    const local=displacements?.get(p.id), transform=m.clone()
+    if(local)transform.multiply(local)
+    transform.multiply(new Matrix4().makeTranslation(center)).scale(size)
+    colliders.push({id:p.id,role:p.role,material:p.material,matrix:transform,
+      center:point(center.setFromMatrixPosition(transform)),size:point(size)})
   }
   const openings=apertures(plan,m)
   for(const gate of plan.gates??[]){
@@ -161,6 +191,8 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     ...(plan.arch ? {arch:arch(plan.arch)} : {}),
     ...(plan.junction ? {junction:{...plan.junction,center:at(plan.junction.center),
       branchTransition:at(plan.junction.branchTransition),
+      ...(plan.junction.branches?{branches:plan.junction.branches.map(b=>({...b,
+        ...mapped(b,['origin','crown','transition'])}))}:{}),
       sections:plan.junction.sections.map(s=>({...s,center:at(s.center),across:direction(s.across)})),
       branchOrigin:at(plan.junction.branchOrigin),branchCrown:at(plan.junction.branchCrown)}} : {}),
     ...(plan.drain ? {drain:channel(plan.drain)} : {}),
@@ -184,13 +216,16 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
         soilY:c.soilY==null?null:level(c.outline[0],c.soilY)})),
       inside:plan.bond.inside.map(at),topY:level(plan.bond.origin,plan.bond.topY),rimY:level(plan.bond.origin,plan.bond.rimY),
       courses:plan.bond.courses.map(c=>({...c,bottomY:level(plan.bond.origin,c.bottomY),topY:level(plan.bond.origin,c.topY)}))}} : {}),
-    ...(plan.plaza ? {plaza:{...plan.plaza,center:at(plan.plaza.center),outline:plan.plaza.outline.map(at),hole:plan.plaza.hole.map(at)}} : {}),
+    ...(plan.plaza ? {plaza:{...plan.plaza,center:at(plan.plaza.center),outline:plan.plaza.outline.map(at),hole:plan.plaza.hole.map(at),
+      ...(plan.plaza.beds?{beds:plan.plaza.beds.map(b=>({...b,outline:b.outline.map(at)}))}:{})}} : {}),
     ...(plan.playFrame ? {playFrame:playFrame(plan.playFrame)} : {}),
     ...(plan.shelter ? {shelter:shelter(plan.shelter)} : {}),
     ...(plan.greenhouse ? {greenhouse:greenhouse(plan.greenhouse)} : {}),
     ...(plan.timberBridge ? {timberBridge:bridge(plan.timberBridge)} : {}),
     ...(plan.basin ? {basin:{...plan.basin,center:at(plan.basin.center),up:direction({x:0,y:1,z:0}),
-      outline:plan.basin.outline.map(at),holes:plan.basin.holes.map(h=>h.map(at))}} : {}),
+      outline:plan.basin.outline.map(at),holes:plan.basin.holes.map(h=>h.map(at)),
+      ...(plan.basin.drain?{drain:{...plan.basin.drain,...mapped(plan.basin.drain,['from','to']),
+        barIds:[...plan.basin.drain.barIds]}}:{})}} : {}),
     ...(plan.streetDetails ? {streetDetails:{up:direction({x:0,y:1,z:0}),
       inlets:plan.streetDetails.inlets.map(s=>({...s,bottom:s.bottom.map(q=>q.map(at))})),
       crossings:plan.streetDetails.crossings.map(s=>({...s}))}} : {}),
@@ -201,7 +236,11 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     ...(plan.culvert ? {culvert:{...channel(plan.culvert),deckLine:plan.culvert.deckLine.map(at),
       deckPanels:plan.culvert.deckPanels.map(poly),soffit:plan.culvert.soffit.map(face=>face.map(at)),
       cover:plan.culvert.cover.map(poly)}} : {}),
-    ...(plan.road ? {road:{...plan.road,sections:plan.road.sections.map(s=>({
+    ...(plan.sidewalks ? {sidewalks:plan.sidewalks.map(s=>({...s}))} : {}),
+    ...(plan.road ? {road:{...plan.road,up:direction({x:0,y:1,z:0}),
+      ...(plan.road.sidewalkBounds?{sidewalkSides:{...plan.road.sidewalkSides},sidewalkBounds:{
+        left:{...plan.road.sidewalkBounds.left},right:{...plan.road.sidewalkBounds.right}}}:{}),
+      sections:plan.road.sections.map(s=>({
       station:s.station,center:at(s.center),across:direction(s.across)
     }))}} : {}),
     matrix:m,colliders,openings,waterline:(plan.waterline??[]).map(at),
@@ -325,18 +364,35 @@ export function spanBetween(kind, start, end, options={}) {
 
 export function approachTo(kind, slot, run, options={}) {
   const b=socket(slot)
-  const ranges={ladder:[.37,.68,1.45],climbingNet:[.62,1.32,3.5],slide:[.46,.76,1.45],shoreRamp:[.8,3,3],road:[.8,8,8]}
-  if(!Object.hasOwn(ranges,kind))throw new RangeError('Choose a ladder, climbing net, slide, road or shore ramp.')
-  const [lo,hi]=kind==='road'?[.5,100]:axisLimits(kind)
+  const ranges={ladder:[.37,.68,1.45],climbingNet:[.62,1.32,3.5],slide:[.46,.76,1.45],shoreRamp:[.8,3,3],road:[.8,8,8],paving:[.22,6,6]}
+  if(!Object.hasOwn(ranges,kind))throw new RangeError('Choose a ladder, climbing net, slide, road, paving or shore ramp.')
+  const [lo,hi]=kind==='road'||kind==='paving'?[.5,100]:axisLimits(kind)
   if(!Number.isFinite(run)||run<lo||run>hi)throw new RangeError('Choose a horizontal run from '+lo+' to '+hi+' m.')
   const [min,target,max]=ranges[kind],width=options.width??Math.max(min,Math.min(slot.width,target))
   if(!Number.isFinite(width)||width<min||width>max||width>slot.width+1e-9)throw new RangeError('The approach is wider than its socket or outside its working range.')
   const a={x:b.x+slot.direction.x*run,z:b.z+slot.direction.z*run}
+  if(kind==='paving'){
+    const crossSlope=-(slot.paving?.crossSlope??0)
+    if(!Number.isFinite(crossSlope)||options.crossSlope!==undefined&&options.crossSlope!==crossSlope)
+      throw new RangeError('Keep the paving cross slope of its socket.')
+    return {kind,points:[a,b],options:{rows:Math.min(3,Math.max(1,Math.floor(width/.26))),
+      ...options,width,endY:slot.position.y,crossSlope}}
+  }
   if(kind==='road'){
     const crossfall=slot.road?.crossfall??0
     if(options.profile==='bridge'||(options.crossfall!==undefined&&options.crossfall!==crossfall))
       throw new RangeError('A road approach needs a ground profile with the same crossfall as its socket.')
-    return {kind,points:[a,b],options:{...slot.road,...options,width,endY:slot.position.y,crossfall}}
+    // An approach always ends at its socket. If it joins the far end of
+    // an existing run, positive and negative cross-section offsets swap.
+    const profile={...slot.road}
+    if(slot.id==='end'&&['left','right'].includes(profile.sidewalk))
+      profile.sidewalk=profile.sidewalk==='left'?'right':'left'
+    if(options.profile&&options.profile!=='street'){
+      delete profile.sidewalk
+      delete profile.sidewalkWidth
+      delete profile.sidewalkPattern
+    }
+    return {kind,points:[a,b],options:{...profile,...options,width,endY:slot.position.y,crossfall}}
   }
   return {kind,points:[a,b],options:{...options,width,endY:slot.position.y}}
 }
