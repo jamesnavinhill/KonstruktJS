@@ -1,5 +1,5 @@
 import { Box3, Matrix4, Raycaster, Vector3 } from 'three'
-import { buildStructure } from '../src/index.js'
+import { approachTo, buildStructure } from '../src/index.js'
 import { catalog, example, terrain } from '../demo/catalog.js'
 import { presets } from '../demo/presets.js'
 import { buildStudy, studies } from '../demo/fit-cases.js'
@@ -139,6 +139,35 @@ for(const {kind} of catalog)if(wants(kind)){
       }finally{m.dispose()}
     }
   }
+}
+if(wants('road'))for(const detail of ['full','low'])for(const profile of ['street','country','path']){
+  const design=example('road')
+  const grade=(x,z)=>.075*x-.02*z
+  const lane=buildStructure('road',design.points,{detail,profile,crossfall:.037,shoulderWidth:.43},grade)
+  const models=[lane]
+  try{
+    for(const slot of lane.plan.connectors){
+      const r=approachTo('road',slot,2.4,{detail})
+      models.push(buildStructure(r.kind,r.points,r.options,grade))
+    }
+    check(['road','extension',profile,detail].join('/'),models)
+  }finally{for(const m of models)m.dispose()}
+}
+if(wants('boardwalk'))for(const detail of ['full','low']){
+  const points=[0,7].map(s=>({x:4+Math.cos(.57)*s,z:-6+Math.sin(.57)*s}))
+  for(const [width,deckRise] of [[.8,.8],[1.75,1.75],[3.2,2.4]]){
+    const pier=buildStructure('boardwalk',points,{width,deckRise,detail,railing:'none'},(x,z)=>.11*x-.065*z)
+    try{check(['boardwalk','slope',width,detail].join('/'),[pier])}finally{pier.dispose()}
+  }
+}
+if(wants('shoreRamp'))for(const detail of ['full','low']){
+  const site={heightAt:x=>x<=-3.5?0:-.9,waterAt:-.15}
+  const pier=buildStructure('boardwalk',[{x:0,z:0},{x:7,z:0}],{width:1.75,railing:'both'},site)
+  const r=approachTo('shoreRamp',pier.plan.connectors[0],4,{detail})
+  const ramp=buildStructure(r.kind,r.points,r.options,site)
+  try{check('shoreRamp/pier/'+detail,[pier,ramp])}finally{pier.dispose();ramp.dispose()}
+  const level=buildStructure('shoreRamp',r.points,{detail,startY:.38,endY:.38})
+  try{check('shoreRamp/level/'+detail,[level])}finally{level.dispose()}
 }
 if(wants('gorge')){
   const gorge=crossing([],0)

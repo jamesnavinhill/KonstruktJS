@@ -69,6 +69,47 @@ console.log(crossing.plan.arch.soffit, crossing.plan.connectors)
   full detail. The courses follow the opening and animate with the bridge.
   Low detail keeps the same footings, road profile and soffit samples.
   Both versions use a single stone batch.
-  Existing road geometry and the cutout through the banks belong to the host.
+  Supply the road yourself or use the bridge recipe below. The cutout through the banks belongs to the host.
   Set vertical earth faces back from the inward stone faces to avoid flicker.
   The canal scene uses a 22 mm setback and extends water into that recess.
+
+### Moving above and below the road
+
+`plan.arch.deckPanels` gives the full-width top quads for an unpaved bridge. Use them as the road surface if your mesh follows the surveyed profile. A custom road can supply its own walk polygons instead. Give the walk query the actual riverbed elevation, even when the construction survey used the road datum.
+
+```js
+import { createWalkSurface } from 'konstruktjs'
+
+const walk = createWalkSurface({ heightAt: () => -4.9, waterAt: -4.27 })
+walk.add('arch', crossing.plan)  // ceiling and abutments only
+walk.add('road', { surfaces: crossing.plan.arch.deckPanels })
+walk.sample(0, 0).id                  // 'road'
+walk.sample(0, 0, -4.9).headroom     // 2.351 m at the crown
+walk.sample(1.7, 0, -4.9).blocked    // true near the spring
+```
+
+### Generate the road
+
+The [canal study](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=canal&setting=Road&survey=1) places a separate 80 mm wearing course on the unpaved bridge. Use this recipe in place of your own paving. Register the resulting road once, leaving the underlying arch as a separate clearance query.
+
+```js
+import { approachTo, roadOnBridge } from 'konstruktjs'
+
+const channel = createWalkSurface({ heightAt: () => -4.9, waterAt: -4.27 })
+channel.add('arch', crossing.plan)
+const recipe = roadOnBridge(crossing.plan)
+const wearing = buildStructure(recipe.kind, recipe.points, recipe.options)
+scene.add(wearing.group)
+channel.add('road', wearing.plan)
+
+for (const socket of crossing.plan.connectors) {
+  const approach = approachTo('road', socket, 3, {
+    profile: 'street', startY: socket.position.y, gutterWidth: .25
+  })
+  const street = buildStructure(approach.kind, approach.points, approach.options, () => .016)
+  scene.add(street.group)
+  channel.add(socket.id, street.plan)
+}
+```
+
+`roadOnBridge(plan, {detail, seed})` copies the measured sections in the survey frame. The bridge controls width and height at every station, including the crown. A paved or timber bridge rejects this extra layer. A road approach uses the connector width and elevation with a level cross section so the whole lane meets the deck. The kerbs and gutters lie outside that width. See [road profiles](terrain.md#roads-and-paths).

@@ -1,4 +1,5 @@
 import { build as crossings } from './crossings/index.js'
+import { buildShoreRamp } from './crossings/shore-ramp.js'
 import { build as wildwood } from './wildwood/index.js'
 import { build as stonecraft } from './stonecraft/index.js'
 import { bedEdge } from './workshop/yard.js'
@@ -13,6 +14,7 @@ import { axes, build as workshop } from './workshop/index.js'
 import { build as timber } from './timber/index.js'
 import { build as fences } from './fences/index.js'
 import { build as paths } from './paths/index.js'
+import { buildRoad } from './paths/road.js'
 import { build as stone } from './stone/index.js'
 import { readSite } from './terrain/site.js'
 
@@ -29,9 +31,11 @@ for (const [factory, names] of [
   [stonecraft, ['arcade','vineyardWall','balustrade','terraceRail','dryStone','gabion','boulders','polygonal','courtWall']],
   [wildwood, ['deadHedge','wattle','hurdle','livingWillow','fascine']],
   [crossings, ['archBridge','suspensionBridge','steppingLogs','ropeRail']],
+  [buildShoreRamp, ['shoreRamp']],
   [timber, ['pergola','trellis','boardwalk','stairs']],
   [stone, ['wall','paving','stoneStairs','platform','ramp','hillside']],
   [paths, ['stepping','edging']],
+  [buildRoad, ['road']],
   [fences, ['worm','stake','post-rail','skigard','hybrid','chestnut','palisade',
     'picket','pointed','privacy','ranch','rope','cross','horizontal','hedge']]
 ]) for (const name of names) factories.set(name, factory)

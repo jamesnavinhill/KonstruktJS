@@ -147,6 +147,7 @@ The optional finish set creates its textures lazily from seeded grain, end-grain
 | `pergola` | `width: 2.2`, `height: 2.5` clear, `bay: 2.6`, roof `spacing: 0.70`, `braces: 'all'`, `trellis: 'left'`, `plinth: 'left'`, `trellisHeight: 1`, `lattice: 0.30`, `plinthHeight: 0.5`. For [existing post sockets](vines.md#measured-layouts) set `supportWidth` and `postWidth`. |
 | `trellis` | `bay: 2.4`, `trellisHeight: 1.35`, `lattice: 0.3`, `plinthHeight: 0.5`. Use `plinth: 'none'` to remove the base. |
 | `boardwalk` | `width: 1.6`, `deckRise: 0.85`, `plankWidth: 0.16`, `plankGap: 0.012`, `pattern: 'across'` or `'along'`. For [wet or rocky sites](terrain.md) use `freeboard: 0.45`, `maxGrade: 0.14` and `headroom: 1.9`. |
+| `shoreRamp` | [Connect a dry bank to a deck](terrain.md#from-bank-to-boardwalk). Two centres 1–12 m apart, `width: 1.6` (0.8–3 m), optional absolute `startY` and `endY`, `maxGrade: 0.2`, `railing: 'both'`, `railingHeight: 0.94`. |
 | `stairs` | `width: 1.4`, `targetRiser: 0.17`. The signed `rise` is **added to the endpoint terrain difference**. It defaults to 1.8 on nearly flat sites and 0 when the absolute elevation change reaches 0.3. |
 
 The pergola keeps the roof level while changing post lengths. Every frame station receives a transverse roof slat. Use `braces` with `all`, `alternate`, `ends` or `none`. The trellis and plinth sides are independent. Frame widths run from 1.8 to 5 m, clear heights from 2.2 to 3.4 m and target bays from 1.6 to 3.2 m.
@@ -159,6 +160,7 @@ For stairs and decks, choose `railing` from `both`, `left`, `right` or `none`, a
 | --- | --- |
 | `wall` | `width` 0.16–1.2, `height` 0.35–4, `courseHeight` 0.1–0.4, `blockLength` 0.3–1.2, `coping` boolean. Set `openingWidth` above zero to request a central round arch. The [parapet profile](measured.md#roadside-parapet) follows the grade between capped piers. |
 | `paving` | `width: 1.65`, `slabLength: 0.62`, `rows: 3`, `gap: 0.014`. Each slab follows a local terrain fit. |
+| `road` | [Street, country lane or gravel path](terrain.md#roads-and-paths). The `width` measures the carriageway. Set `crossfall`, `shoulderWidth`, `maxGrade` and optional end heights. Streets also have `gutterWidth`, `kerbHeight` and `blockLength`. [Fit a bridge deck](stone-bridge.md#generate-the-road) using `roadOnBridge`. |
 | `stepping` | `width: 1.02`, `spacing: 1.05`, `height: 0.065`, `scatter: 0.42`, `sizeVariation: 0.38`. The last two controls run from 0 to 1. |
 | `edging` | `width: 0.08`, `blockLength: 0.34`, total `height: 0.16`, `gap: 0.012`. The buried portion is included. |
 | `stoneStairs` | `width: 1.8`, signed total `rise` −6 to 6, `steps` 2–40. Use `endY` alone to fit an ascending approach to a bridge socket. With neither option, the planner follows an endpoint difference of at least 0.24 m or uses a short visible flight up to 1.25 m. |
@@ -206,7 +208,7 @@ const fence = buildStructure('picket', [{x:0,z:0},{x:10,z:0}], {
 
 ## Connect structures
 
-Use `spanBetween(kind, start, end, options?)` to fit a bridge between two aligned sockets. Use `approachTo(kind, slot, run, options?)` to fit a ladder, climbing net or slide to one of them. Both return a reusable `{ kind, points, options }` recipe in the local frame. [Assembly example and dimension limits](workshop.md#play)
+Use [`createSnapIndex()`](placement.md#snap-to-a-survey) to pick an attachment or a level crossing. Use `spanBetween(kind, start, end, options?)` to fit a bridge between two aligned sockets. Use `approachTo(kind, slot, run, options?)` to fit a [road](stone-bridge.md#generate-the-road), [shore ramp](terrain.md#from-bank-to-boardwalk), ladder, climbing net or slide to one of them. Both fitting helpers return a reusable `{ kind, points, options }` recipe in the local frame. [Assembly example and dimension limits](workshop.md#play)
 
 Call `createGateRig(model)` on a single or double `yardFence`, `estateFence` or `gardenPortal` gate, or a [measured post-and-rail gate](measured.md#moving-the-leaf), to drive the hinges without rebuilding. [Gate controls and ownership](yardFence.md)
 

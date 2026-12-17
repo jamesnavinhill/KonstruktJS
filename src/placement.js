@@ -13,7 +13,7 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
   const m=checkMatrix(matrix)
   const at=p=>point(vector(p).applyMatrix4(m))
   const direction=p=>point(vector(p).transformDirection(m))
-  const slot=s=>({...s,position:at(s.position),direction:direction(s.direction)})
+  const slot=s=>({...s,position:at(s.position),direction:direction(s.direction),...(s.road?{road:{...s.road}}:{})})
   const poly=s=>({...s,points:s.points.map(at)})
   const endPlane=e=>{
     if(!e)return null
@@ -26,6 +26,7 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     const middle=a.clearOutline[(a.clearOutline.length-1)>>1]
     return {...a,clearOutline:a.clearOutline.map(at),springStart,springEnd,
       ...(a.deckLine?{deckLine:a.deckLine.map(at)}:{}),
+      ...(a.deckPanels?{deckPanels:a.deckPanels.map(poly)}:{}),
       soffit:a.soffit?.map(face=>face.map(at)),springYStart:springStart.y,springYEnd:springEnd.y,
       springY:(springStart.y+springEnd.y)/2,crownY:at({...middle,y:a.crownY}).y,
       deckCrownY:at({...middle,y:a.deckCrownY}).y}
@@ -79,6 +80,9 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     ...(plan.kind==='wall' && plan.piers ? {piers:plan.piers.map(p=>({...p,position:at(p.position),
       topY:at({...p.position,y:p.topY}).y}))} : {}),
     ...(plan.arch ? {arch:arch(plan.arch)} : {}),
+    ...(plan.road ? {road:{...plan.road,sections:plan.road.sections.map(s=>({
+      station:s.station,center:at(s.center),across:direction(s.across)
+    }))}} : {}),
     matrix:m,colliders,openings,waterline:(plan.waterline??[]).map(at),
     connectors:(plan.connectors??[]).map(slot),
     fasteners:(plan.fasteners??[]).map(s=>s.mountPoint?{...slot(s),mountPoint:at(s.mountPoint)}:slot(s)),
@@ -192,12 +196,18 @@ export function spanBetween(kind, start, end, options={}) {
 
 export function approachTo(kind, slot, run, options={}) {
   const b=socket(slot)
-  const ranges={ladder:[.37,.68,1.45],climbingNet:[.62,1.32,3.5],slide:[.46,.76,1.45]}
-  if(!Object.hasOwn(ranges,kind))throw new RangeError('Choose a ladder, climbing net or slide.')
-  const [lo,hi]=axisLimits(kind)
+  const ranges={ladder:[.37,.68,1.45],climbingNet:[.62,1.32,3.5],slide:[.46,.76,1.45],shoreRamp:[.8,3,3],road:[.8,8,8]}
+  if(!Object.hasOwn(ranges,kind))throw new RangeError('Choose a ladder, climbing net, slide, road or shore ramp.')
+  const [lo,hi]=kind==='road'?[.5,100]:axisLimits(kind)
   if(!Number.isFinite(run)||run<lo||run>hi)throw new RangeError('Choose a horizontal run from '+lo+' to '+hi+' m.')
-  const [min,target,max]=ranges[kind],width=options.width??Math.min(slot.width,target)
-  if(!Number.isFinite(width)||width<min||width>Math.min(max,slot.width))throw new RangeError('The approach is wider than its socket or outside its working range.')
+  const [min,target,max]=ranges[kind],width=options.width??Math.max(min,Math.min(slot.width,target))
+  if(!Number.isFinite(width)||width<min||width>max||width>slot.width+1e-9)throw new RangeError('The approach is wider than its socket or outside its working range.')
   const a={x:b.x+slot.direction.x*run,z:b.z+slot.direction.z*run}
+  if(kind==='road'){
+    const crossfall=slot.road?.crossfall??0
+    if(options.profile==='bridge'||(options.crossfall!==undefined&&options.crossfall!==crossfall))
+      throw new RangeError('A road approach needs a ground profile with the same crossfall as its socket.')
+    return {kind,points:[a,b],options:{...slot.road,...options,width,endY:slot.position.y,crossfall}}
+  }
   return {kind,points:[a,b],options:{...options,width,endY:slot.position.y}}
 }

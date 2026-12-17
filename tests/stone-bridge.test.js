@@ -197,10 +197,21 @@ test('both canal banks stay behind the abutments and the water covers the recess
         assert.ok(crossing.water.geometry.parameters.width / 2 > bank.distance, 'visible shoreline gap')
       }
       if (layout === 'Road') {
+        const [arch,deck,...approaches]=crossing.models
+        assert.equal(deck.plan.road.profile,'bridge')
+        assert.equal(approaches.length,2)
         for (const z of [-edge, 0, edge]) {
           const ray = new Raycaster(new Vector3(.35, 1, z), new Vector3(0, -1, 0))
-          near(ray.intersectObjects(banks)[0].point.y, .09)
+          near(ray.intersectObject(deck.group)[0].point.y, .09)
+          assert.ok(!ray.intersectObjects(banks).length || ray.intersectObjects(banks)[0].point.y<.01)
           near(ray.intersectObject(group)[0].point.y, .01)
+          for(const [i,lane] of approaches.entries()) {
+            const s=arch.plan.connectors[i]
+            ray.ray.origin.x=s.position.x+s.direction.x*.003
+            near(ray.intersectObject(lane.group)[0].point.y,s.position.y)
+            ray.ray.origin.x=s.position.x-s.direction.x*.003
+            near(ray.intersectObject(deck.group)[0].point.y,s.position.y)
+          }
         }
       }
     } finally { crossing.dispose() }

@@ -52,6 +52,12 @@ rig.setAngles(72, 90)
 const [left, right] = rig.leaves
 console.log(left.hinge, left.tip, right.tip, rig.clearWidth)
 
+// Refresh the physics boxes when the gate moves.
+const pose = rig.describe()
+for (const { id, matrix } of pose.colliders) {
+  physics.setUnitBoxTransform(id, matrix)
+}
+
 // When the gate leaves the scene
 scene.remove(rig.group)
 rig.dispose()
@@ -59,6 +65,10 @@ fence.dispose()
 ```
 
 `setAngles(first, second = first)` accepts absolute angles up to ±105° on yard and estate fences, or ±90° inside a portal, even if the original gate was built open. It changes only the leaf transforms and pose data. Each leaf exposes `id`, `group`, `angle`, `hinge` and `tip`. For a collision segment, read the current `hinge` and `tip` in fence coordinates. Transform both by `rig.group.matrixWorld` for world coordinates after updating the world matrices. The tip record updates in place. Read `rig.clearWidth` for the projected gap at the current angles. The source plan retains the original pose.
+
+`rig.describe(matrix?, include?)` returns a fresh [placement snapshot](placement.md#picking-openings-and-collision). The opening, leaf tips and member boxes follow the current angles. The optional matrix maps survey coordinates into your world. Pass a part filter as the second argument to limit the boxes. For example, `rig.describe(undefined, part => !!part.parent)` selects parts with a parent. The boxes are conservative. Use the clear width and hinge-to-tip segments for finer checks. The `physics` adapter above belongs to the host.
+
+For a measured gate, the infill rectangle and `joinery.latch.position` move with the leaf. The keeper's `mountPoint`, bearing positions, joint survey and construction diagnostics stay on the original frame. Read `openings[0].clearWidth` for the live gap.
 
 The rig owns its geometry and borrows materials from the model. Remove the rig from the scene and dispose it before disposing the source model.
 

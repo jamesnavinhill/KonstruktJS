@@ -81,6 +81,43 @@ For an `InstancedMesh` raycast, use `row.ids[hit.instanceId]` for the plot ID. C
 
 Only applicable arrays have entries. These queries are for broad-phase selection, navigation and placement. A diagonal rail's box also contains empty space. Use the actual opening, tread polygons or your own collision mesh for precise movement. Geometry, controls and saved input recipes remain local. See [the playable example assembly](../demo/playground.js) for cross-module joins.
 
+For an animated gate, call [`rig.describe(matrix, include)`](yardFence.md#moving-a-gate-in-a-game) after changing the angles. A static `describePlacement` call always describes the original survey.
+
+## Snap to a survey
+
+`createSnapIndex` helps a host editor find attachment points without picking triangles or rebuilding a mesh on pointer movement. The input and result use one Y-up survey frame in metres.
+
+```js
+import { approachTo, buildStructure, createSnapIndex } from 'konstruktjs'
+
+const bank = { heightAt: x => x <= -3.5 ? 0 : -.9, waterAt: -.15 }
+const pier = buildStructure('boardwalk', [{x: 0, z: 0}, {x: 7, z: 0}],
+  { width: 1.75, railing: 'both' }, bank)
+const snap = createSnapIndex()
+snap.add('pier', pier.plan)
+const hit = snap.nearest({ x: .06, y: .30, z: .04 }, { types: ['connector'] })
+if (hit) {
+  const entry = approachTo('shoreRamp', hit.connector, 4)
+  const ramp = buildStructure(entry.kind, entry.points, entry.options, bank)
+  scene.add(pier.group, ramp.group)
+}
+```
+
+Add a plan, [placed survey](#one-survey-many-placements) or array of XYZ points under a unique string ID. The index takes a snapshot. Replace an edited source with `remove(id)` followed by `add(id, source)`, or empty the index with `clear()`. The next query rebuilds the search tree. A host can release the original meshes after registration.
+
+| Target | Source | Extra fields on a hit |
+| --- | --- | --- |
+| `connector` | Measured socket | `connector` with its width and outward direction |
+| `endpoint` | Free end of a surveyed line or masonry end plane | `end` (`start` or `end`) |
+| `crossing` | Intersection between two different sources | `otherId`, `segment`, `otherSegment` |
+| `segment` | Closest point on a surveyed line | Zero-based `segment` and fraction `t` along it |
+
+Within `radius` (0.25 m), the table gives the priority from highest to lowest. Use `types` to restrict the search or `exclude` to skip the source being dragged. A hit includes `type`, `id`, XYZ `position` and horizontal `distance`. A miss returns `null`.
+
+Pass the cursor height `y` to restrict results to its level. The default `heightTolerance` is 0.15 m. Without a height, a tie in horizontal distance favours the upper target. The index interpolates both elevations at a projected crossing and compares them with `crossingTolerance` (default 0.02 m). A path below a bridge stays separate even when viewed straight down.
+
+Roads supply measured centre sections. An unpaved arch supplies its deck line. Ordered deck quads supply board centres. For other curves, add a surveyed XYZ polyline explicitly. The index leaves unrelated sockets unconnected and never modifies a route.
+
 ## Measured connections
 
 A [single rail bay or gate](measured.md#one-fence-section) exposes its bearing centres and fittings through `describe(i).joinery`. [Masonry ends](masonry-joints.md) expose the transformed axis point, outward tangent and bearing elevation in `endPlanes`. A closed path has no free end planes. The [roadside parapet](measured.md#roadside-parapet) also returns `piers` and `crowns`. Use `supportAxes` and `clearWidth` for a [narrow pergola](vines.md#measured-layouts).

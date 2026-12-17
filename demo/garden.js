@@ -126,7 +126,7 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
   const {kind,options:o,points}=recipe
   const half=kind==='deadHedge'?o.width/2+.08:kind==='fascine'?o.diameter/2+.07:
     kind==='steppingLogs'?o.diameter/2+.25:kind==='wall'?o.width/2:kind==='pergola'?o.width/2:
-    plan.width?plan.width/2:typeof o.width==='number'?o.width/2:
+    plan.road?plan.road.overallWidth/2:plan.width?plan.width/2:typeof o.width==='number'?o.width/2:
     ['boardwalk','stairs','paving','stoneStairs','hedge','platform','ramp','hillside','stepping','edging'].includes(kind)?o.width/2:
     ['worm','stake','hybrid'].includes(kind)?.81:.15
   const edge=kind==='pergola'?.02:kind==='stepping'?.035:.12
@@ -161,15 +161,16 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
   }
   // A pool is a rectangle, even at the short ends. A capsule around its
   // centreline would leave two bare semicircles in the surrounding turf.
+  const centreline=plan.road?.sections.map(row=>row.center)??points
   const clearance=plan.rotunda?((x,z)=>Math.hypot(x-plan.rotunda.center.x,z-plan.rotunda.center.z)-plan.rotunda.outerRadius+half):plan.pool?((x,z)=>{
     const [a,b]=points,{length,width,copingWidth}=plan.pool
     const u=(b.x-a.x)/length,v=(b.z-a.z)/length
     const along=Math.abs((x-a.x)*u+(z-a.z)*v-length/2)-length/2
     const across=Math.abs((z-a.z)*u-(x-a.x)*v)-width/2
     return half+Math.max(along,across)-copingWidth
-  }):((x,z)=>alongPath(points,x,z))
+  }):((x,z)=>alongPath(centreline,x,z))
   const sample=()=>[cx+(rand()-.5)*(w-.055),cz+(rand()-.5)*(d-.055)]
-  const lowBorder=!!plan.arch||['rotunda','wattle','hurdle','deadHedge','livingWillow','fascine','steppingLogs','ropeRail','boulders','dryStone','polygonal','gabion','hedge','pool','poolCoping','bench','lounge','ladder','climbingNet','sandbox','balanceBeam','slide','table','raisedBed','planter','yardFence','rainBarrel','compostBin','courtWall','arcade','vineyardWall','gardenPortal','balustrade','estateFence','terraceRail','wireTrellis','bedEdge'].includes(kind)
+  const lowBorder=!!plan.road||!!plan.arch||['shoreRamp','rotunda','wattle','hurdle','deadHedge','livingWillow','fascine','steppingLogs','ropeRail','boulders','dryStone','polygonal','gabion','hedge','pool','poolCoping','bench','lounge','ladder','climbingNet','sandbox','balanceBeam','slide','table','raisedBed','planter','yardFence','rainBarrel','compostBin','courtWall','arcade','vineyardWall','gardenPortal','balustrade','estateFence','terraceRail','wireTrellis','bedEdge'].includes(kind)
   const patches=[]
   if(kind==='pergola'&&points.length===2&&points[0].z===0)for(const p of plan.parts.filter(p=>p.art==='pfosten'))patches.push([p.x,p.z+Math.sign(p.z)*.46])
   for(let i=0;i<65 && patches.length<15;i++) {

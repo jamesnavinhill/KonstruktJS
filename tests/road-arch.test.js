@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4, Raycaster, Vector3 } from 'three'
-import { buildStructure, createAssemblyRig, describePlacement, spanBetween } from 'konstruktjs'
+import { buildStructure, createAssemblyRig, createWalkSurface, describePlacement, spanBetween } from 'konstruktjs'
 
 const path = [{ x: -4.3, z: 0 }, { x: 4.3, z: 0 }]
 const measured = { profile: 'masonry', width: 5.373, clearSpan: 3.78, clearRise: 1.621,
@@ -142,6 +142,60 @@ test('paving remains enabled by default and masonry width limits are inclusive',
     const model = build('low', { width })
     try { near(model.plan.width, width) } finally { model.dispose() }
   }
+})
+
+test('a bridge without paving registers the vault and abutments without adding a walking floor', () => {
+  for (const detail of ['full', 'low']) {
+    const bridge = build(detail)
+    let water = -4.27
+    const walk = createWalkSurface({ heightAt: () => -4.9, waterAt: () => water })
+    try {
+      const empty = walk.add('arch', bridge.plan)
+      assert.equal(empty.positions.length + empty.indices.length, 0)
+      assert.equal(walk.sample(0, 0).source, 'terrain')
+      const channel = walk.sample(0, 0, -4.9)
+      near(channel.headroom, 2.351)
+      assert.equal(channel.blocked, false)
+      assert.equal(channel.mode, 'wade')
+      assert.equal(walk.sample(1.7, 0, -4.9).blocked, true)
+      near(walk.sample(3, 0, -4.9).headroom, 0)
+      assert.equal(walk.sample(0, 2.8, -4.9).headroom, Infinity)
+      water = -3.1
+      assert.equal(walk.sample(0, 0, -4.9).mode, 'swim')
+      assert.equal(walk.sample(0, 0, -4.9).blocked, true)
+      assert.equal(walk.remove('arch'), true)
+      assert.equal(walk.sample(0, 0, -4.9).headroom, Infinity)
+    } finally { bridge.dispose() }
+  }
+})
+
+test('a separate road and unpaved arch agree after a distant rotation, in both registration orders', () => {
+  const m = new Matrix4().makeRotationY(.72).setPosition(91502, 13, -7658)
+  const bridge = build('full', { endY: .19, springYEnd: -4.02 })
+  const placed = describePlacement(bridge.plan, m)
+  const road = { surfaces: placed.arch.deckPanels }
+  const deck = road.surfaces
+  for (let i = 1; i < deck.length; i++) {
+    assert.deepEqual(deck[i - 1].points[1], deck[i].points[0])
+    assert.deepEqual(deck[i - 1].points[2], deck[i].points[3])
+  }
+  const walk = createWalkSurface(() => 8.1)
+  try {
+    for (const entries of [[['bridge', placed], ['road', road]], [['road', road], ['bridge', placed]]]) {
+      for (const [id, plan] of entries) walk.add(id, plan)
+      const above = walk.sample(91502, -7658)
+      assert.equal(above.id, 'road')
+      near(above.floorY, 13.14)
+      assert.equal(above.headroom, Infinity)
+      assert.equal(above.blocked, false)
+      const below = walk.sample(91502, -7658, 8.1)
+      assert.equal(below.id, null)
+      assert.ok(below.headroom > 2.4 && below.headroom < 2.45)
+      assert.equal(below.blocked, false)
+      walk.clear()
+      assert.equal(walk.sample(91502, -7658).headroom, Infinity)
+    }
+  } finally { bridge.dispose() }
 })
 
 test('masonry rejects out-of-range or mistyped road dimensions without changing timber handling', () => {

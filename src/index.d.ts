@@ -31,7 +31,7 @@ export interface FloorSample {
   blocked:boolean; mode:'walk'|'wade'|'swim'
 }
 export interface WalkSurface {
-  add(id:string,plan:Plan|SiteData):CollisionMesh
+  add(id:string,plan:Plan|SiteData|{surfaces:readonly Surface[];arch?:StoneArch}):CollisionMesh
   remove(id:string):boolean
   clear():void
   sample(x:number,z:number,feetY?:number):FloorSample
@@ -143,6 +143,11 @@ export interface VineyardWallOptions extends Jointed {
   parapet?: 'none'|RailStyle|'turned'|'panel'; railingHeight?:number; railBay?:number
 }
 export interface OptionsByKind {
+  road: Seeded & ({
+    profile?:'street'|'country'|'path'; width?:number; startY?:number; endY?:number
+    crossfall?:number; maxGrade?:number; shoulderWidth?:number; gutterWidth?:number
+    kerbHeight?:number; blockLength?:number; headroom?:number
+  } | { profile:'bridge'; width:number; sections:readonly (readonly [Position,Position])[] })
   gardenPortal: Omit<VineyardWallOptions,'passage'> & {
     gate?: 'none'|'single'|'double'; door?: 'iron'|'oak'|'green'; gateAngle?: number; secondAngle?: number
   }
@@ -203,6 +208,7 @@ export interface OptionsByKind {
   pergola: Lattice & { width?: number; supportWidth?: number; postWidth?:number; height?: number; spacing?: number; trellis?: Side; plinth?: Side; braces?: 'all' | 'alternate' | 'ends' | 'none' }
   trellis: Lattice & { plinth?: 'left' | 'none' }
   boardwalk: Railings & { deckRise?: number; freeboard?: number; maxGrade?: number; headroom?:number; plankWidth?: number; plankGap?: number; pattern?: 'across' | 'along' }
+  shoreRamp: Seeded & { width?:number; startY?:number; endY?:number; maxGrade?:number; headroom?:number; railing?:Side; railingHeight?:number }
   stairs: Railings & { rise?: number; targetRiser?: number }
   wall: Masonry & { courseHeight?: number; blockLength?: number; openingWidth?: number
     profile?:'coursed'|'parapet'; bay?:number; pierCapWidth?:number; pierHeight?:number; endPierHeight?:number }
@@ -257,7 +263,10 @@ export interface Part {
   terminalSupport?: boolean
   [key: string]: unknown
 }
-export interface Connector { id:string; position:Position; direction:Position; width:number; boreDiameter?:number }
+export interface Connector {
+  id:string; position:Position; direction:Position; width:number; boreDiameter?:number
+  road?:{profile:'street'|'country'|'path'; crossfall:number; shoulderWidth:number; gutterWidth?:number; kerbHeight?:number}
+}
 export interface Footing { id?:string; position:Position; embed:number }
 export interface Surface { id?:string; role:string; points:Position[]; joint?:boolean; below?:number }
 export interface Guide { id:string; points:Position[]; radius:number; rowHeight?:number; sag?:number; location?:string; row?:number }
@@ -332,8 +341,16 @@ export interface StoneArch {
   profile:'masonry'; clearSpan:number; clearRise:number; paving:boolean; springY:number; crownY:number; springStart:Position; springEnd:Position
   /** Finished road centreline for a host supplying its own paving. */
   deckLine?:Position[]
+  /** Finished road sections on an unpaved arch. Only walkable when supplied as surfaces. */
+  deckPanels?:(Surface & {a:number;b:number})[]
   clearOutline:Position[]; soffit:Position[][]; keystoneId:string; fitLift:number; clearanceLift:number; deckCrownY:number
   startStation:number;endStation:number;springYStart:number;springYEnd:number;footingStations:{start:number;end:number}
+}
+export interface RoadProfile {
+  profile:'street'|'country'|'path'|'bridge'
+  width:number; overallWidth:number; shoulderWidth:number; gutterWidth:number
+  kerbHeight:number; kerbWidth:number; crossfall:number; maxGrade:number; blockLength:number; headroom:number
+  sections:{station:number; center:Position; across:Position}[]
 }
 export interface RailRun {
   style:RailStyle; height:number; bays:{from:Position;to:Position}[]
@@ -377,7 +394,8 @@ export interface Plan<K extends Kind = Kind> {
   wallAnchors?: WallAnchor[]
   surfaces?: Surface[]
   clearance?:{lift:number;headroom:number;freeboard:number}
-  profile?:{startY:number;endY:number;rise?:number;sag?:number;type?:'masonry';clearSpan?:number;clearRise?:number;maxGrade?:number;deckRise?:number;fitLift?:number}
+  profile?:{startY:number;endY:number;rise?:number;sag?:number;grade?:number;type?:'masonry';clearSpan?:number;clearRise?:number;maxGrade?:number;deckRise?:number;fitLift?:number}
+  shoreSill?:string
   startY?:number
   endY?:number
   deckRise?:number
@@ -396,6 +414,7 @@ export interface Plan<K extends Kind = Kind> {
   crowns?:CrownSpan[]
   endPlanes?:{start:EndPlane|null;end:EndPlane|null}
   arch?:StoneArch
+  road?:RoadProfile
   supportWidth?:number
   supportAxes?:SupportAxis[]
   clearWidth?:number
@@ -492,6 +511,8 @@ export interface GateRig {
     id:string; group: Group; readonly angle:number; hinge:Position; tip:Position
   }[]
   setAngles(first:number,second?:number):void
+  /** Current leaf and collider positions in the supplied survey frame. */
+  describe(matrix?:Matrix4,include?:Filter):SiteData
   dispose():void
 }
 export function createGateRig(model:Structure<'yardFence'|'estateFence'|'gardenPortal'|'post-rail'>):GateRig
@@ -511,6 +532,7 @@ export interface SiteData {
   crowns?:CrownSpan[]
   endPlanes?:{start:EndPlane|null;end:EndPlane|null}
   arch?:StoneArch
+  road?:RoadProfile
   piers?:ParapetPier[]
   supportWidth?:number
   clearWidth?:number
@@ -520,6 +542,21 @@ export interface SiteData {
 }
 type Filter=(part:Part)=>boolean
 export function describePlacement(plan:Plan, matrix?:Matrix4, include?:Filter):SiteData
+export type SnapHit = { id:string; position:Position; distance:number } & (
+  {type:'connector'; connector:Connector} |
+  {type:'endpoint'; end:'start'|'end'} |
+  {type:'segment'; segment:number; t:number} |
+  {type:'crossing'; otherId:string; segment:number; otherSegment:number}
+)
+export interface SnapIndex {
+  add(id:string,source:Plan|SiteData|readonly Position[]):void
+  nearest(target:Point & {y?:number}, options?:{
+    radius?:number; heightTolerance?:number; exclude?:string; types?:readonly SnapHit['type'][]
+  }):SnapHit|null
+  remove(id:string):boolean
+  clear():void
+}
+export function createSnapIndex(options?:{crossingTolerance?:number}):SnapIndex
 export interface Batch<K extends Kind=Kind> {
   group:Group; plan:Plan<K>; detail:Detail; ids:string[]; bounds:Box3
   stats:{instances:number; batches:number; triangles:number}
@@ -534,8 +571,10 @@ export interface Prototype<K extends Kind=Kind> {
 }
 export function prepareStructure<K extends Kind>(kind:K, points:readonly Point[], options?:OptionsByKind[K], terrain?:HeightAt|Terrain):Prototype<K>
 export interface Recipe<K extends Kind> { kind:K; points:Point[]; options:OptionsByKind[K] }
+export function roadOnBridge(plan:Plan<'archBridge'>|SiteData, options?:Seeded):Recipe<'road'>
 export function spanBetween<K extends 'archBridge'|'suspensionBridge'>(kind:K,start:Connector,end:Connector,options?:Omit<OptionsByKind[K],'startY'|'endY'>):Recipe<K>
-export function approachTo<K extends 'ladder'|'climbingNet'|'slide'>(kind:K,slot:Connector,run:number,options?:Omit<OptionsByKind[K],'endY'>):Recipe<K>
+export function approachTo<K extends 'ladder'|'climbingNet'|'slide'|'shoreRamp'>(kind:K,slot:Connector,run:number,options?:Omit<OptionsByKind[K],'endY'>):Recipe<K>
+export function approachTo(kind:'road',slot:Connector,run:number,options?:Omit<Exclude<OptionsByKind['road'],{profile:'bridge'}>,'endY'|'crossfall'>):Recipe<'road'>
 export interface Finishes {
   apply(group: Group, options?: {wood?: ColorRepresentation; stone?: ColorRepresentation; relief?: number}): Group
   dispose(): void

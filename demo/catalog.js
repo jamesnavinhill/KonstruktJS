@@ -33,12 +33,14 @@ const arch=[range('width','Wall thickness',.4,.2,.9),height(2.6,.5,4),range('ope
 const list=[
  ['pergola','Pergola',timber,7.8,[width(2.2,5,1.8),range('height','Clear height',2.5,2.2,3.4),bay(2.6,1.6,3.2),range('spacing','Roof spacing',.7,.28,.9,.02),side('trellis','Trellis','left'),side('plinth','Plinth','left'),choice('braces','Braces','all','all','alternate','ends','none'),{...panels[0],value:1},panels[1],range('plinthHeight','Plinth height',.5,.45,1.15)]],
  ['boardwalk','Boardwalk',timber,8,[width(1.6,4),range('deckRise','Deck lift',.85,.1,2),...railing,range('plankWidth','Plank width',.16,.08,.32,.01),choice('pattern','Decking','across','across','along')],1.3],
+ ['shoreRamp','Shore ramp',timber,4.6,[width(1.6,3,.8),side('railing','Railings','both'),range('railingHeight','Rail height',.94,.8,1.2,.02)]],
  ['wall','Stone wall',stone,7.2,arch],
  ['skigard','Skigard',rail,9.6,[height(1.25,1,1.5),range('spacing','Stake spacing',.85,.7,1,.05),count('density','Density',2,1,3),...gate]],
  ['stairs','Timber stairs',timber,5.6,[width(1.5),range('rise','Added rise',2.1,.4,3.5,.1),range('targetRiser','Target riser',.17,.13,.21,.01),...railing]],
  ['chestnut','Chestnut fence',fence,6.6,[height(1.05,.45,2),{...gap,value:.05,max:.12},choice('binding','Binding','wire','wire','wood','rope'),bay(1.8,1.2,2.4)],.6],
  ['trellis','Trellis',timber,7.2,[...panels,bay(2.4,1.6,3.2),choice('plinth','Plinth','left','left','none'),range('plinthHeight','Plinth height',.5,.45,1.15)]],
  ['paving','Paving',stone,6.4,[width(1.65,4),count('rows','Rows',3,1,8),range('slabLength','Slab length',.62,.24,1.4,.02),range('gap','Joint width',.014,.002,.06,.002)],.95],
+ ['road','Road',stone,14,[choice('profile','Profile','street','street','country','path'),range('width','Carriageway',3.4,.8,8,.1),range('crossfall','Crossfall',.02,0,.08,.005,''),range('shoulderWidth','Shoulder',.32,0,1.44,.08),range('gutterWidth','Gutter',.22,.08,.5,.02),range('kerbHeight','Kerb rise',.135,.045,.24,.005),range('blockLength','Block length',.86,.32,1.5,.02)],1.55],
  ['stoneStairs','Stone steps',stone,4.2,[width(1.8,4),range('rise','Rise',1.25,.25,3),count('steps','Steps',8,2,24)]],
  ['stepping','Stepping stones',stone,6.2,[{...width(1.12,1.6),step:.01},range('spacing','Stride',.78,.45,1.6,.01),range('height','Thickness',.09,.02,.30,.01),range('scatter','Scatter',.42,0,1,.01,''),range('sizeVariation','Size variation',.38,0,1,.01,''),count('seed','Seed',1,1,100)],1.15],
  ['edging','Edging',stone,6,[range('width','Width',.18,.08,.4,.01),range('blockLength','Stone length',.45,.22,1.8,.01),range('height','Stone height',.23,.04,.35,.01),range('gap','Joint width',.012,.006,.06,.002)],1.25],
@@ -76,6 +78,7 @@ export function example(kind,preset) {
 }
 export const terrain = (slope,kind) => (x,z=0) => x*slope/100+(kind==='courtWall'?z*.25:0)+(kind==='hillside'?Math.min(1.3,Math.max(0,(x+1.4)*.43)):0)
 export const visible = (field,o) => {
+  if ('crossfall' in o && ['gutterWidth','kerbHeight'].includes(field.key))return o.profile==='street'
   if('capThickness' in o && ['capThickness','capOverhang'].includes(field.key))return o.coping==='flat'
   if('clearSpan' in o){
     if(['rise','railingHeight','bay','plankWidth','gap'].includes(field.key))

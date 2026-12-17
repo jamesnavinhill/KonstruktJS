@@ -26,6 +26,14 @@ Draw a fence across a slope. The posts stay upright, the rails follow the grade 
 
 KonstruktJS turns a path, dimensions and terrain samples into a Three.js group and a plan of named parts. A [bench](https://maxliebscher.github.io/KonstruktJS/?kind=bench) takes two points. A [willow fence](https://maxliebscher.github.io/KonstruktJS/?kind=livingWillow) can follow an entire garden boundary. The same geometry runs in a browser, a worker or Node.js.
 
+## Level integration · 0.9
+
+- Fit a [shore ramp](https://maxliebscher.github.io/KonstruktJS/?kind=shoreRamp) to either end of a pier. [Walk from dry ground onto the boards](docs/terrain.md#from-bank-to-boardwalk) using the same joint heights as the model.
+- Draw a [kerbed street](https://maxliebscher.github.io/KonstruktJS/?kind=road), a [country lane](https://maxliebscher.github.io/KonstruktJS/?kind=road&preset=country) or a [gravel path](https://maxliebscher.github.io/KonstruktJS/?kind=road&preset=path). Lay an [80 mm wearing course](docs/stone-bridge.md#generate-the-road) over a measured arch and connect both banks.
+- [Check the space beneath a road](docs/stone-bridge.md#moving-above-and-below-the-road) even when your own level supplies the paving. A swimmer can pass under the crown while traffic crosses overhead.
+- Update collision boxes and the clear opening when a [gate moves](docs/yardFence.md#moving-a-gate-in-a-game). The same query works on a wicket, estate gate, garden portal or measured post-and-rail gate.
+- [Snap a route](docs/placement.md#snap-to-a-survey) to a socket, wall end, segment or crossing. A road over a lower towpath stays on its own level.
+
 ## Measured joints and moving parts · 0.8
 
 - Fit a [masonry arch beneath an existing road](https://maxliebscher.github.io/KonstruktJS/demo/fits.html?case=canal&setting=Road&survey=1). Keep a surveyed width up to 6 m, set each spring height and leave the paving to your scene. [Bridge API](docs/stone-bridge.md#under-an-existing-road)
@@ -47,7 +55,7 @@ Open the **[field studies](https://maxliebscher.github.io/KonstruktJS/demo/fits.
 
 [Open the flooded gorge](https://maxliebscher.github.io/KonstruktJS/gorge.html?level=1.71) and press **Refit pier**. The old deck comes apart. Longer piles go in, boards follow the bend and the pavilion closes with a copper ridge. Press **Rebuild pier** to see it again.
 
-All 73 generators support **Assemble** in the [studio](https://maxliebscher.github.io/KonstruktJS/?kind=boardwalk). Pause, drag the timeline in either direction and open **Code** to copy that pose into your project. [`createAssemblyRig`](docs/API.md#assembly-animation) runs on your clock. The moving parts stay in their material batches.
+All 75 generators support **Assemble** in the [studio](https://maxliebscher.github.io/KonstruktJS/?kind=boardwalk). Pause, drag the timeline in either direction and open **Code** to copy that pose into your project. [`createAssemblyRig`](docs/API.md#assembly-animation) runs on your clock. The moving parts stay in their material batches.
 
 ## Terrain & water · 0.5
 
@@ -70,7 +78,7 @@ At [high water](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge
 
 ## In the workshop
 
-**73 generators · [All designs](#structure-library) · [Assembly studies](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) · [Pool and cover](https://maxliebscher.github.io/KonstruktJS/?kind=pool)**
+**75 generators · [All designs](#structure-library) · [Assembly studies](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) · [Pool and cover](https://maxliebscher.github.io/KonstruktJS/?kind=pool)**
 
 <p align="center">
   <a href="https://maxliebscher.github.io/KonstruktJS/?kind=pergola"><img src="docs/media/pergola.webp" width="32%" alt="Timber pergola with a climbing rose"></a>

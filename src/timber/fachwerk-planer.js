@@ -362,6 +362,12 @@ export function baueFachwerkPlan(THREE, plan) {
                 hoehe: mitglied.staerke,
                 art: mitglied.art
             });
+        } else if (Number.isFinite(mitglied.breite) && Number.isFinite(mitglied.hoehe)) {
+            gebaut = balken(THREE, {
+                von, bis, breite: mitglied.breite, hoehe: mitglied.hoehe,
+                bezug: 'mitte', art: mitglied.art,
+                schnittVon: mitglied.schnittVon, schnittBis: mitglied.schnittBis
+            });
         } else {
             gebaut = strebe(THREE, {
                 von, bis, staerke: mitglied.staerke, art: mitglied.art,

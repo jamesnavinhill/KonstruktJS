@@ -37,6 +37,47 @@ function hash01(seed) {
   return wert - Math.floor(wert);
 }
 
+function prepareBoardwalkJoints(plan, insetQuerstrebe) {
+  const nodes = new Map(plan.knoten.map(knoten => [knoten.id, knoten]));
+  const bracesAt = new Map();
+  for (const mitglied of plan.mitglieder) {
+    const von = nodes.get(mitglied.von), bis = nodes.get(mitglied.bis);
+    if (!von || !bis) continue;
+    if (mitglied.rolle === 'laengsstrebe') {
+      for (const [node, other, end] of [[von,bis,'schnittVon'],[bis,von,'schnittBis']]) {
+        const x = other.x - node.x, y = other.y - node.y, z = other.z - node.z;
+        const run = Math.hypot(x, y, z);
+        if (run < 1e-6) continue;
+        const row = bracesAt.get(node.id) ?? [];
+        row.push({ mitglied, end, node, direction: { x:x/run, y:y/run, z:z/run } });
+        bracesAt.set(node.id, row);
+      }
+    } else if (insetQuerstrebe && mitglied.rolle === 'querstrebe') {
+      // House a narrower cheek inside the 140 mm bearer while keeping the
+      // brace's vertical depth and both real connection nodes unchanged.
+      mitglied.breite = Math.min(0.128, mitglied.staerke - 0.008);
+      mitglied.hoehe = mitglied.staerke;
+    }
+  }
+  for (const row of bracesAt.values()) {
+    if (row.length !== 2) continue;
+    const [a, b] = row;
+    const da = a.direction, db = b.direction;
+    const normal = { x:da.x-db.x, y:da.y-db.y, z:da.z-db.z };
+    const length = Math.hypot(normal.x, normal.y, normal.z);
+    if (length < 1e-6) continue;
+    // Both caps use the true shared divider plane, recessed along their own
+    // run so they meet inside the post without coplanar faces at its centre.
+    const normale = { x:normal.x/length, y:normal.y/length, z:normal.z/length };
+    for (const { mitglied, end, node, direction } of row) {
+      mitglied[end] = {
+        punkt: { x:node.x+direction.x*0.0045, y:node.y+direction.y*0.0045, z:node.z+direction.z*0.0045 },
+        normale: { ...normale }
+      };
+    }
+  }
+}
+
 // Hoehe eines Profils an einem Punkt: naechste Stuetzstelle, zwischen den beiden
 // naechsten interpoliert. Dieselbe Rechnung wie beim Zaun - dort ist sie eingefuehrt
 // worden, weil eine Suche ueber den Bogenanteil bei drei verschiedenen
@@ -305,6 +346,7 @@ export function compileBoardwalk(THREE, plan) {
     fachwerkJoche.push(joch);
   }
   const fachwerkPlan = planeFachwerk({ bauart: 'boardwalk', breite, joche: fachwerkJoche, closed: plan.closed });
+  prepareBoardwalkJoints(fachwerkPlan, bearerHeight > 0);
   for (const { gebaut, mitglied } of baueFachwerkPlan(THREE, fachwerkPlan)) {
     const ton = mitglied.rolle === 'tragstiel' ? 0.78 : mitglied.rolle === 'querriegel' ? 0.80 : 0.82;
     setze(gebaut, holz.map(teil => teil * ton), mitglied.rolle === 'tragstiel' ? 0.06 : 0.05);

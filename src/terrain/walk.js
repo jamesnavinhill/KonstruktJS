@@ -4,7 +4,7 @@ import { distance, panels, readSite } from './site.js'
 // Surfaces also describe planting beds, water, ladders and clear zones.
 // Only horizontal travel surfaces participate in a downward floor query.
 const floors = new Set(['deck','tread','step','landing','balance','stump','slab',
-  'ramp-slab','stepping-stone','coping','floor','ledge','sand'])
+  'ramp-slab','stepping-stone','coping','floor','ledge','sand','carriageway','gutter','kerb','shoulder'])
 
 function triangulate(surfaces) {
   const values = [], triangles = [], tags = []
@@ -37,18 +37,40 @@ function triangulate(surfaces) {
 
 function collider(plan) {
   if (!Array.isArray(plan?.surfaces)) throw new TypeError('Expected a plan or placement with walking surfaces.')
-  const floor=triangulate(Array.from(panels(plan.surfaces)).filter(s=>floors.has(s.role)))
-  // The host receives walking triangles only. A second height query follows
-  // the intrados instead of subtracting a flat deck thickness from the path.
+  const surfaces=Array.from(panels(plan.surfaces)).filter(s=>floors.has(s.role))
   const soffit=plan.arch?.soffit
   const ceiling=soffit ? triangulate(soffit.map(points=>({points}))).query : null
-  return {...floor,positions:new Float32Array(floor.positions),ceiling}
+  const road=ceiling && plan.arch.paving===false && plan.arch.deckPanels
+  const cover=road ? triangulate(road).query : null
+  if(cover && !surfaces.length)
+    return {positions:new Float32Array(0),indices:new Uint32Array(0),ceiling,cover}
+  const floor=triangulate(surfaces)
+  return {...floor,positions:new Float32Array(floor.positions),ceiling,cover:cover??floor.query}
+}
+
+// Evaluate the opening after choosing the floor. A host-supplied road
+// above the arch must win regardless of the order of registrations.
+function clearanceAt({cover,ceiling},point,floorY,eps) {
+  const {x,z}=point
+  let beneath=false
+  cover(x-eps,z-eps,x+eps,z+eps,(a,b,c)=>{
+    const y=crossing(a,b,c,point,false,eps)
+    if(y!==null&&y>floorY+1e-7)beneath=true
+  })
+  if(!beneath)return Infinity
+  let bottom=Infinity
+  ceiling(x-eps,z-eps,x+eps,z+eps,(a,b,c)=>{
+    const y=crossing(a,b,c,point,false,eps)
+    if(y!==null)bottom=Math.min(bottom,y)
+  })
+  // Under the road, outside the barrel, the abutments are solid.
+  return bottom===Infinity?floorY:bottom
 }
 
 /** A local, Y-up point probe. Use a physics controller for horizontal sweeps.
  * Pass the current feet elevation to walk below a bridge instead of spawning on it. */
 export function createWalkSurface(terrain, {stepHeight=.32, bodyHeight=1.8, swimDepth=1.05}={}) {
-  const site=readSite(terrain), tiles=new Map()
+  const site=readSite(terrain), tiles=new Map(), arches=new Map()
   distance(stepHeight,'stepHeight')
   distance(bodyHeight,'bodyHeight')
   distance(swimDepth,'swimDepth')
@@ -57,6 +79,7 @@ export function createWalkSurface(terrain, {stepHeight=.32, bodyHeight=1.8, swim
       throw new TypeError('Provide a unique non-empty string id for each walk surface.')
     const entry=collider(plan)
     tiles.set(id,entry)
+    if(entry.ceiling)arches.set(id,entry)
     return {positions:entry.positions, indices:entry.indices}
   }
   function sample(x,z,feetY) {
@@ -81,13 +104,12 @@ export function createWalkSurface(terrain, {stepHeight=.32, bodyHeight=1.8, swim
     // both adjacent polygons. Keep these edges closed, never widen rock rays.
     const eps=1e-8
     for (const [key,{query,tags,ceiling}] of tiles) {
-      let underArch=false
+      if(!query)continue
       query(x-eps,z-eps,x+eps,z+eps,(a,b,c,i)=>{
         const y=crossing(a,b,c,point,false,eps)
         if (y===null) return
         if (y>reach) {
-          if(ceiling)underArch=true
-          else overhead=Math.min(overhead,y-tags[i].below)
+          if(!ceiling)overhead=Math.min(overhead,y-tags[i].below)
         } else if (y>=floorY-1e-7 && (id===null || y>floorY)) {
           floorY=y
           source='structure'
@@ -96,16 +118,8 @@ export function createWalkSurface(terrain, {stepHeight=.32, bodyHeight=1.8, swim
           id=key
         }
       })
-      if(underArch){
-        let bottom=Infinity
-        ceiling(x-eps,z-eps,x+eps,z+eps,(a,b,c)=>{
-          const y=crossing(a,b,c,point,false,eps)
-          if(y!==null)bottom=Math.min(bottom,y)
-        })
-        // Inside a solid abutment there is no opening beneath the deck.
-        overhead=Math.min(overhead,bottom===Infinity?floorY:bottom)
-      }
     }
+    for (const arch of arches.values()) overhead=Math.min(overhead,clearanceAt(arch,point,floorY,eps))
     // A downward-facing hit is a roof. An upward first hit above our feet
     // means the point is already inside a solid, e.g. stepping into a cliff.
     for (const hits of layers) {
@@ -120,5 +134,6 @@ export function createWalkSurface(terrain, {stepHeight=.32, bodyHeight=1.8, swim
     const blocked=floorY>reach || headroom<bodyHeight+Math.max(0,depth-swimDepth)-1e-7
     return {id, partId, role, source, floorY, groundY, waterY, depth, headroom, blocked, mode}
   }
-  return {add, remove:id=>tiles.delete(id), clear:()=>tiles.clear(), sample}
+  return {add, remove(id){arches.delete(id);return tiles.delete(id)},
+    clear(){arches.clear();tiles.clear()}, sample}
 }

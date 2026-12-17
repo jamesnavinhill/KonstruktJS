@@ -6,6 +6,11 @@ const circle=Array.from({length:65},(_,i)=>{
   return {x:+(5.2*Math.sin(a)).toFixed(3),z:+(-5.2*Math.cos(a)).toFixed(3)}
 })
 export const presets={
+  road:[
+    ['original','Kerbed street'],
+    ['country','Country lane',{profile:'country',width:3.1,crossfall:.03,shoulderWidth:.56},5],
+    ['path','Gravel path',{profile:'path',width:1.6,crossfall:.015,shoulderWidth:.16},-4]
+  ],
   archBridge:[
     ['original','Timber arch'],
     ['canal','Stone canal bridge',{profile:'masonry',width:2,clearSpan:3.6,clearRise:.55,deckRise:.12},0,straight(6)]

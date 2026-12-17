@@ -175,7 +175,7 @@ export function pathEditor(commit,notify,preview) {
     $('erase').hidden=$('draw').hidden=!!axis
     points=structuredClone(recipe.points)
     lastPath=JSON.stringify(points)
-    traceWidth=recipe.options.width??.16
+    traceWidth=plan?.road?.overallWidth??recipe.options.width??.16
     history=[];brush=false;selected=-1;drag=null
     const xs=points.map(p=>p.x),zs=points.map(p=>p.z)
     cx=(Math.min(...xs)+Math.max(...xs))/2

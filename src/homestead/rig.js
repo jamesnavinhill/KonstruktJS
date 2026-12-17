@@ -1,5 +1,6 @@
-import { BufferAttribute, BufferGeometry, Group } from 'three'
+import { BufferAttribute, BufferGeometry, Group, Matrix4, Vector3 } from 'three'
 import { gateClearWidth } from './fence.js'
+import { describePlacement } from '../placement.js'
 
 function checkAngle(angle) {
   if (!Number.isFinite(angle)) throw new TypeError('Expected a finite gate angle in degrees.')
@@ -40,6 +41,7 @@ function splitPlan(model) {
     }
   }
   if(measured && !moving.has('gate-latch')) throw new TypeError('Missing measured gate latch.')
+  const movingParts = new Map(moving)
   const batches = new Map()
   for (const mesh of group.children) {
     if (!mesh.isMesh || !mesh.geometry?.attributes.position || (!measured&&!mesh.geometry.index)
@@ -67,7 +69,7 @@ function splitPlan(model) {
   for (const {mesh, count} of batches.values()) {
     if (count * 3 !== corners(mesh.geometry)) throw new TypeError('Incomplete gate triangle ranges.')
   }
-  return {gate, batches, maxAngle, swing}
+  return {gate, batches, maxAngle, swing, moving:movingParts}
 }
 
 // Each section gets compact, owned buffers. Sharing a source attribute here
@@ -108,7 +110,7 @@ function sectionMesh(source, parts, pivot) {
 
 /** A local-space view of a built gate. The source owns all materials. */
 export function createGateRig(model) {
-  const {gate, batches, maxAngle, swing} = splitPlan(model)
+  const {gate, batches, maxAngle, swing, moving} = splitPlan(model)
   const group = model.group.clone(false)
   const leaves = gate.leaves.map(({id, angle, hinge, tip}) => {
     const pivot = new Group()
@@ -178,5 +180,46 @@ export function createGateRig(model) {
     disposed = true
     for (const geometry of buffers) geometry.dispose()
   }
-  return {group, leaves, get clearWidth() { return clearWidth }, setAngles, dispose}
+  function describe(matrix, include) {
+    if (disposed) throw new Error('The gate rig has been disposed.')
+    const turns = leaves.map(({group:{position:p,rotation}}) => rotation.y === 0 ? null
+      : new Matrix4().makeTranslation(p)
+        .multiply(new Matrix4().makeRotationY(rotation.y))
+        .multiply(new Matrix4().makeTranslation(-p.x,-p.y,-p.z)))
+    const plan = {...model.plan, gates:[{...gate, clearWidth,
+      leaves: gate.leaves.map((leaf,i) => ({...leaf,angle:leaves[i].angle,tip:{...leaves[i].tip}}))
+    }]}
+    const plain = ({x,y,z}) => ({x,y,z})
+    let bolt
+    if (swing && turns[0]) {
+      // The mesh has already taken up the latch clearance in the leaf frame.
+      // Keep the keeper mount on the post while the bolt and board plane turn.
+      const turn=turns[0], fit=model.plan.joinery, fill=fit.infill
+      const slide=latch.position.clone().sub(closedLatch)
+      bolt=turn.clone().multiply(new Matrix4().makeTranslation(slide))
+      const at=(p,m=turn)=>plain(new Vector3().copy(p).applyMatrix4(m))
+      plan.joinery={...fit,
+        ...(fit.latch ? {latch:{...fit.latch,position:at(fit.latch.position,bolt)}} : {}),
+        ...(fill ? {infill:{...fill,from:at(fill.from),to:at(fill.to),
+          normal:plain(new Vector3().copy(fill.normal).transformDirection(turn))}} : {})}
+    }
+    const site = describePlacement(plan, matrix, include)
+    if (!turns.some(Boolean) || !site.colliders.length) return site
+    const placementInverse = site.matrix.clone().invert()
+    const worldCorrection = local => new Matrix4().multiplyMatrices(site.matrix,local).multiply(placementInverse)
+    const corrections = turns.map(turn => turn ? worldCorrection(turn) : null)
+    const latchCorrection = bolt && worldCorrection(bolt)
+    for (const collider of site.colliders) {
+      const slot = moving.get(collider.id)
+      if (!slot) continue
+      const correction = swing && collider.id === 'gate-latch' && latchCorrection
+        ? latchCorrection : corrections[slot - 1]
+      if (correction) {
+        collider.matrix.premultiply(correction)
+        collider.center = plain(new Vector3().setFromMatrixPosition(collider.matrix))
+      }
+    }
+    return site
+  }
+  return {group, leaves, get clearWidth() { return clearWidth }, setAngles, describe, dispose}
 }

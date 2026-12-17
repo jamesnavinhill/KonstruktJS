@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
-import { buildStructure, buildWireRun, createGateRig } from '../src/index.js'
+import { approachTo, buildStructure, buildWireRun, createGateRig, roadOnBridge } from '../src/index.js'
 import { plantModels, random } from './garden.js'
 import { rainwater } from './fit-water.js'
 
@@ -165,7 +165,8 @@ function canal({model,box,ground,patch,pin,trace,context},parapet) {
   const bank=p.arch.clearSpan/2+.022,waterWidth=2*bank+.024
   const bed=road?-4.19:0,depth=road?8.64:5.4,front=p.width/2+.056
   if(road){
-    box(0,.051,0,11.46,.078,p.width,0x64615a)
+    const wearing=roadOnBridge(p)
+    model(wearing.kind,wearing.points,wearing.options)
     const across=[-1,1].map(s=>point(-4.78,p.arch.deckLine[0].y,s*p.width/2))
     trace(p.arch.deckLine);trace(across);pin(across[0]);pin(across[1],p.width+' m road')
   }
@@ -173,7 +174,13 @@ function canal({model,box,ground,patch,pin,trace,context},parapet) {
     const socket=p.connectors[s===1?1:0],rise=socket.position.y-.035
     const end=road?5.78:3+Math.max(1.65,rise/.19)
     ground(s*(end+.035+bank)/2,0,end+.035-bank,depth,0,bed,.8)
-    if(road)ground(s*4.99,0,1.52,5.47,0,.016,4.28)
+    if(road){
+      const lane=approachTo('road',socket,end-Math.abs(socket.position.x),{
+        profile:'street',startY:socket.position.y,shoulderWidth:.24,gutterWidth:.25
+      })
+      const street=model(lane.kind,lane.points,lane.options,()=>.016)
+      ground(s*4.99,0,1.52,street.road.overallWidth+.09,0,.016,4.28)
+    }
     else model('ramp',line(s*end,socket.position.x),{rise,width:1.82,rows:3,slabLength:.55,seed:1979})
     for(const z of [-1,1])patch(s*(end+bank)/2,bed,z*(road?3.54:1.84),end-2.1,1.15,61)
   }

@@ -85,7 +85,7 @@ function asLink(recipe,viewer) {
 }
 function snippet({kind,points,options,slope},style,progress) {
   const tint=style==='smoked'?'0x836452, stone: 0x9ca5b3':style==='honey'?'0xffd69a, stone: 0xffdfa8':
-    ['stairs','boardwalk'].includes(kind)?'0xc0ad99':'0xffffff'
+    ['stairs','boardwalk','shoreRamp'].includes(kind)?'0xc0ad99':'0xffffff'
   const animated=progress!==null
   const placement=animated?`const assembly = createAssemblyRig(model, { progress: ${+progress.toFixed(3)} })
 scene.add(assembly.group)
@@ -139,6 +139,8 @@ async function start() {
       if(plan.niches&&!plan.portal)summary=plan.sections.length+(plan.sections.length===1?' bay':' bays')+' · '+(plan.buttresses.length||'no')+(plan.buttresses.length===1?' buttress':' buttresses')
       if(plan.portal)summary=plan.portal.width.toFixed(2)+' m span · '+(plan.portal.crownY-plan.portal.sillY).toFixed(2)+' m at crown'
       if(plan.arch)summary=plan.arch.clearSpan.toFixed(2)+' m clear · '+plan.arch.clearRise.toFixed(2)+' m rise'
+      if(plan.road)summary=plan.road.overallWidth.toFixed(2)+' m overall · '+plan.road.width.toFixed(2)+' m lane'
+      if(next.kind==='shoreRamp')summary=(plan.profile.grade*100).toFixed(1)+'% grade · '+plan.surfaces.length+' planks'
       if(next.kind==='dryStone'&&next.options.coping==='flat')summary=plan.crowns.length+' slabs · '+plan.crowns[0].width.toFixed(2)+' m wide'
       if(plan.pool)summary=plan.pool.volume.toFixed(1)+' m³ · '+plan.pool.area.toFixed(1)+' m² water surface'
       if(plan.gates?.[0]?.leaves?.length) {
@@ -195,6 +197,8 @@ async function start() {
     yardFence:'paddock round pen koppel pferdezaun roundpen pferdekoppel picket garden gate zaun hoftor gartenpforte lattenzaun staketenzaun',picket:'garden gate garden fence',
     courtWall:'mauer plaster sandstone retaining brick ziegel ziegelmauer backstein dachziegel klinker tile',dryStone:'trockenmauer drystone',boulders:'rock stones felsen',
     ropeRail:'geländer railing net',archBridge:'brücke bridge holzbrücke steinbrücke masonry canal',suspensionBridge:'hängebrücke rope bridge',
+    shoreRamp:'uferrampe steg anleger gangway landing pier dock',boardwalk:'steg anleger pier dock',
+    road:'straße strasse weg fahrbahn kies gravel asphalt bankett bordstein rinne shoulder gutter curb',
     playTower:'spielplatz tower playground',slide:'rutsche playground',ladder:'leiter playground',climbingNet:'netz playground',
     roseArch:'rosenbogen',vineArbor:'laubengang weinreben',wireTrellis:'spalier rankhilfe',raisedBed:'hochbeet',
     bench:'bank garden seat',lounge:'sofa couch',parasol:'umbrella sonnenschirm',shadeSail:'sonnensegel',
@@ -308,7 +312,7 @@ async function start() {
           if(field.minimumOn && input.valueAsNumber>0 && input.valueAsNumber<field.minimumOn)
             input.value=input.valueAsNumber<valuesFor[key]?0:field.minimumOn
           const v=input.valueAsNumber
-          out.value=key==='progress'?Math.round(v*100)+'%':v.toFixed(step>=1?0:step===.5?1:step<.01||step===.025?3:2)+(unit?' '+unit:'')
+          out.value=key==='crossfall'?(v*100).toFixed(1)+'%':key==='progress'?Math.round(v*100)+'%':v.toFixed(step>=1?0:step===.5?1:step<.01||step===.025?3:2)+(unit?' '+unit:'')
           input.style.setProperty('--progress',((v-min)/(max-min)*100)+'%')
         }
         write()

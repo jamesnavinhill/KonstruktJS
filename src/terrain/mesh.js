@@ -68,26 +68,34 @@ function snapshot(source, worldToLocal) {
   return { positions: new Float32Array(vertices), indices: new Uint32Array(faces), bodies: new Uint32Array(bodies) }
 }
 
-// Median-split tree in XZ. A tall cliff or large triangle occupies one leaf,
-// regardless of its footprint. Keep public triangle IDs in source order.
 export function spatialIndex(positions, indices) {
-  const order = new Uint32Array(indices.length / 3)
   // Semantic walks may use doubles right up to a shared polyline endpoint.
-  const bounds = new positions.constructor(order.length * 4)
+  const bounds = new positions.constructor(indices.length / 3 * 4)
   const a = new Vector3(), b = new Vector3(), c = new Vector3()
   function read(i) {
     a.fromArray(positions, indices[i * 3] * 3)
     b.fromArray(positions, indices[i * 3 + 1] * 3)
     c.fromArray(positions, indices[i * 3 + 2] * 3)
   }
-  for (let i = 0; i < order.length; i++) {
+  for (let i = 0; i < indices.length / 3; i++) {
     read(i)
-    order[i] = i
     bounds[4 * i]     = Math.min(a.x, b.x, c.x)
     bounds[4 * i + 1] = Math.min(a.z, b.z, c.z)
     bounds[4 * i + 2] = Math.max(a.x, b.x, c.x)
     bounds[4 * i + 3] = Math.max(a.z, b.z, c.z)
   }
+  const query = indexBounds(bounds)
+  return (x0,z0,x1,z1,visit) => query(x0,z0,x1,z1,i=>{
+    read(i)
+    visit(a,b,c,i)
+  })
+}
+
+// Each triangle, socket or segment occupies one leaf regardless of its
+// footprint. Partition the indices, so source IDs keep their original order.
+export function indexBounds(bounds) {
+  const order = new Uint32Array(bounds.length / 4)
+  for (let i=0;i<order.length;i++) order[i]=i
   function build(start, end) {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity
     for (let j = start; j < end; j++) {
@@ -120,8 +128,7 @@ export function spatialIndex(positions, indices) {
       for (let j = node.start; j < node.end; j++) {
         const i = order[j], k = 4 * i
         if (bounds[k] > x1 || bounds[k + 1] > z1 || bounds[k + 2] < x0 || bounds[k + 3] < z0) continue
-        read(i)
-        visit(a, b, c, i)
+        visit(i)
       }
     }
     query(root)

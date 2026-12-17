@@ -64,6 +64,66 @@ Use pure, synchronous callbacks while building. Values must be finite within ±1
 
 For a boardwalk, the planner surveys both rims, the centre, intermediate lanes and the actual board ends. Its grade limit propagates heights back toward the shore and around closed paths. The two sides of a bent bay can have different pile lengths. A timber support longer than 30 m including embedment is rejected. For abrupt details narrower than the sampling interval, supply the obstacle as a triangle mesh.
 
+## Roads and paths
+
+```js
+import { buildStructure, createWalkSurface } from 'konstruktjs'
+
+const route = [{ x: -7, z: 1 }, { x: 0, z: -.6 }, { x: 7, z: 1 }]
+const ground = (x, z) => .055 * x + .02 * z
+const street = buildStructure('road', route, {
+  profile: 'street', width: 3.4, crossfall: .02, maxGrade: .12,
+  gutterWidth: .22, kerbHeight: .135, shoulderWidth: .32
+}, ground)
+scene.add(street.group)
+
+const walk = createWalkSurface(ground)
+walk.add('street', street.plan)
+const hit = walk.sample(0, -.6)
+console.log(hit.role, hit.partId, hit.floorY)
+```
+
+| Profile | Cross section from the centre out |
+| --- | --- |
+| `street` | Half a 3.4 m crowned carriageway, a 220 mm channel, a 155 mm wide kerb and a 320 mm shoulder. Each kerb and gutter block is an individual part. |
+| `country` | Half a 3.4 m lane and a 520 mm shoulder. |
+| `path` | Half a 1.8 m gravel path and a 150 mm shoulder. |
+
+`width` (0.8–8 m) measures only the travel lane. `plan.road.overallWidth` includes the edges on both sides. A `shoulderWidth` of zero omits the shoulders. Otherwise use 0.06–1.5 m per side. Street gutters accept 0.08–0.5 m and kerb heights accept 0.045–0.24 m. The target `blockLength` is 0.86 m (0.32–1.5 m). The route divides into whole blocks.
+
+The centre is the high point. `crossfall` is the drop per metre to either side (0–0.08, default 0.02). The survey samples the full footprint and leaves 28 mm of cover above the highest required ground level. `maxGrade` limits the centreline rise per horizontal metre (0–0.5, default 0.2). Zero gives a level road. The roadbed follows the terrain under the edge strips. Water can flood the road. Use a [bridge](stone-bridge.md#generate-the-road) for an open channel.
+
+Fix either centre height with `startY` or `endY`. Two heights define a straight grade, raised locally where required for ground clearance. A fixed end cannot be moved. Incompatible end heights, a bend that folds the inside edge or a mesh obstacle in the travel prism raise a `RangeError`. Set `headroom` for the vehicle envelope (default 1.9 m). Height callbacks sample at intervals up to 0.2 m along the centreline. Use triangle meshes for thinner obstacles. A closed loop shares its seam and has no end sockets.
+
+`plan.road.sections` stores the station in metres, the crown centre and a unit vector across the road. A placement transforms these frames along with the connectors. Walkable polygons identify `carriageway`, `gutter`, `kerb` and `shoulder` separately. Render and collision triangles share the same diagonal through each bend. The profile follows one route. It does not merge intersections or paint lane markings.
+
+Pass a road connector to `approachTo('road', socket, run)` to continue a route along the outward tangent. Its `road` record supplies the profile, crossfall, shoulder width and any kerb and gutter dimensions. A bridge connector uses zero crossfall. Give the recipe the local ground survey when you build it.
+
+## From bank to boardwalk
+
+Build the pier first. Its connector already includes the freeboard and the direction away from the deck. `approachTo` measures the horizontal run out from that socket, then returns a recipe pointing back toward it.
+
+```js
+import { approachTo, buildStructure, createWalkSurface } from 'konstruktjs'
+
+const bank = { heightAt: x => x <= -3.5 ? 0 : -.9, waterAt: -.15 }
+const pier = buildStructure('boardwalk', [{x: 0, z: 0}, {x: 7, z: 0}],
+  { width: 1.75, railing: 'both' }, bank)
+const entry = approachTo('shoreRamp', pier.plan.connectors[0], 4)
+const ramp = buildStructure(entry.kind, entry.points, entry.options, bank)
+scene.add(pier.group, ramp.group)
+
+const walk = createWalkSurface(bank)
+walk.add('pier', pier.plan)
+walk.add('ramp', ramp.plan)
+walk.sample(-.01, 0, .30).id  // 'ramp'
+walk.sample( .01, 0, .30).id  // 'pier'
+```
+
+The first end needs dry ground. The deck may cross water. The ramp uses the socket width up to 3 m. Request a narrower `width` for a smaller landing. `startY` fixes the bank end and `maxGrade` limits the absolute rise per horizontal metre. Increase the run if the two heights require too steep a slope. Use `buildStructure('shoreRamp', [bankPoint, dockPoint], {startY, endY})` to fit two surveyed elevations directly.
+
+When neither elevation is fixed, the ramp starts 35 mm above the highest bank sample. Its free end aims for a 450 mm rise, limited by the allowed grade and raised as needed to clear the far bank. A dry sill needs room under the first boards. Mesh obstacles are tested over each plank and its `headroom` (1.9 m by default). A conflict rejects the run so it cannot drift off its socket. Inspect `plan.footings` for pile contacts with the bed and `plan.profile.grade` for the signed slope.
+
 ## Cliffs and overhangs
 
 ```js
@@ -127,6 +187,8 @@ if (!hit.blocked) {
 Register a plan in its own survey frame or pass the result of `describePlacement(plan, matrix)` or `batch.describe(index)` for a placed model. Use unique string IDs. `remove(id)` deletes one registration and `clear()` removes all of them. Keep one set for the active region of a large world.
 
 On a [dressed-stone arch](stone-bridge.md), `plan.arch.soffit` supplies an independent ceiling beneath the path. A sample at the riverbed has more headroom at the crown than near a springing. A sample inside a solid abutment is blocked. The returned walking mesh includes only the upper surface.
+
+With [host paving](stone-bridge.md#under-an-existing-road), `add` registers just the bridge clearance and returns empty vertex and index buffers. Add the road separately, in either order. The bridge and road can then be removed independently.
 
 Omit the third coordinate for a top-down spawn. During movement pass the current foot elevation. This lets a character pass below a bridge without snapping to its deck. `stepHeight` limits upward reach. A height field steeper than that reach or a ceiling too low for the character sets `blocked`. For swimmers the occupied height rises with the water column. Respect `blocked` before moving.
 

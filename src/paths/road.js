@@ -1,0 +1,299 @@
+import { Assembly, random, vec, xyz } from '../crossings/geometry.js'
+import { distance as metres } from '../terrain/site.js'
+import { preparePath } from '../stone/path.js'
+
+const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)
+const average = (a,b) => vec((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2)
+const finitePoint = p => [p?.x,p?.y,p?.z].every(n=>Number.isFinite(n) && Math.abs(n)<=1e5)
+
+function readProfile(options) {
+  function number(key, initial, min, max) {
+    const n = options[key] === undefined ? initial : options[key]
+    if (!Number.isFinite(n) || n < min || n > max)
+      throw new RangeError('Choose '+key+' between '+min+' and '+max+'.')
+    return n
+  }
+  const {profile='street'} = options
+  if (!['street','country','path','bridge'].includes(profile))
+    throw new RangeError('Choose a street, country road, path or bridge deck.')
+  const bridge = profile==='bridge', street=profile==='street', path=profile==='path'
+  const width = number('width',path?1.8:3.4,.8,8)
+  const shoulderWidth = bridge ? 0 : number('shoulderWidth',street?.32:path?.15:.52,0,1.5)
+  const gutterWidth = street ? number('gutterWidth',.22,.08,.5) : 0
+  const kerbHeight = street ? number('kerbHeight',.135,.045,.24) : 0
+  const kerbWidth = street ? .155 : 0
+  const crossfall = bridge ? 0 : number('crossfall',.02,0,.08)
+  const blockLength = number('blockLength',.86,.32,1.5)
+  const maxGrade = bridge ? .2 : number('maxGrade',.2,0,.5)
+  const overallWidth = width + 2*(shoulderWidth + gutterWidth + kerbWidth)
+  if (shoulderWidth > 0 && shoulderWidth < .06) throw new RangeError('Leave at least 60 mm for a shoulder or use zero.')
+  for (const key of ['startY','endY']) if (options[key]!==undefined) number(key,0,-1e5,1e5)
+  const headroom=metres(options.headroom===undefined?1.9:options.headroom,'headroom')
+  return {profile, headroom, width, overallWidth, shoulderWidth, gutterWidth, kerbHeight, kerbWidth,
+    crossfall, blockLength, maxGrade}
+}
+
+// Positive offsets follow the left normal in the XZ plan. Each band is a
+// piecewise-linear cross section. Neighbouring strips share the same cut.
+function bands(o) {
+  const {profile, width, crossfall, gutterWidth:g, kerbHeight:h, kerbWidth:k, shoulderWidth:w} = o
+  const t = width/2, edge = -t*crossfall
+  const colour = profile==='path' ? 0xb69c78 : profile==='country' ? 0x746e64 : 0x514f4b
+  const strips = [{role:'carriageway',color:colour,section:crossfall ? [[-t,edge],[0,0],[t,edge]] : [[-t,0],[t,0]]}]
+  for (const side of [-1,1]) {
+    function add(role,color,section) {
+      if (side<0) section=section.reverse().map(([d,y])=>[-d,y])
+      strips.push({role,color,section,side})
+    }
+    const a=t+g, b=a+k
+    if (g) {
+      add('gutter',0x958a79,[[t,edge],[t+g*.64,edge-.09*g],[a,edge]])
+      add('kerb',0xc7bba4,[[a,edge+h-.016],[a+.014,edge+h],[b-.008,edge+h],[b,edge+h-.008]])
+    }
+    if (w) add('shoulder',profile==='path'?0x92816a:0xaa9575,[[b,edge],[b+w,edge-.04*w]])
+  }
+  return strips
+}
+
+function rowAt(path,s) {
+  const p = path.at(s), q = path.at(s,1)
+  return {s,center:vec(p.x,0,p.z),across:vec(q.x-p.x,0,q.z-p.z).normalize()}
+}
+const point = (r,t,y) => r.center.clone().addScaledVector(r.across,t).setY(y)
+function verifyRoute(rows, half) {
+  // Any inverted offset triangle would fold the wearing course over itself.
+  for (let i=1;i<rows.length;i++) {
+    const a=rows[i-1], b=rows[i]
+    for (const sign of [-1,1]) {
+      const along=point(b,half*sign,0).sub(point(a,half*sign,0))
+      for (const {across} of [a,b]) if (along.x*across.z-along.z*across.x<1e-6)
+        throw new RangeError('Road edges fold into the bend. Widen the turn or use a narrower profile.')
+    }
+  }
+}
+
+function survey(points,o,options,heightAt) {
+  const {overallWidth,blockLength,maxGrade}=o, half=overallWidth/2
+  const {startY,endY}=options
+  const path = preparePath(points,overallWidth)
+  if (path.closed && (startY!==undefined || endY!==undefined))
+    throw new RangeError('Closed roads have no end elevations.')
+  const blocks=Math.max(1,Math.round(path.length/blockLength))
+  const steps=Math.max(2,Math.ceil(path.length/blocks/.2))
+  const count=blocks*steps, ds=path.length/count, dy=maxGrade*ds
+  const rows=Array.from({length:count+1},(_,i)=>rowAt(path,i*ds))
+  if (path.closed) rows[count]={...rows[0],s:path.length}
+  verifyRoute(rows,half)
+  // Sample the rims and every profile break as well as the interior. Pinning
+  // a centre height must never bury the gutter on a cross slope.
+  const offsets = new Map()
+  for (const {section} of bands(o)) for (let j=1;j<section.length;j++) {
+    const [a,ya]=section[j-1], [b,yb]=section[j]
+    const n=Math.max(1,Math.ceil((b-a)/.19))
+    for (let k=0;k<=n;k++) {
+      const t=a+(b-a)*k/n
+      offsets.set(t,Math.min(offsets.get(t)??Infinity,ya+(yb-ya)*k/n))
+    }
+  }
+  const elevations=[]
+  for (const row of rows) {
+    let high=-Infinity, low=Infinity
+    for (const [t,offset] of offsets) {
+      const p=point(row,t,0), ground=heightAt(p.x,p.z)
+      high=Math.max(high,ground-offset)
+      low=Math.min(low,ground)
+    }
+    row.low=low
+    // Two locked sockets also define the intended grade between them.
+    // Do not dip to the soil datum in a short, level approach.
+    const design=startY!==undefined && endY!==undefined
+      ? startY+(endY-startY)*row.s/path.length : -Infinity
+    elevations.push(Math.max(high+.028,design))
+  }
+  if (startY!==undefined) elevations[0]=Math.max(elevations[0],startY)
+  if (endY!==undefined) elevations[count]=Math.max(elevations[count],endY)
+  // Least upper envelope respecting the grade. A second sweep propagates
+  // the higher side of the common seam around a closed route.
+  for (let pass=0;pass<(path.closed?2:1);pass++) {
+    for (let i=1;i<=count;i++) elevations[i]=Math.max(elevations[i],elevations[i-1]-dy)
+    for (let i=count;i>0;i--) elevations[i-1]=Math.max(elevations[i-1],elevations[i]-dy)
+    if (path.closed) elevations[0]=elevations[count]=Math.max(elevations[0],elevations[count])
+  }
+  for (const [i,y] of [[0,startY],[count,endY]]) if (y!==undefined) {
+    if (elevations[i]>y+1e-7) throw new RangeError('The fixed road end conflicts with the terrain or maximum grade.')
+    elevations[i]=y
+  }
+  for (const [i,row] of rows.entries()) {
+    row.center.y=elevations[i]
+    row.base=row.center.y-o.width*o.crossfall/2-.04*o.shoulderWidth-.095
+    row.bottom=Math.min(row.low-.045,row.base-.065)
+    if (row.bottom < -1e5 || row.center.y+o.kerbHeight>1e5 || row.center.y-row.bottom>30)
+      throw new RangeError('Road fill outside local limits. Use a bridge for deep crossings.')
+  }
+  return {rows,steps,anchors:path.anchors,closed:path.closed,length:path.length}
+}
+
+// A surveyed arch already specifies every chord of the upper road. Preserve
+// those cuts exactly, including an asymmetric crown and internal grade breaks.
+export function roadOnBridge(plan,options={}) {
+  const {paving,deckPanels}=plan?.arch??{}
+  if (paving!==false || !Array.isArray(deckPanels) || !deckPanels.length)
+    throw new TypeError('Use a masonry arch built with paving: false.')
+  if (!options || typeof options!=='object' || Object.keys(options).some(k=>!['detail','seed'].includes(k)))
+    throw new TypeError('The bridge supplies the road dimensions. Choose only detail and seed.')
+  const pair=(a,b)=>[xyz(a),xyz(b)]
+  const {points:p}=deckPanels[0]
+  const sections=[pair(p[0],p[3]),...deckPanels.map(({points:q})=>pair(q[1],q[2]))]
+  const points=sections.map(([a,b])=>({x:(a.x+b.x)/2,z:(a.z+b.z)/2}))
+  return {kind:'road',points,options:{...options,profile:'bridge',width:plan.connectors[0].width,sections}}
+}
+
+function bridgeSurvey(points,o,options) {
+  const {sections}=options
+  if (!Array.isArray(sections) || sections.length!==points.length || options.startY!==undefined || options.endY!==undefined)
+    throw new TypeError('Use roadOnBridge to retain the measured deck sections.')
+  let length=0
+  const rows=sections.map((pair,i)=>{
+    if (!Array.isArray(pair) || pair.length!==2 || !pair.every(finitePoint))
+      throw new TypeError('Each bridge section needs two finite positions.')
+    const [a,b]=pair, center=average(a,b)
+    if (Math.abs(a.y-b.y)>1e-7 || Math.abs(distance(a,b)-o.width)>1e-7 || distance(points[i],center)>1e-7)
+      throw new RangeError('Keep the road centred on the horizontal bridge sections in the survey frame.')
+    if (i) length+=distance(points[i-1],points[i])
+    return {s:length,center,across:vec(b.x-a.x,0,b.z-a.z).normalize(),base:center.y-.08}
+  })
+  verifyRoute(rows,o.width/2)
+  return {rows,steps:Math.max(1,Math.round(o.blockLength*rows.length/length)),anchors:points,closed:false,length}
+}
+
+// Top triangles and the navigation quads use the same diagonal even when the
+// four corners of a tile lie on a warped stretch of road.
+function face(batch,a,b,c,d,u,v,tone,u0=0,v0=0) {
+  const diagonal=c.clone().sub(a)
+  const n=b.clone().sub(a).cross(diagonal).normalize()
+  const m=diagonal.cross(d.clone().sub(a)).normalize()
+  if (!n.lengthSq() || !m.lengthSq()) throw new RangeError('Degenerate road section.')
+  const i=batch.vertex(a,n,u0,v0,tone)
+  batch.vertex(b,n,u0+u,v0,tone)
+  batch.vertex(c,n,u0+u,v0+v,tone)
+  if (n.dot(m)>.99999999) {
+    batch.vertex(d,n,u0,v0+v,tone)
+    batch.quad(i,i+1,i+2,i+3)
+  } else {
+    batch.vertex(a,m,u0,v0,tone)
+    batch.vertex(c,m,u0+u,v0+v,tone)
+    batch.vertex(d,m,u0,v0+v,tone)
+    batch.indices.push(i,i+1,i+2,i+3,i+4,i+5)
+  }
+}
+
+// All bands on a station share the same simplification, so the shoulder
+// cannot peel away from the lane in a bend. Keep the full survey for walking.
+function markCuts(rows,steps,half,tolerance) {
+  function keep(i,k) {
+    const a=rows[i], b=rows[k]
+    a.cut=b.cut=true
+    let split, worst=tolerance
+    for (let j=i+1;j<k;j++) {
+      const r=rows[j], f=(r.s-a.s)/(b.s-a.s)
+      const error=a.center.clone().lerp(b.center,f).distanceTo(r.center)
+        + half*a.across.clone().lerp(b.across,f).distanceTo(r.across)
+        + Math.abs((a.bottom??0)*(1-f)+(b.bottom??0)*f-(r.bottom??0))
+      if (error>worst) {worst=error;split=j}
+    }
+    if (split) {keep(i,split);keep(split,k)}
+  }
+  for (let i=0;i<rows.length-1;i+=steps) keep(i,Math.min(rows.length-1,i+steps))
+}
+
+// Split off a narrow end of each dressed block. Darkening the actual
+// cut keeps the joint visible without a second face over the stone.
+function joint(a,b) {
+  const f=Math.min(.18,.005/(b.s-a.s))
+  const mix=(p,q)=>p.map((v,i)=>v.clone().lerp(q[i],f))
+  return {s:a.s+(b.s-a.s)*f,top:mix(a.top,b.top),bottom:mix(a.bottom,b.bottom)}
+}
+
+function course(model,strip,rows,index) {
+  const {role,color,section,side}=strip
+  const bed=role==='roadbed'
+  const first=rows[0],last=rows.at(-1),end=section.length-1
+  const mid=(section[0][0]+section[end][0])/2
+  const axis=r=>xyz(point(r,mid,bed?r.base:r.center.y+section[0][1]))
+  const rings=rows.map(row=>{
+    const top=section.map(([x,h])=>point(row,x,bed?row.base:row.center.y+h))
+    const bottom=section.map(([x])=>point(row,x,bed?row.bottom:row.base))
+    return {s:row.s,top,bottom}
+  })
+  const info={from:axis(first),to:axis(last),stationStart:first.s,stationEnd:last.s,...(side?{side}:{})}
+  const part=model.add(role,'stone',color,info,batch=>{
+    const variation=role==='carriageway'?.015:.15
+    const colorScale=1+(random(model.plan.seed ^ (index*233+(side??0)*7))-.5)*variation
+    const cuts=rings.filter((_,i)=>rows[i].cut)
+    const dressed=model.full && (role==='kerb' || role==='gutter')
+    if (dressed) cuts.splice(1,0,joint(cuts[0],cuts[1]))
+    for (let i=1;i<cuts.length;i++) {
+      const a=cuts[i-1], b=cuts[i], run=b.s-a.s
+      const tone=dressed && i===1 ? colorScale*.46 : colorScale
+      for (let j=0;j<end;j++) {
+        const d=section[j][0], span=section[j+1][0]-d
+        face(batch,a.top[j],a.top[j+1],b.top[j+1],b.top[j],span,run,tone,d,a.s)
+        face(batch,a.bottom[j],b.bottom[j],b.bottom[j+1],a.bottom[j+1],run,span,.64*tone,a.s,d)
+      }
+      face(batch,a.top[0],b.top[0],b.bottom[0],a.bottom[0],run,a.top[0].y-a.bottom[0].y,.83*tone,a.s)
+      face(batch,b.top[end],a.top[end],a.bottom[end],b.bottom[end],-run,b.top[end].y-b.bottom[end].y,.83*tone,b.s)
+    }
+    for (const [i,{top,bottom}] of [rings[0],rings.at(-1)].entries()) {
+      for (let j=0;j<end;j++) {
+        const a=i?j:j+1, b=i?j+1:j
+        face(batch,top[a],top[b],bottom[b],bottom[a],section[b][0]-section[a][0],top[a].y-bottom[a].y,.75*colorScale)
+      }
+    }
+  })
+  if (!bed) for (let i=1;i<rings.length;i++) {
+    const a=rings[i-1], b=rings[i]
+    for (let j=0;j<end;j++) {
+      const points=[a.top[j],b.top[j],b.top[j+1],a.top[j+1]].map(xyz)
+      // Ground roads are solid down to the underside of the fill. Only a
+      // bridge deck can have a real passage beneath the wearing course.
+      const lo=rows[i-1].bottom??rows[i-1].base, hi=rows[i].bottom??rows[i].base
+      const below=Math.max(points[0].y-lo,points[3].y-lo,points[1].y-hi,points[2].y-hi)
+      model.plan.surfaces.push({id:part.id,role,points,below})
+    }
+  }
+}
+
+export function buildRoad(kind,points,options={},heightAt=()=>0,site) {
+  const o=readProfile(options)
+  const bridge=o.profile==='bridge'
+  const {rows,steps,anchors,closed,length}=bridge ? bridgeSurvey(points,o,options) : survey(points,o,options,heightAt)
+  const half=o.overallWidth/2
+  const plan={kind,anchors,closed,length,width:o.width,seed:options.seed??7,detail:options.detail??'full',
+    connectors:[],surfaces:[],parts:[],road:{...o,sections:rows.map(r=>({
+      station:r.s, center:xyz(r.center), across:xyz(r.across)
+    }))}}
+  if (!closed) [rows[0],rows.at(-1)].forEach(({center,across},i)=>{
+    const direction=vec(across.z,0,-across.x).multiplyScalar(i?1:-1)
+    // A centred socket on its own would leave a step at the lane edges.
+    // Hand the next run its transverse profile, independent of direction.
+    const road=bridge ? undefined : {
+      profile:o.profile, crossfall:o.crossfall, shoulderWidth:o.shoulderWidth,
+      ...(o.kerbHeight ? {gutterWidth:o.gutterWidth,kerbHeight:o.kerbHeight} : {})
+    }
+    plan.connectors.push({id:i?'end':'start',position:xyz(center),direction:xyz(direction),width:o.width,
+      ...(road?{road}:{})})
+  })
+  const model=new Assembly(plan)
+  markCuts(rows,steps,half,model.full || bridge ? 1e-8 : .002)
+  const strips=bands(o)
+  if (!bridge) strips.unshift({role:'roadbed',color:0x826b55,section:[[-half,0],[half,0]]})
+  for (const strip of strips) {
+    const run=steps*(['kerb','gutter'].includes(strip.role)?1:3)
+    for (let i=0;i<rows.length-1;i+=run) course(model,strip,rows.slice(i,i+run+1),i)
+  }
+  for (const mesh of site?.meshes??[]) for (const {points} of plan.surfaces) {
+    if (mesh.lift(points,{above:o.headroom})>0)
+      throw new RangeError('Rock intersects the road or its headroom. Reroute the road or adjust its elevations.')
+  }
+  return model.compile()
+}

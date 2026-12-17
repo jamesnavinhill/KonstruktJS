@@ -541,7 +541,14 @@ export function masonryBridge(model, site, options) {
   })
   model.plan.arch = {
     profile: 'masonry', clearSpan: span.span, clearRise: options.clearRise, paving: options.paving,
-    ...(!options.paving ? { deckLine: uniformStations.map(s => ({ ...site.at(s), y: elevation(s) })) } : {}),
+    ...(!options.paving ? {
+      deckLine: uniformStations.map(s => ({ ...site.at(s), y: elevation(s) })),
+      // The road belongs to the host. These exact sections bound the
+      // solid banks without registering a second navigable road.
+      deckPanels: surfaces.map(({a,b,points}) => ({
+        role: 'deck', a, b, below, points: points.map(p => ({ ...p, y: p.y + lift }))
+      }))
+    } : {}),
     springY: (springStart + springEnd) / 2, springYStart: springStart, springYEnd: springEnd,
     crownY: arch.point(Math.PI / 2, arch.radius).y,
     springStart: springStartPoint, springEnd: springEndPoint,

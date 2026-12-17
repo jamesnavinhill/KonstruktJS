@@ -5,6 +5,7 @@ import {createAssemblyRig,type AssemblyStep} from 'konstruktjs'
 import {createWetness as wetGPU} from 'konstruktjs/webgpu'
 import {createTerrainMesh,createWalkSurface,createWetness,type Terrain} from 'konstruktjs'
 import {createCoverRig,createGateRig,prepareStructure,describePlacement,spanBetween,approachTo,axisLimits,buildStructure,createFinishes,kinds,type Kind} from 'konstruktjs'
+import { createSnapIndex, roadOnBridge, type RoadProfile, type SnapHit } from 'konstruktjs'
 const path = [{x:0,z:0},{x:8,z:0}] as const
 const barrel=buildStructure('rainBarrel',[{x:0,z:0},{x:.74,z:0}],{pipe:true,style:'steel'})
 const tank=createRainBarrelRig(barrel)
@@ -49,6 +50,9 @@ const spring:number|undefined=canal.plan.arch?.springStart.y
 const underpass=buildStructure('archBridge',path,{profile:'masonry',width:5.373,clearSpan:3.78,clearRise:1.621,
   startY:.09,endY:.09,springYStart:-4.17,springYEnd:-4.17,paving:false})
 const roadByHost:boolean|undefined=underpass.plan.arch?.paving
+const waterway=createWalkSurface(()=>-4.9)
+waterway.add('underpass',underpass.plan)
+if(underpass.plan.arch?.deckPanels)waterway.add('road',{surfaces:underpass.plan.arch.deckPanels})
 underpass.dispose()
 const join=prepareStructure('vineyardWall',path,{ends:{start:{flushCut:true,support:'shared'}}})
 const plane:number|undefined=join.plan.endPlanes?.start?.bearingY
@@ -114,6 +118,10 @@ pool.dispose()
 const hinged=buildStructure('yardFence',path,{gate:'double'})
 const rig=createGateRig(hinged)
 rig.setAngles(95,55)
+const movingGate:import('konstruktjs').SiteData=rig.describe(new Matrix4(),p=>p.role==='gate-stile')
+movingGate.colliders.map(c=>c.matrix.clone())
+const activeOpening=rig.describe().openings[0]
+if ('leaves' in activeOpening) activeOpening.leaves.map(l=>l.tip)
 rig.dispose()
 hinged.dispose()
 const yard=prepareStructure('yardFence',path,{gate:'double',secondAngle:80})
@@ -124,6 +132,29 @@ const deck=buildStructure('playTower',[{x:-1,z:0},{x:1,z:0}],{openings:['start',
 const [a,b]=deck.plan.connectors!
 spanBetween('suspensionBridge',a,b,{sag:.22})
 approachTo('ladder',a,.8,{rungs:'flat'})
+const dockRecipe=approachTo('shoreRamp',a,4,{startY:.035,railing:'left',maxGrade:.22,detail:'low'})
+const street=buildStructure('road',path,{profile:'street',gutterWidth:.2,kerbHeight:.13,crossfall:.02})
+const measuredRoad:RoadProfile|undefined=describePlacement(street.plan).road
+const snap=createSnapIndex({crossingTolerance:.02})
+snap.add('street',street.plan)
+snap.add('tower',describePlacement(deck.plan))
+snap.add('survey',[{x:0,y:.15,z:0},{x:1,y:.3,z:2}])
+const selected:SnapHit|null=snap.nearest({x:1,z:0,y:.1},{heightTolerance:.2,types:['connector','crossing']})
+if(selected?.type==='connector') approachTo('shoreRamp',selected.connector,4)
+if(selected?.type==='crossing') selected.otherId.toLowerCase()
+// @ts-expect-error A surveyed line requires explicit elevations
+snap.add('missing-height',[{x:3,z:1},{x:4,z:1}])
+snap.remove('tower')
+snap.clear()
+measuredRoad?.sections.map(s=>s.center.y)
+const bridgeRoad=roadOnBridge(buildStructure('archBridge',path,{profile:'masonry',paving:false}).plan)
+approachTo('road',a,4,{profile:'country',shoulderWidth:.5})
+buildStructure(bridgeRoad.kind,bridgeRoad.points,bridgeRoad.options).dispose()
+// @ts-expect-error The arch already supplies the width
+roadOnBridge(street.plan,{width:5})
+buildStructure(dockRecipe.kind,dockRecipe.points,dockRecipe.options).dispose()
+// @ts-expect-error The socket supplies endY
+approachTo('shoreRamp',a,4,{endY:2})
 describePlacement(deck.plan,new Matrix4())
 const woody=buildStructure('livingWillow',path)
 const p:[number,number][]|undefined=woody.plan.guides?.[0].path
