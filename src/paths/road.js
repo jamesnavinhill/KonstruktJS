@@ -1,12 +1,13 @@
 import { Assembly, random, vec, xyz } from '../crossings/geometry.js'
 import { distance as metres } from '../terrain/site.js'
 import { preparePath } from '../stone/path.js'
+import { rowAt, point, verifyRoute, face } from './strip.js'
 
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)
 const average = (a,b) => vec((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2)
 const finitePoint = p => [p?.x,p?.y,p?.z].every(n=>Number.isFinite(n) && Math.abs(n)<=1e5)
 
-function readProfile(options) {
+export function readProfile(options) {
   function number(key, initial, min, max) {
     const n = options[key] === undefined ? initial : options[key]
     if (!Number.isFinite(n) || n < min || n > max)
@@ -33,9 +34,9 @@ function readProfile(options) {
     crossfall, blockLength, maxGrade}
 }
 
-// Positive offsets follow the left normal in the XZ plan. Each band is a
+// Positive offsets point towards +Z on a +X run. Each band is a
 // piecewise-linear cross section. Neighbouring strips share the same cut.
-function bands(o) {
+export function bands(o) {
   const {profile, width, crossfall, gutterWidth:g, kerbHeight:h, kerbWidth:k, shoulderWidth:w} = o
   const t = width/2, edge = -t*crossfall
   const colour = profile==='path' ? 0xb69c78 : profile==='country' ? 0x746e64 : 0x514f4b
@@ -53,23 +54,6 @@ function bands(o) {
     if (w) add('shoulder',profile==='path'?0x92816a:0xaa9575,[[b,edge],[b+w,edge-.04*w]])
   }
   return strips
-}
-
-function rowAt(path,s) {
-  const p = path.at(s), q = path.at(s,1)
-  return {s,center:vec(p.x,0,p.z),across:vec(q.x-p.x,0,q.z-p.z).normalize()}
-}
-const point = (r,t,y) => r.center.clone().addScaledVector(r.across,t).setY(y)
-function verifyRoute(rows, half) {
-  // Any inverted offset triangle would fold the wearing course over itself.
-  for (let i=1;i<rows.length;i++) {
-    const a=rows[i-1], b=rows[i]
-    for (const sign of [-1,1]) {
-      const along=point(b,half*sign,0).sub(point(a,half*sign,0))
-      for (const {across} of [a,b]) if (along.x*across.z-along.z*across.x<1e-6)
-        throw new RangeError('Road edges fold into the bend. Widen the turn or use a narrower profile.')
-    }
-  }
 }
 
 function survey(points,o,options,heightAt) {
@@ -133,12 +117,12 @@ function survey(points,o,options,heightAt) {
   return {rows,steps,anchors:path.anchors,closed:path.closed,length:path.length}
 }
 
-// A surveyed arch already specifies every chord of the upper road. Preserve
+// A surveyed crossing specifies every chord of the upper road. Preserve
 // those cuts exactly, including an asymmetric crown and internal grade breaks.
 export function roadOnBridge(plan,options={}) {
-  const {paving,deckPanels}=plan?.arch??{}
+  const {paving,deckPanels}=plan?.arch??plan?.culvert??{}
   if (paving!==false || !Array.isArray(deckPanels) || !deckPanels.length)
-    throw new TypeError('Use a masonry arch built with paving: false.')
+    throw new TypeError('Use a masonry arch or culvert built with paving: false.')
   if (!options || typeof options!=='object' || Object.keys(options).some(k=>!['detail','seed'].includes(k)))
     throw new TypeError('The bridge supplies the road dimensions. Choose only detail and seed.')
   const pair=(a,b)=>[xyz(a),xyz(b)]
@@ -164,27 +148,6 @@ function bridgeSurvey(points,o,options) {
   })
   verifyRoute(rows,o.width/2)
   return {rows,steps:Math.max(1,Math.round(o.blockLength*rows.length/length)),anchors:points,closed:false,length}
-}
-
-// Top triangles and the navigation quads use the same diagonal even when the
-// four corners of a tile lie on a warped stretch of road.
-function face(batch,a,b,c,d,u,v,tone,u0=0,v0=0) {
-  const diagonal=c.clone().sub(a)
-  const n=b.clone().sub(a).cross(diagonal).normalize()
-  const m=diagonal.cross(d.clone().sub(a)).normalize()
-  if (!n.lengthSq() || !m.lengthSq()) throw new RangeError('Degenerate road section.')
-  const i=batch.vertex(a,n,u0,v0,tone)
-  batch.vertex(b,n,u0+u,v0,tone)
-  batch.vertex(c,n,u0+u,v0+v,tone)
-  if (n.dot(m)>.99999999) {
-    batch.vertex(d,n,u0,v0+v,tone)
-    batch.quad(i,i+1,i+2,i+3)
-  } else {
-    batch.vertex(a,m,u0,v0,tone)
-    batch.vertex(c,m,u0+u,v0+v,tone)
-    batch.vertex(d,m,u0,v0+v,tone)
-    batch.indices.push(i,i+1,i+2,i+3,i+4,i+5)
-  }
 }
 
 // All bands on a station share the same simplification, so the shoulder
@@ -214,14 +177,14 @@ function joint(a,b) {
   return {s:a.s+(b.s-a.s)*f,top:mix(a.top,b.top),bottom:mix(a.bottom,b.bottom)}
 }
 
-function course(model,strip,rows,index) {
+export function course(model,strip,rows,index,level=(r,x,h)=>r.center.y+h) {
   const {role,color,section,side}=strip
   const bed=role==='roadbed'
   const first=rows[0],last=rows.at(-1),end=section.length-1
   const mid=(section[0][0]+section[end][0])/2
-  const axis=r=>xyz(point(r,mid,bed?r.base:r.center.y+section[0][1]))
+  const axis=r=>xyz(point(r,mid,bed?r.base:level(r,mid,section[0][1])))
   const rings=rows.map(row=>{
-    const top=section.map(([x,h])=>point(row,x,bed?row.base:row.center.y+h))
+    const top=section.map(([x,h])=>point(row,x,bed?row.base:level(row,x,h)))
     const bottom=section.map(([x])=>point(row,x,bed?row.bottom:row.base))
     return {s:row.s,top,bottom}
   })
@@ -230,7 +193,9 @@ function course(model,strip,rows,index) {
     const variation=role==='carriageway'?.015:.15
     const colorScale=1+(random(model.plan.seed ^ (index*233+(side??0)*7))-.5)*variation
     const cuts=rings.filter((_,i)=>rows[i].cut)
-    const dressed=model.full && (role==='kerb' || role==='gutter')
+    // A transverse joint would change the diagonal of a tapered return.
+    // Leave that last stone intact so the visible ramp and floor coincide.
+    const dressed=model.full && first.taper===last.taper && (role==='kerb' || role==='gutter')
     if (dressed) cuts.splice(1,0,joint(cuts[0],cuts[1]))
     for (let i=1;i<cuts.length;i++) {
       const a=cuts[i-1], b=cuts[i], run=b.s-a.s
@@ -263,6 +228,16 @@ function course(model,strip,rows,index) {
   }
 }
 
+// A centred socket on its own would leave a step at the lane edges.
+// Hand the next run its transverse profile, independent of direction.
+export function roadEnd(o,id,center,direction) {
+  const road=o.profile==='bridge' ? undefined : {
+    profile:o.profile, crossfall:o.crossfall, shoulderWidth:o.shoulderWidth,
+    ...(o.kerbHeight ? {gutterWidth:o.gutterWidth,kerbHeight:o.kerbHeight} : {})
+  }
+  return {id,position:xyz(center),direction:xyz(direction),width:o.width,...(road?{road}:{})}
+}
+
 export function buildRoad(kind,points,options={},heightAt=()=>0,site) {
   const o=readProfile(options)
   const bridge=o.profile==='bridge'
@@ -274,14 +249,7 @@ export function buildRoad(kind,points,options={},heightAt=()=>0,site) {
     }))}}
   if (!closed) [rows[0],rows.at(-1)].forEach(({center,across},i)=>{
     const direction=vec(across.z,0,-across.x).multiplyScalar(i?1:-1)
-    // A centred socket on its own would leave a step at the lane edges.
-    // Hand the next run its transverse profile, independent of direction.
-    const road=bridge ? undefined : {
-      profile:o.profile, crossfall:o.crossfall, shoulderWidth:o.shoulderWidth,
-      ...(o.kerbHeight ? {gutterWidth:o.gutterWidth,kerbHeight:o.kerbHeight} : {})
-    }
-    plan.connectors.push({id:i?'end':'start',position:xyz(center),direction:xyz(direction),width:o.width,
-      ...(road?{road}:{})})
+    plan.connectors.push(roadEnd(o,i?'end':'start',center,direction))
   })
   const model=new Assembly(plan)
   markCuts(rows,steps,half,model.full || bridge ? 1e-8 : .002)

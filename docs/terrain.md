@@ -99,6 +99,109 @@ Fix either centre height with `startY` or `endY`. Two heights define a straight 
 
 Pass a road connector to `approachTo('road', socket, run)` to continue a route along the outward tangent. Its `road` record supplies the profile, crossfall, shoulder width and any kerb and gutter dimensions. A bridge connector uses zero crossfall. Give the recipe the local ground survey when you build it.
 
+## T-junctions
+
+Build the junction first. Each of the three sockets carries the measured profile needed by its extension. On a street from −X to +X, `side:'right'` opens a path towards +Z. The opposite gutter and kerb run through. Two curved returns taper to the branch shoulders. The path meets the street edge without a kerb or a gutter across the opening.
+
+```js
+import { approachTo, buildStructure, createWalkSurface } from 'konstruktjs'
+
+const terrain = () => 0
+const node = buildStructure('roadJunction', [{x:-3.2,z:0},{x:3.2,z:0}], {
+  width:3.4, branchWidth:1.8, branchProfile:'path', side:'right',
+  branchLength:3, cornerRadius:.75
+}, terrain)
+const walk = createWalkSurface(terrain)
+walk.add('junction', node.plan)
+scene.add(node.group)
+const roads = node.plan.connectors.map(socket => {
+  const r = approachTo('road', socket, 2.4)
+  const arm = buildStructure(r.kind, r.points, r.options, terrain)
+  walk.add(socket.id, arm.plan)
+  scene.add(arm.group)
+  return arm
+})
+```
+
+- The main street runs between two endpoints 5–24 m apart. The branch starts at its midpoint, perpendicular to the street. Measure `branchLength` from the carriageway edge to the outer socket and `cornerRadius` at the land side of each turn. Leave room for both returns. Increasing branch width or corner radius can require a longer street.
+- The junction occupies one level pad. Its centre rises above the highest sampled terrain, or set a fixed `levelY` with room for drainage. The street keeps its transverse `crossfall`, `gutterWidth`, `kerbHeight` and `shoulderWidth`. The branch can use its own `branchCrossfall` and `branchShoulderWidth`. The three sockets are named `start`, `end` and `branch`.
+- Use `plan.junction.center`, `branchOrigin` and `branchCrown` to follow the path across the street crown, edge and first full branch section. `createSnapIndex` uses both axes independently. The walk polygons use the same cuts as the mesh. Keep the junction footprint clear of other road meshes.
+- The two input points can face any direction. This construction supports a single perpendicular arm. Plan curves and changes in grade as separate approach runs.
+
+## Box culverts
+
+Use a `culvert` for a narrow channel under a road. The two endpoints describe the **road** in the local XZ plane. With zero skew the stream runs across the road. A positive `skew` moves the right-hand portal towards the end of the road. The measured clear span is perpendicular to the stream, even on a diagonal.
+
+```js
+import { buildStructure, createDrainCut, createWalkSurface, roadOnBridge } from 'konstruktjs'
+
+const terrain = x => .04*x
+const box = buildStructure('culvert', [{x:-3,z:0},{x:3,z:0}], {
+  width:3.7, clearSpan:1.55, clearHeight:1.2, skew:18,
+  inlet:'left', inletY:-1.75, outletY:-1.85, wingLength:1, paving:false
+}, terrain)
+const top = roadOnBridge(box.plan)
+const lane = buildStructure(top.kind, top.points, top.options)
+const cut = createDrainCut(box.plan, terrain)
+const walk = createWalkSurface({heightAt:cut, waterAt:-1.6})
+walk.add('crossing', box.plan)
+walk.add('lane', lane.plan)
+
+console.log(walk.sample(0,0).role)             // carriageway
+console.log(walk.sample(0,0,-1.8).headroom)   // 1.6 m above the bed
+```
+
+- A 2.4–12 m road segment carries a 0.8–8 m lane. Set `startY` and `endY` for a measured road, or let the builder sample both banks. With the default `paving:true` the assembly includes its own wearing course. When supplying the top separately use `paving:false`, as above.
+- Choose `clearSpan` between 0.4 and 4 m. Leave at least 0.28 m of bank on both sides at both portals. Lengthen the road as the skew increases. Use a [bridge](stone-bridge.md) for a wider channel.
+- `clearHeight` sets the minimum opening above the bed at the lowest corner. With no surveyed levels the bed fits this opening. Set `inletY` or `outletY` to pin the bed elevation at the outer end of an apron. `fall` is a grade in metres per metre along the stream, default 0.012. Two pinned levels determine the grade. Omit `fall` in that case.
+- `plan.culvert.grade` is the measured grade. `plan.culvert.fall` is the total drop in metres. Channel sections run from left to right across the road. Their widths follow the road axis and include the flared aprons. Set `wingLength:0` for flush ends. `plan.passages` locates both clear portals. The four connector IDs are `start`, `end`, `inlet` and `outlet`.
+- Use the cut height sampler when generating the host terrain and querying the floor. Extend the stream beyond the two aprons in the host. Existing mesh colliders stay intact. If a rock occupies the opening, change the survey or cut the source terrain mesh first. The floor probe reports headroom at a point. Use a physics controller for side collisions.
+
+## Timber revetments
+
+Trace the foot of the bank with an open path. The path direction determines the wet side. On a run towards +X, `right` puts the exposed piles and wales on +Z. Supply the bed level under the boards and piles. Backfill belongs to the host terrain.
+
+```js
+const bank = buildStructure('revetment', [{x:-4,z:0},{x:0,z:-.4},{x:4,z:0}], {
+  height:1.15, bay:1.5, waterSide:'right', pileShape:'round',
+  embedDepth:.55, freeboard:.15
+}, {heightAt:x=>.03*x, waterAt:.95})
+
+const crest = bank.plan.guides.find(g=>g.id==='copingEdge')
+console.log(crest.points, bank.plan.footings)
+```
+
+With a relative height the cap rises where necessary to leave the requested freeboard. Use `topY` instead for a fixed quay edge. Insufficient freeboard at that height is an error. Choose a wall height of 0.45–3 m, a maximum bay of 0.7–2.4 m and embedment of 0.25–2 m. The end sockets sit on the cap. The pile footings record ground contact and embedment separately.
+
+## Channel drains
+
+Draw an open line with `buildStructure('drain', points, options, ground)` or take the exact cross sections of an existing road. The second method keeps both sides of each bend on the original survey. Use an open ground road. A kerbed street needs space for a shoulder beyond its kerb.
+
+```js
+import { buildStructure, createDrainCut, createWalkSurface, drainAlongRoad } from 'konstruktjs'
+
+const ground = (x, z) => .04 * x
+const road = buildStructure('road', [{x:-6,z:0},{x:0,z:.6},{x:6,z:0}],
+  {profile:'country', width:3.7}, ground)
+const recipe = drainAlongRoad(road.plan, 'right', {cover:'grate', width:.44})
+const run = buildStructure(recipe.kind, recipe.points, recipe.options)
+scene.add(road.group, run.group)
+
+const heightAt = createDrainCut(run.plan, ground)
+const walk = createWalkSurface(heightAt)
+walk.add('road', road.plan)
+walk.add('drain', run.plan)
+const discharge = run.plan.connectors.find(c => c.id === 'outlet')
+console.log(discharge.position, run.plan.drain.fall)
+```
+
+Feed the returned height function to the host terrain as well. It lowers the height field to 2 mm below the base where necessary and leaves the rest alone. Use a sufficiently fine grid near the channel walls. Existing triangle meshes need their own cut. For a placed model, pass an upright `describePlacement` result to `createDrainCut` in the same frame as the terrain.
+
+- `width` spans both outer faces (0.28–0.9 m). `depth` is the minimum distance from rim to invert, the bottom of the flow channel (0.12–0.65 m). The target block length is 0.4–1.5 m.
+- `minFall` is the minimum vertical drop per horizontal metre, from 0 to 0.1. The default 0.01 gives 1 cm per metre. The lower endpoint is the outlet by default. Choose `outlet: 'start'` or `'end'` to direct flow. The bed can deepen beneath a crest. Split the run at abrupt steps or where it would need more than 3 m depth.
+- `cover: 'open'` exposes the bed to walk and water queries. Both `'grate'` and `'slot'` have actual openings in the mesh and a continuous travel surface. The two levels of detail share the same dimensions, part IDs, connections and navigation polygons.
+- `plan.drain.sections` gives the rim centre, transverse direction, invert and station. The inlet and outlet connectors sit on the invert. Use the channel profile for a water effect or a host simulation. KonstruktJS does not calculate discharge capacity.
+
 ## From bank to boardwalk
 
 Build the pier first. Its connector already includes the freeboard and the direction away from the deck. `approachTo` measures the horizontal run out from that socket, then returns a recipe pointing back toward it.

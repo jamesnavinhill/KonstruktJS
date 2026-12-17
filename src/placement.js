@@ -15,6 +15,9 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
   const direction=p=>point(vector(p).transformDirection(m))
   const slot=s=>({...s,position:at(s.position),direction:direction(s.direction),...(s.road?{road:{...s.road}}:{})})
   const poly=s=>({...s,points:s.points.map(at)})
+  const channel=d=>({...d,up:direction({x:0,y:1,z:0}),sections:d.sections.map(s=>({
+    ...s,center:at(s.center),across:direction(s.across),invert:at(s.invert)
+  }))})
   const endPlane=e=>{
     if(!e)return null
     const axisPoint=at(e.axisPoint)
@@ -80,6 +83,12 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     ...(plan.kind==='wall' && plan.piers ? {piers:plan.piers.map(p=>({...p,position:at(p.position),
       topY:at({...p.position,y:p.topY}).y}))} : {}),
     ...(plan.arch ? {arch:arch(plan.arch)} : {}),
+    ...(plan.junction ? {junction:{...plan.junction,center:at(plan.junction.center),
+      branchOrigin:at(plan.junction.branchOrigin),branchCrown:at(plan.junction.branchCrown)}} : {}),
+    ...(plan.drain ? {drain:channel(plan.drain)} : {}),
+    ...(plan.culvert ? {culvert:{...channel(plan.culvert),deckLine:plan.culvert.deckLine.map(at),
+      deckPanels:plan.culvert.deckPanels.map(poly),soffit:plan.culvert.soffit.map(face=>face.map(at)),
+      cover:plan.culvert.cover.map(poly)}} : {}),
     ...(plan.road ? {road:{...plan.road,sections:plan.road.sections.map(s=>({
       station:s.station,center:at(s.center),across:direction(s.across)
     }))}} : {}),
@@ -87,7 +96,8 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     connectors:(plan.connectors??[]).map(slot),
     fasteners:(plan.fasteners??[]).map(s=>s.mountPoint?{...slot(s),mountPoint:at(s.mountPoint)}:slot(s)),
     wallAnchors:(plan.wallAnchors??[]).map(slot),
-    footings:(plan.footings??[]).filter(s=>s.position).map(s=>({...s,position:at(s.position)})),
+    footings:(plan.footings??[]).filter(s=>s.position).map(s=>({...s,position:at(s.position),
+      ...(Number.isFinite(s.waterY)?{waterY:at({...s.position,y:s.waterY}).y}:{})})),
     surfaces:(plan.surfaces??[]).map(poly),
     guides:(plan.guides??[]).map(g=>({id:g.id,radius:g.radius,points:g.points.map(at),
       ...(g.location!==undefined?{location:g.location,row:g.row,sag:g.sag}:{}),

@@ -21,6 +21,10 @@ const stages = {
   boardwalk:['pile','tie brace','bearer','joist','sleeper','board',...railing],
   shoreRamp:['shore-sill pile','support-seat end-seat','stringer','deck-plank','guard-post','lower-rail','baluster','handrail'],
   road:['roadbed','kerb','gutter','carriageway','shoulder'],
+  roadJunction:['carriageway','gutter','kerb','shoulder'],
+  drain:['channel-bed','channel-wall','grate slot-cover'],
+  revetment:['pile','lagging','wale','bolt','cap'],
+  culvert:['channel-bed','jamb','headwall','wing-wall','lintel','carriageway','wing-cap coping'],
   stairs:['upright','tie brace','stringer','riser tread board',...railing],
   pergola:lattice, trellis:lattice,
   pavilion:['column','joist','deck-board','column-base','rail tie','saltire',...roof],
@@ -111,7 +115,7 @@ export function assemblyOrder({plan,bounds},{lift,timing}) {
   const pass=new Map()
   rows.forEach((roles,i)=>{for(const r of roles.split(' '))if(!pass.has(r))pass.set(r,i)})
   const station=stationAt(anchors)
-  const groundPath=['paving','stepping','edging','road'].includes(kind)
+  const groundPath=['paving','stepping','edging','road','roadJunction','drain'].includes(kind)
   const height=Math.max(.001,bounds.max.y-bounds.min.y)
   const base=Math.min(.76,Math.max(.15,height*.25))
   const parents=new Map()

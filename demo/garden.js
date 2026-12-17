@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { poolWater } from './pool-water.js'
-import { buildStructure } from '../src/index.js'
+import { buildStructure, createDrainCut } from '../src/index.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 export const plantModels = new Map()
@@ -38,10 +38,11 @@ function inside(ring,x,z) {
 }
 
 // A cut through the soil keeps the boundaries legible even at a very low angle.
-function soil(group,cx,cz,w,d,heightAt,depth,green,plan) {
-  const density=plan.pool?16:Math.min(16,Math.sqrt(84000/(w*d)),420/Math.max(w,d))
+function soil(group,cx,cz,w,d,heightAt,depth,green,plan,shore) {
+  const density=plan.pool?16:Math.min(plan.drain?48:shore?28:16,Math.sqrt(84000/(w*d)),(plan.drain?640:420)/Math.max(w,d))
   const nx=Math.ceil(w*density),nz=Math.ceil(d*density),rand=random(642)
   const arena=green&&pen(plan),sand=new T.Color(0xc0a37c)
+  const verge=green&&plan.drain&&plan.drain.sections.map(s=>s.center)
   const geo=new T.PlaneGeometry(w,d,nx,nz).rotateX(-Math.PI/2).translate(cx,0,cz)
   const pos=geo.attributes.position,colors=[],c=new T.Color(),rim=[]
   const a=new T.Color(green?0x54642b:0xe6ddc9),b=new T.Color(green?0x9ca74e:0xf3eddf)
@@ -49,6 +50,11 @@ function soil(group,cx,cz,w,d,heightAt,depth,green,plan) {
     const x=pos.getX(i),z=pos.getZ(i)
     pos.setY(i,heightAt(x,z)-.009)
     c.copy(a).lerp(b,.38+.32*field(x,z)+.30*(rand()-.5))
+    if(shore && shore.clear(x,z))c.lerp(sand,.76)
+    if(verge){
+      const strip=alongPath(verge,x,z)-plan.width/2
+      c.lerp(sand,T.MathUtils.smoothstep(.43-strip,.01,.13)).multiplyScalar(.96+.12*(rand()-.5))
+    }
     if(arena&&inside(plan.posts,x,z))c.copy(sand).multiplyScalar(.96+.085*field(x,z)+.13*(rand()-.5))
     colors.push(c.r,c.g,c.b)
   }
@@ -74,6 +80,7 @@ function soil(group,cx,cz,w,d,heightAt,depth,green,plan) {
   for(let i=0;i<nz;i++)rim.push(i*(nx+1)+nx)
   for(let i=nx;i>0;i--)rim.push(nz*(nx+1)+i)
   for(let i=nz;i>0;i--)rim.push(i*(nx+1))
+  if(shore&&green)streamSurface(group,pos,rim,nx,nz,shore.water)
   const wall=[],tones=[],indices=[]
   const levels=green?[0,.035,.073,.11,.15,.19,.24,.31,.40,.48]:[0,.045]
   const extra=Math.max(...rim.map(i=>pos.getY(i)))-depth
@@ -85,7 +92,8 @@ function soil(group,cx,cz,w,d,heightAt,depth,green,plan) {
     const k=rim[i],x=pos.getX(k),z=pos.getZ(k),y=pos.getY(k)
     const variation=green&&j&&Number.isFinite(level) ? Math.min(.01,.012*field(x,z)+.009*(rand()-.5)):0
     wall.push(x,Number.isFinite(level)?Math.max(depth,y-level+variation):depth,z)
-    c.setHex(palette[Math.min(j,palette.length-1)]).multiplyScalar(green?.84+rand()*.27+.08*Math.sin(j*.83):1)
+    const layer=shore&&shore.water(x,z)>y?j+3:j
+    c.setHex(palette[Math.min(layer,palette.length-1)]).multiplyScalar(green?.84+rand()*.27+.08*Math.sin(j*.83):1)
     tones.push(c.r,c.g,c.b)
     const p=j*count+i,q=j*count+(i+1)%count
     if(j)indices.push(p-count,q-count,p,q-count,q,p)
@@ -121,18 +129,35 @@ function alongPath(path,x,z) {
   return Math.sqrt(best)
 }
 
-function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
+// Use the three sockets to orient the two verges. The clearance around a
+// return follows its land-side radius, including on a left-hand branch.
+function junctionClearance(plan) {
+  const {center,streetWidth,branchWidth,cornerRadius:r}=plan.junction
+  const [,main,branch]=plan.connectors
+  const A=main.width/2,B=branch.width/2,H=streetWidth/2
+  const C=B+r+H-A,V=H+r
+  const distance=(x,z,d)=>(x-center.x)*d.x+(z-center.z)*d.z
+  return (x,z)=>{
+    const a=Math.abs(distance(x,z,main.direction)),b=distance(x,z,branch.direction)
+    if(b<0)return -b-H
+    if(a>=C)return b-H
+    if(b>=V)return a-B-Math.max(H-A,branchWidth/2-B)
+    return r-Math.hypot(C-a,V-b)
+  }
+}
+
+function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan,shore) {
   const rand=random(132),placements=new Map(),obj=new T.Object3D()
   const {kind,options:o,points}=recipe
-  const half=kind==='deadHedge'?o.width/2+.08:kind==='fascine'?o.diameter/2+.07:
+  const half=plan.junction?0:kind==='deadHedge'?o.width/2+.08:kind==='fascine'?o.diameter/2+.07:
     kind==='steppingLogs'?o.diameter/2+.25:kind==='wall'?o.width/2:kind==='pergola'?o.width/2:
     plan.road?plan.road.overallWidth/2:plan.width?plan.width/2:typeof o.width==='number'?o.width/2:
     ['boardwalk','stairs','paving','stoneStairs','hedge','platform','ramp','hillside','stepping','edging'].includes(kind)?o.width/2:
     ['worm','stake','hybrid'].includes(kind)?.81:.15
-  const edge=kind==='pergola'?.02:kind==='stepping'?.035:.12
+  const edge=kind==='pergola'?.02:kind==='stepping'?.035:plan.drain?.42:.12
   const arena=pen(plan)
   const entrance=plan.closed?null:plan.opening??plan.gates?.find(g=>g.leaves)
-  const clear=(x,z)=>arena&&inside(plan.posts,x,z) || entrance && Math.abs((x-entrance.position.x)*entrance.direction.z-(z-entrance.position.z)*entrance.direction.x)<entrance.width/2+.12 ||
+  const clear=(x,z)=>shore?.clear(x,z) || arena&&inside(plan.posts,x,z) || entrance && Math.abs((x-entrance.position.x)*entrance.direction.z-(z-entrance.position.z)*entrance.direction.x)<entrance.width/2+.12 ||
     kind==='picket' && o.gate && Math.abs(x-cx)<o.gateWidth/2+.2
   function plant(name,x,z,scale,angle=rand()*Math.PI*2,lift=0) {
     if(!plantModels.has(name))return
@@ -161,8 +186,8 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
   }
   // A pool is a rectangle, even at the short ends. A capsule around its
   // centreline would leave two bare semicircles in the surrounding turf.
-  const centreline=plan.road?.sections.map(row=>row.center)??points
-  const clearance=plan.rotunda?((x,z)=>Math.hypot(x-plan.rotunda.center.x,z-plan.rotunda.center.z)-plan.rotunda.outerRadius+half):plan.pool?((x,z)=>{
+  const centreline=(plan.road??plan.drain)?.sections.map(row=>row.center)??points
+  const clearance=plan.junction?junctionClearance(plan):plan.rotunda?((x,z)=>Math.hypot(x-plan.rotunda.center.x,z-plan.rotunda.center.z)-plan.rotunda.outerRadius+half):plan.pool?((x,z)=>{
     const [a,b]=points,{length,width,copingWidth}=plan.pool
     const u=(b.x-a.x)/length,v=(b.z-a.z)/length
     const along=Math.abs((x-a.x)*u+(z-a.z)*v-length/2)-length/2
@@ -170,11 +195,12 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
     return half+Math.max(along,across)-copingWidth
   }):((x,z)=>alongPath(centreline,x,z))
   const sample=()=>[cx+(rand()-.5)*(w-.055),cz+(rand()-.5)*(d-.055)]
-  const lowBorder=!!plan.road||!!plan.arch||['shoreRamp','rotunda','wattle','hurdle','deadHedge','livingWillow','fascine','steppingLogs','ropeRail','boulders','dryStone','polygonal','gabion','hedge','pool','poolCoping','bench','lounge','ladder','climbingNet','sandbox','balanceBeam','slide','table','raisedBed','planter','yardFence','rainBarrel','compostBin','courtWall','arcade','vineyardWall','gardenPortal','balustrade','estateFence','terraceRail','wireTrellis','bedEdge'].includes(kind)
+  const lowBorder=!!plan.junction||!!plan.culvert||!!plan.drain||!!plan.road||!!plan.arch||['shoreRamp','rotunda','wattle','hurdle','deadHedge','livingWillow','fascine','steppingLogs','ropeRail','boulders','dryStone','polygonal','gabion','hedge','pool','poolCoping','bench','lounge','ladder','climbingNet','sandbox','balanceBeam','slide','table','raisedBed','planter','yardFence','rainBarrel','compostBin','courtWall','arcade','vineyardWall','gardenPortal','balustrade','estateFence','terraceRail','wireTrellis','bedEdge'].includes(kind)
   const patches=[]
   if(kind==='pergola'&&points.length===2&&points[0].z===0)for(const p of plan.parts.filter(p=>p.art==='pfosten'))patches.push([p.x,p.z+Math.sign(p.z)*.46])
   for(let i=0;i<65 && patches.length<15;i++) {
     const [x,z]=sample()
+    if(plan.drain&&clearance(x,z)<half+.82)continue
     if((lowBorder&&z>cz-.1)||(['edging','bedEdge'].includes(kind)&&z>cz-.4) || clear(x,z) || clearance(x,z)<half+.38 || Math.abs(z-cz)>d/2-.28 || Math.abs(x-cx)>w/2-.35)continue
     patches.push([x,z])
   }
@@ -193,6 +219,7 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
     if(back||j%3===0)plant(j%2?'bracken':'shrubRose',x,z,j%2?.49:.9)
     for(let i=0;i<18;i++) {
       const px=x+(rand()-.5)*1.3,pz=z+(rand()-.5)*.85
+      if(plan.drain&&clearance(px,pz)<half+.54)continue
       if((lowBorder&&pz>cz)||(['edging','bedEdge'].includes(kind)&&pz>cz-.25) || clear(px,pz) || Math.abs(px-cx)>w/2-.12||Math.abs(pz-cz)>d/2-.1||clearance(px,pz)<half+.18)continue
       const name=i<2?'lavender':i<12?'oxeyeDaisy':j%3?'cornflower':'poppy'
       plant(name,px,pz,(.68+rand()*.52)*(back?1.26:1))
@@ -244,6 +271,98 @@ function plantGarden(group,cx,cz,w,d,heightAt,recipe,plan) {
   }
 }
 
+// The cut bank and the stream are removable scenery. Both use the same
+// survey as the timbers, including a reversed shoreline and edited bends.
+function bankSite(plan,heightAt) {
+  const edge=plan.guides.find(g=>g.id==='copingEdge').points
+  const side=plan.profile.waterSide==='right'?1:-1
+  const segments=edge.slice(1).map((b,i)=>{
+    const a=edge[i],dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz)
+    return {a,u:dx/l,v:dz/l,l}
+  })
+  const distance=(x,z)=>{
+    let best=Infinity,d=0,overhang=0
+    for (const {a,u,v,l} of segments) {
+      const dx=x-a.x,dz=z-a.z,t=dx*u+dz*v,cross=dz*u-dx*v
+      const end=Math.max(0,-t,t-l),r2=cross*cross+end*end
+      if(r2<best){best=r2;d=cross*side;overhang=end}
+    }
+    // Let the exposed soil slope into the water past the last pile.
+    // Between the piles the vertical cut sits inside the lagging.
+    return {d,apron:Math.max(0,overhang-.035)}
+  }
+  const top=plan.profile.height
+  return {
+    soil:(x,z)=>{
+      const {d,apron}=distance(x,z)
+      return heightAt(x,z)+(top-.105)*T.MathUtils.smoothstep(-d,-.005-apron*.65,.015+apron*.32)
+    },
+    water:(x,z)=>heightAt(x,z)+Math.min(.38,top*.31),
+    clear:(x,z)=>distance(x,z).d>-.32
+  }
+}
+
+function culvertSite(plan,heightAt) {
+  const {sections,clearHeight,wingLength,deckLine}=plan.culvert
+  const first=sections[0],last=sections.at(-1),u=first.across
+  const cx=(deckLine[0].x+deckLine[1].x)/2,cz=(deckLine[0].z+deckLine[1].z)/2
+  const lateral=(x,z)=>(z-cz)*u.x-(x-cx)*u.z
+  const along=(x,z)=>(x-cx)*u.x+(z-cz)*u.z
+  const mouth=lateral(last.center.x,last.center.z)
+  const shear=along(last.center.x,last.center.z)/mouth
+  const level=t=>T.MathUtils.lerp(first.invert.y,last.invert.y,(t+mouth)/(2*mouth))
+  const gap=sections[1].width/2
+  const margin=(x,z)=>{
+    const t=lateral(x,z)
+    const f=wingLength?T.MathUtils.clamp((Math.abs(t)-mouth+wingLength)/wingLength,0,1):0
+    return Math.abs(along(x,z)-shear*t)-T.MathUtils.lerp(gap,last.width/2,f)
+  }
+  const soil=(x,z)=>{
+    const t=lateral(x,z),d=margin(x,z),q=T.MathUtils.smoothstep(Math.abs(t)-mouth+wingLength,0,.65)
+    const fade=T.MathUtils.smoothstep(d,.07,.155+.84*q)
+    return T.MathUtils.lerp(level(t)-.16,heightAt(x,z),fade)
+  }
+  return {
+    soil,
+    water:(x,z)=>Math.min(level(lateral(x,z))+Math.min(.24,.28*clearHeight),heightAt(x,z)-.1),
+    clear:(x,z)=>margin(x,z)<.68
+  }
+}
+
+function streamSurface(group,soil,rim,nx,nz,level) {
+  const geometry=new T.PlaneGeometry(1,1,nx,nz)
+  const p=geometry.attributes.position
+  for(let i=0;i<p.count;i++){
+    const x=soil.getX(i),z=soil.getZ(i)
+    p.setXYZ(i,x,level(x,z)+.006*Math.sin(29*z+4*field(x,z))+.003*Math.cos(21*x+9*z),z)
+  }
+  geometry.computeVertexNormals()
+  add(group,geometry,new T.MeshStandardMaterial({color:0x518781,roughness:.24}))
+  // Close the visible cut against the actual riverbed at the edge of the lot.
+  const panels=[],colors=[],faces=[]
+  const shallow=new T.Color(0x488881),deep=new T.Color(0x224d47)
+  for(const [j,i] of rim.entries()){
+    const k=rim[(j+1)%rim.length],a=panels.length/3
+    const start=p.getY(i)-soil.getY(i),end=p.getY(k)-soil.getY(k)
+    if(start<=0&&end<=0)continue
+    // Clip a partly submerged boundary segment at its real intersection.
+    // Otherwise an underwater triangle sits on the exposed soil side.
+    for (const f of [start>0?0:start/(start-end),end>0?1:start/(start-end)]) {
+      const at=(attr,axis)=>T.MathUtils.lerp(attr[axis](i),attr[axis](k),f)
+      const x=at(p,'getX'),z=at(p,'getZ')
+      panels.push(x,at(p,'getY'),z,x,at(soil,'getY'),z)
+      colors.push(...shallow,...deep)
+    }
+    if(start>0)faces.push(a,a+2,a+1)
+    if(end>0)faces.push(a+2,a+3,a+1)
+  }
+  const section=new T.BufferGeometry()
+  section.setAttribute('position',new T.Float32BufferAttribute(panels,3))
+  section.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  section.setIndex(faces)
+  add(group,section,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
+}
+
 export function garden(build,recipe,heightAt,green) {
   const group=new T.Group()
   const {bounds,plan}=build
@@ -252,8 +371,11 @@ export function garden(build,recipe,heightAt,green) {
   const w=Math.max(bounds.max.x-bounds.min.x+(small?1.12:1.65),small?2.36:3.8)
   const d=Math.max(bounds.max.z-bounds.min.z+(small?1.49:2.06),small?2.1:3.5)
   const groundCorners=[-1,1].flatMap(i=>[-1,1].map(j=>heightAt(centre.x+i*w/2,centre.z+j*d/2)))
-  const depth=Math.min(bounds.min.y-.025,Math.min(...groundCorners)-(green?.53:.23))
-  if(!plan.pool||green)soil(group,centre.x,centre.z,w,d,heightAt,depth,green,plan)
+  const depth=Math.min(bounds.min.y-(plan.culvert?.31:.025),Math.min(...groundCorners)-(green?.53:.23))
+  // Keep the edge triangles of the lawn inside the drain cheeks.
+  const shore=plan.culvert?culvertSite(plan,heightAt):green&&plan.kind==='revetment'?bankSite(plan,heightAt):null
+  const lawn=plan.drain?createDrainCut({drain:{...plan.drain,width:(plan.drain.width+plan.drain.clearWidth)/2}},heightAt):shore?.soil??heightAt
+  if(!plan.pool||green)soil(group,centre.x,centre.z,w,d,lawn,depth,green,plan,shore)
   const gate=plan.opening??plan.gates?.find(g=>g.leaves)
   if(green && !plan.closed && gate?.width>=.65) {
     // Clip the garden path with its full width to the edges of the soil block.
@@ -296,7 +418,7 @@ export function garden(build,recipe,heightAt,green) {
     water.translate(0,plan.waterline[0].y,0)
     surface=add(group,water,new T.MeshStandardMaterial({color:0x5ca7a6,roughness:.21}))
   }
-  if(green)plantGarden(group,centre.x,centre.z,w,d,heightAt,recipe,plan)
+  if(green)plantGarden(group,centre.x,centre.z,w,d,shore?.soil??heightAt,recipe,plan,shore)
   const box=new T.Box3(new T.Vector3(centre.x-w/2,depth,centre.z-d/2),new T.Vector3(centre.x+w/2,bounds.max.y,centre.z+d/2))
   return {group,box,water,surface,dispose(){
     group.removeFromParent()

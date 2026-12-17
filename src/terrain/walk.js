@@ -4,7 +4,8 @@ import { distance, panels, readSite } from './site.js'
 // Surfaces also describe planting beds, water, ladders and clear zones.
 // Only horizontal travel surfaces participate in a downward floor query.
 const floors = new Set(['deck','tread','step','landing','balance','stump','slab',
-  'ramp-slab','stepping-stone','coping','floor','ledge','sand','carriageway','gutter','kerb','shoulder'])
+  'ramp-slab','stepping-stone','coping','floor','ledge','sand','carriageway','gutter','kerb','shoulder',
+  'drain-rim','drain-cover','channel-floor'])
 
 function triangulate(surfaces) {
   const values = [], triangles = [], tags = []
@@ -38,9 +39,12 @@ function triangulate(surfaces) {
 function collider(plan) {
   if (!Array.isArray(plan?.surfaces)) throw new TypeError('Expected a plan or placement with walking surfaces.')
   const surfaces=Array.from(panels(plan.surfaces)).filter(s=>floors.has(s.role))
-  const soffit=plan.arch?.soffit
+  const crossing=plan.arch??plan.culvert
+  const soffit=crossing?.soffit
   const ceiling=soffit ? triangulate(soffit.map(points=>({points}))).query : null
-  const road=ceiling && plan.arch.paving===false && plan.arch.deckPanels
+  // The channel bed is also a floor. Only the upper slab should mask a
+  // culvert opening, including its projecting lintel beyond the lane.
+  const road=plan.culvert?.cover??(ceiling && crossing.paving===false && crossing.deckPanels)
   const cover=road ? triangulate(road).query : null
   if(cover && !surfaces.length)
     return {positions:new Float32Array(0),indices:new Uint32Array(0),ceiling,cover}

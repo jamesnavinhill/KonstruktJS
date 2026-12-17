@@ -160,6 +160,10 @@ For stairs and decks, choose `railing` from `both`, `left`, `right` or `none`, a
 | --- | --- |
 | `wall` | `width` 0.16–1.2, `height` 0.35–4, `courseHeight` 0.1–0.4, `blockLength` 0.3–1.2, `coping` boolean. Set `openingWidth` above zero to request a central round arch. The [parapet profile](measured.md#roadside-parapet) follows the grade between capped piers. |
 | `paving` | `width: 1.65`, `slabLength: 0.62`, `rows: 3`, `gap: 0.014`. Each slab follows a local terrain fit. |
+| `roadJunction` | [T-junction](terrain.md#t-junctions). A level kerbed street between two points, plus a `path` or `country` arm. Set `side`, `width`, `branchWidth`, `branchLength` and `cornerRadius`. Extend all three sockets with `approachTo`. |
+| `culvert` | [Box culvert](terrain.md#box-culverts) under a road. Set road `width`, `clearSpan`, `clearHeight`, `skew` in degrees, `wingLength`, `inlet` side and the road or channel levels. |
+| `revetment` | [Timber bank protection](terrain.md#timber-revetments) with round or square piles. Set a relative `height` or an absolute `topY`. The default `waterSide` is right. |
+| `drain` | [Channel drain](terrain.md#channel-drains) with a cast grate, narrow slot or open bed. `width: .48`, `depth: .22`, `minFall: .01`, `blockLength: .8`, `outlet: 'auto'`. Use `drainAlongRoad` for a fitted run. |
 | `road` | [Street, country lane or gravel path](terrain.md#roads-and-paths). The `width` measures the carriageway. Set `crossfall`, `shoulderWidth`, `maxGrade` and optional end heights. Streets also have `gutterWidth`, `kerbHeight` and `blockLength`. [Fit a bridge deck](stone-bridge.md#generate-the-road) using `roadOnBridge`. |
 | `stepping` | `width: 1.02`, `spacing: 1.05`, `height: 0.065`, `scatter: 0.42`, `sizeVariation: 0.38`. The last two controls run from 0 to 1. |
 | `edging` | `width: 0.08`, `blockLength: 0.34`, total `height: 0.16`, `gap: 0.012`. The buried portion is included. |

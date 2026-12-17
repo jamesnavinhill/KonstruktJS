@@ -26,6 +26,14 @@ Draw a fence across a slope. The posts stay upright, the rails follow the grade 
 
 KonstruktJS turns a path, dimensions and terrain samples into a Three.js group and a plan of named parts. A [bench](https://maxliebscher.github.io/KonstruktJS/?kind=bench) takes two points. A [willow fence](https://maxliebscher.github.io/KonstruktJS/?kind=livingWillow) can follow an entire garden boundary. The same geometry runs in a browser, a worker or Node.js.
 
+## Water and site works · 0.10
+
+- Meet a [3.4 m street with a 1.8 m gravel path](https://maxliebscher.github.io/KonstruktJS/?kind=roadJunction). The kerbs turn into the side path and the [three sockets](docs/terrain.md#t-junctions) carry their own width, height, tangent and crossfall.
+- Lay a [cast grate](https://maxliebscher.github.io/KonstruktJS/?kind=drain), [slot drain](https://maxliebscher.github.io/KonstruktJS/?kind=drain&preset=slot) or [open channel](https://maxliebscher.github.io/KonstruktJS/?kind=drain&preset=open). [Follow a surveyed road edge](docs/terrain.md#channel-drains) and direct the fall to either outlet.
+- Carry a road over a [creek](https://maxliebscher.github.io/KonstruktJS/?kind=culvert) or a [skew crossing](https://maxliebscher.github.io/KonstruktJS/?kind=culvert&preset=skew). [Measure clearance](docs/terrain.md#box-culverts) along the channel floor, including when another model supplies the road.
+- Retain the bank with a [timber revetment](https://maxliebscher.github.io/KonstruktJS/?kind=revetment). Set a fixed [quay edge](https://maxliebscher.github.io/KonstruktJS/?kind=revetment&preset=quay) or [follow the water level](docs/terrain.md#timber-revetments) with round or square piles.
+- On a [spherical world](docs/placement.md#spherical-worlds), use the same local metre grid for terrain, water, structures and collision checks.
+
 ## Level integration · 0.9
 
 - Fit a [shore ramp](https://maxliebscher.github.io/KonstruktJS/?kind=shoreRamp) to either end of a pier. [Walk from dry ground onto the boards](docs/terrain.md#from-bank-to-boardwalk) using the same joint heights as the model.
@@ -55,7 +63,7 @@ Open the **[field studies](https://maxliebscher.github.io/KonstruktJS/demo/fits.
 
 [Open the flooded gorge](https://maxliebscher.github.io/KonstruktJS/gorge.html?level=1.71) and press **Refit pier**. The old deck comes apart. Longer piles go in, boards follow the bend and the pavilion closes with a copper ridge. Press **Rebuild pier** to see it again.
 
-All 75 generators support **Assemble** in the [studio](https://maxliebscher.github.io/KonstruktJS/?kind=boardwalk). Pause, drag the timeline in either direction and open **Code** to copy that pose into your project. [`createAssemblyRig`](docs/API.md#assembly-animation) runs on your clock. The moving parts stay in their material batches.
+All 79 generators support **Assemble** in the [studio](https://maxliebscher.github.io/KonstruktJS/?kind=boardwalk). Pause, drag the timeline in either direction and open **Code** to copy that pose into your project. [`createAssemblyRig`](docs/API.md#assembly-animation) runs on your clock. The moving parts stay in their material batches.
 
 ## Terrain & water · 0.5
 
@@ -78,7 +86,7 @@ At [high water](https://maxliebscher.github.io/KonstruktJS/gorge.html?view=gorge
 
 ## In the workshop
 
-**75 generators · [All designs](#structure-library) · [Assembly studies](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) · [Pool and cover](https://maxliebscher.github.io/KonstruktJS/?kind=pool)**
+**79 generators · [All designs](#structure-library) · [Assembly studies](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) · [Pool and cover](https://maxliebscher.github.io/KonstruktJS/?kind=pool)**
 
 <p align="center">
   <a href="https://maxliebscher.github.io/KonstruktJS/?kind=pergola"><img src="docs/media/pergola.webp" width="32%" alt="Timber pergola with a climbing rose"></a>
@@ -296,6 +304,8 @@ Each link opens an editable example. Use the leaf button to hide the garden, **E
 
 | Family | Designs |
 | --- | --- |
+| Roads | [Road](https://maxliebscher.github.io/KonstruktJS/?kind=road) · [T-junction](https://maxliebscher.github.io/KonstruktJS/?kind=roadJunction) · [Channel drain](https://maxliebscher.github.io/KonstruktJS/?kind=drain) |
+| Water crossings | [Box culvert](https://maxliebscher.github.io/KonstruktJS/?kind=culvert) · [Shore ramp](https://maxliebscher.github.io/KonstruktJS/?kind=shoreRamp) · [Timber revetment](https://maxliebscher.github.io/KonstruktJS/?kind=revetment) |
 | Timber | [Pergola](https://maxliebscher.github.io/KonstruktJS/?kind=pergola) · [Boardwalk](https://maxliebscher.github.io/KonstruktJS/?kind=boardwalk) · [Timber stairs](https://maxliebscher.github.io/KonstruktJS/?kind=stairs) · [Trellis](https://maxliebscher.github.io/KonstruktJS/?kind=trellis) |
 | Crossings | [Arch bridge](https://maxliebscher.github.io/KonstruktJS/?kind=archBridge) · [Suspension bridge](https://maxliebscher.github.io/KonstruktJS/?kind=suspensionBridge) · [Stepping logs](https://maxliebscher.github.io/KonstruktJS/?kind=steppingLogs) · [Rope railing](https://maxliebscher.github.io/KonstruktJS/?kind=ropeRail) |
 | Wildwood | [Dead hedge](https://maxliebscher.github.io/KonstruktJS/?kind=deadHedge) · [Wattle fence](https://maxliebscher.github.io/KonstruktJS/?kind=wattle) · [Hazel hurdle](https://maxliebscher.github.io/KonstruktJS/?kind=hurdle) · [Living willow](https://maxliebscher.github.io/KonstruktJS/?kind=livingWillow) · [Fascine](https://maxliebscher.github.io/KonstruktJS/?kind=fascine) |

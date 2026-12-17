@@ -8,6 +8,48 @@ const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-7,`${x} differs from ${y}`)
 const close=(a,b)=>{for(const k of ['x','y','z'])near(a[k],b[k])}
 const only=(...types)=>({types})
 
+test('a rotated T-junction keeps the two snap axes separate across the crown',()=>{
+  const junction=buildStructure('roadJunction',[p(-3.2,0),p(3.2,0)],{side:'left'})
+  const m=new Matrix4().makeRotationY(.445).setPosition(75000,2,-6500)
+  const data=describePlacement(junction.plan,m)
+  const snap=createSnapIndex()
+  snap.add('tee',data)
+  junction.dispose()
+  const {center,branchOrigin,branchCrown}=data.junction
+  const arm=data.connectors[2]
+  for(const sample of [center,branchOrigin,branchCrown,arm.position]){
+    const hit=snap.nearest(sample,only('segment'))
+    close(hit.position,sample)
+  }
+  for(const socket of data.connectors)assert.deepEqual(snap.nearest(socket.position).connector,socket)
+  const midpoint=new Vector3().copy(arm.position).lerp(data.connectors[1].position,.5)
+  assert.equal(snap.nearest(midpoint),null,'No diagonal shortcuts between arms')
+  assert.equal(snap.nearest(center,only('crossing')),null,'The two axes are one source')
+})
+
+test('the two culvert axes snap at different heights without an intersection',()=>{
+  const node=buildStructure('culvert',[p(-3,0),p(3,0)],{skew:-18,startY:.1,endY:.1})
+  const snap=createSnapIndex()
+  snap.add('box',node.plan)
+  const {sections}=node.plan.culvert
+  const y=(sections[0].invert.y+sections.at(-1).invert.y)/2
+  close(snap.nearest(p(0,0,.1)).position,p(0,0,.1))
+  close(snap.nearest(p(0,0,y)).position,p(0,0,y))
+  assert.equal(snap.nearest({x:0,z:0},only('crossing')),null)
+  node.dispose()
+})
+
+test('a placed timber bank exposes its actual cap and waterline',()=>{
+  const wall=buildStructure('revetment',[p(-2,0),p(0,-.56),p(2,0)],{waterSide:'left',height:1.04},
+    {heightAt:()=>-1.6,waterAt:-.12})
+  const frame=describePlacement(wall.plan,new Matrix4().makeTranslation(3,5,7))
+  const snap=createSnapIndex()
+  snap.add('revetment',frame)
+  near(frame.footings[0].waterY,4.88)
+  for(const sample of frame.guides[0].points)close(snap.nearest(sample,only('segment')).position,sample)
+  wall.dispose()
+})
+
 test('connector snapshots survive model disposal, placement and edits to returned hits',()=>{
   const pier=buildStructure('boardwalk',[p(0,0),p(7,0)],{width:1.75,railing:'both'},
     {heightAt:()=>-.9,waterAt:-.15})

@@ -25,7 +25,11 @@ function socket(c) {
 function centreline(source) {
   if (Array.isArray(source)) return source
   if (source.road) return source.road.sections.map(s=>s.center)
+  if (source.drain) return source.drain.sections.map(s=>s.invert)
+  const crest=source.guides?.find(g=>g.id==='copingEdge')
+  if (crest) return crest.points
   if (source.arch) return source.arch.deckLine
+  if (source.culvert) return source.culvert.deckLine
   const plates=source.surfaces
   if (!plates?.length || !plates.every(p=>p.role==='deck' && p.points?.length===4)) return
   const path=[]
@@ -47,7 +51,15 @@ function records(id,source) {
     if (plane) result.push({id,type:'endpoint',a:point(plane.axisPoint),end})
   }
   const route=source && centreline(source)
-  if (route) {
+  let routes=route?[route]:[]
+  if(source?.junction){
+    const {center,branchOrigin,branchCrown}=source.junction
+    const [a,b,c]=source.connectors
+    routes=[[a.position,b.position],[center,branchOrigin,branchCrown,c.position]]
+  }
+  if(source?.culvert)routes.push(source.culvert.sections.map(s=>s.invert))
+  let index=0
+  for (const route of routes) {
     if (route.length<2) throw new RangeError('A snap line needs at least two points.')
     const points=route.map(point)
     const closed=xz(points[0],points.at(-1))<eps
@@ -60,7 +72,7 @@ function records(id,source) {
       const length=Math.hypot(dx,dz)
       if (length<eps || !Number.isFinite(length))
         throw new RangeError('A snap segment needs two distinct horizontal locations.')
-      result.push({id,type:'segment',a,b,dx,dz,length,index:i-1})
+      result.push({id,type:'segment',a,b,dx,dz,length,index:index++})
     }
   }
   if (!result.length) throw new TypeError('Supply measured connectors, end planes or a surveyed line.')

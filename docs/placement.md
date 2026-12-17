@@ -42,28 +42,37 @@ kit.dispose()
 
 The callback is `sampleGround(x,z) → y` in the same frame used by the control points. Survey the centre **and** offset supports. The placement matrix maps local coordinates into the host. A rotation about the origin cannot conform one foundation to several different height fields. Generate a separate prototype for each distinct site profile.
 
-On a sphere with a radial surface function returning a world point, start with a local basis whose Y axis is the radial up vector. Use a short fixed-point solve to intersect the local vertical with the surface.
+## Spherical worlds
+
+Use `createRadialSite` when the host describes ground and water as elevations over a reference sphere. Both callbacks receive a normalised XYZ direction in world axes. Return metres above the reference radius. For water, return `null` on dry land or supply a single radial elevation. A constant radial elevation still curves away from the local tangent plane.
 
 ```js
-import { Vector3 } from 'three'
+import { buildStructure, createRadialSite, createWalkSurface } from 'konstruktjs'
 
-function localGround(localToWorld, radialSurface) {
-  const inverse = localToWorld.clone().invert()
-  const v = new Vector3()
-  return (x, z) => {
-    let y = 0
-    for (let i = 0; i < 4; i++) {
-      const direction = v.set(x, y, z).applyMatrix4(localToWorld).normalize()
-      y = radialSurface(direction).clone().applyMatrix4(inverse).y
-    }
-    return y
-  }
-}
+const plot = createRadialSite({
+  radius:900, center:{x:0,y:0,z:0},
+  up:{x:0,y:1,z:0}, forward:{x:1,y:0,z:0},
+  heightAt:direction => .7 * direction.x,
+  waterAt:.22
+})
+const pier = buildStructure('boardwalk', [{x:-4,z:0},{x:4,z:0}], {
+  width:1.75, deckRise:.65
+}, plot)
+pier.group.applyMatrix4(plot.localToWorld)
+scene.add(pier.group)
+
+const walk = createWalkSurface(plot)
+walk.add('landing', pier.plan)
+const feet = walk.sample(2,0)
+const worldPoint = plot.toWorld({x:2,y:feet.floorY,z:0})
+console.log(plot.toLocal(worldPoint), feet.mode)
 ```
 
-This example assumes the sphere is centred at world zero and the plot is small relative to its radius. Use your terrain's own intersection query for cliffs, overhangs or discontinuities. Keep the matrix outside the generator and apply it once. Snap connected modules in this shared local frame before projecting the group.
+The origin is on the reference sphere, directly below the chosen radial `up` direction. Local Y points outwards. The tangent component of `forward` sets +X. Local Z completes a right-handed frame. Use a single plot for connected structures, snap sockets and query movement in its local frame, then apply `localToWorld` once. The conversion helpers return Three.js vectors.
 
-Pass the same `localToWorld` matrix to [terrain meshes and wet materials](terrain.md#tilted-plots-and-spherical-worlds) to keep the river, rock contacts and walking surfaces in that frame.
+For precise shorelines on an elevated stream, give the level and the bank mask separately. With `waterAt:5` and `waterMask:d=>Math.abs(d.x)<=12/900`, the mask runs at the actual water surface. A combined callback that returns `null` on both the initial probe and the plot origin cannot locate an isolated wet patch beyond that probe.
+
+Ground and water use separate intersections with the same vertical line. Keep the host's mask and its visible river in the same coordinate system. Supplying a unit direction to both avoids mixing coordinates from a flat map projection and a radial surface. Missing intersections or fields that do not converge raise a range error. Use [terrain meshes and wet materials](terrain.md#tilted-plots-and-spherical-worlds) with this same `localToWorld` for steep cliffs, caves or overhangs.
 
 ## Picking, openings and collision
 

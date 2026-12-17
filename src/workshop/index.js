@@ -12,7 +12,7 @@ const constructors = {
 }
 export const axes = Object.keys(constructors)
 const lengths={
-  terraceStairs:[2,8], rotunda:[.5,100], shoreRamp:[1,12],
+  terraceStairs:[2,8], rotunda:[.5,100], shoreRamp:[1,12], culvert:[2.4,12], roadJunction:[5,24],
   rainBarrel:[.5,1.3], compostBin:[.6,6], clothesline:[1.2,12],
   roseArch:[.5,12], pavilion:[1.6,12], shadeSail:[1.5,10], raisedBed:[.5,10], planter:[.5,5],
   poolCoping:[1.3,25], pool:[4,25], bench:[.65,5], table:[.65,5], parasol:[1.2,6], lounge:[.62,8],

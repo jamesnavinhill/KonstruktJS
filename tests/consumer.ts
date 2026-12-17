@@ -6,6 +6,21 @@ import {createWetness as wetGPU} from 'konstruktjs/webgpu'
 import {createTerrainMesh,createWalkSurface,createWetness,type Terrain} from 'konstruktjs'
 import {createCoverRig,createGateRig,prepareStructure,describePlacement,spanBetween,approachTo,axisLimits,buildStructure,createFinishes,kinds,type Kind} from 'konstruktjs'
 import { createSnapIndex, roadOnBridge, type RoadProfile, type SnapHit } from 'konstruktjs'
+import { createDrainCut, drainAlongRoad, type DrainProfile } from 'konstruktjs'
+import { createRadialSite, type RadialSite } from 'konstruktjs'
+const sphere:RadialSite=createRadialSite({radius:900,up:{x:0,y:1,z:0},forward:{x:1,y:0,z:0},
+  heightAt:dir=>dir.z*7,waterAt:dir=>dir.x>0?1:null})
+const curved:Terrain=sphere
+const worldOrigin=sphere.toWorld({x:0,y:0,z:0}).length()
+const worldWater:number|null|undefined=sphere.waterAt?.(1,0)
+const tee=buildStructure('roadJunction',[{x:-3.2,z:0},{x:3.2,z:0}],{branchWidth:1.8,side:'right'})
+const centreY:number|undefined=describePlacement(tee.plan).junction?.center.y
+for(const socket of tee.plan.connectors??[])approachTo('road',socket,2.4)
+tee.dispose()
+// @ts-expect-error a kerbed street branch would need two more returns
+buildStructure('roadJunction',[{x:0,z:0},{x:6,z:0}],{branchProfile:'street'})
+// @ts-expect-error a radial field receives a single XYZ direction
+createRadialSite({radius:20,up:{x:0,y:1,z:0},forward:{x:1,y:0,z:0},heightAt:(x:number,z:number)=>x+z})
 const path = [{x:0,z:0},{x:8,z:0}] as const
 const barrel=buildStructure('rainBarrel',[{x:0,z:0},{x:.74,z:0}],{pipe:true,style:'steel'})
 const tank=createRainBarrelRig(barrel)
@@ -135,6 +150,26 @@ approachTo('ladder',a,.8,{rungs:'flat'})
 const dockRecipe=approachTo('shoreRamp',a,4,{startY:.035,railing:'left',maxGrade:.22,detail:'low'})
 const street=buildStructure('road',path,{profile:'street',gutterWidth:.2,kerbHeight:.13,crossfall:.02})
 const measuredRoad:RoadProfile|undefined=describePlacement(street.plan).road
+const drainRecipe=drainAlongRoad(street.plan,'right',{cover:'grate',width:.4,minFall:.015})
+const ditch=buildStructure(drainRecipe.kind,drainRecipe.points,drainRecipe.options)
+const gradient:DrainProfile|undefined=ditch.plan.drain
+const box=buildStructure('culvert',path,{width:3.7,skew:10,inlet:'left',inletY:-1.6,outletY:-1.75,paving:false})
+const invertY:number|undefined=box.plan.culvert?.sections[0].invert.y
+const crossingRoad=roadOnBridge(box.plan)
+const boxGround=createDrainCut(box.plan,()=>0)
+box.dispose()
+// @ts-expect-error the two end levels already prescribe the channel gradient
+buildStructure('culvert',path,{inletY:-1.6,outletY:-1.75,fall:.02})
+const bank=buildStructure('revetment',path,{waterSide:'left',pileShape:'square',topY:1.75},{heightAt:()=>0,waterAt:1.2})
+const topMode:'relative'|'absolute'|undefined=bank.plan.profile?.topMode
+bank.dispose()
+// @ts-expect-error a surveyed cap and a relative height are mutually exclusive
+buildStructure('revetment',path,{topY:1.5,height:1})
+const subsoil=createDrainCut(ditch.plan,()=>0)
+subsoil(0,0)
+// @ts-expect-error a measured drain requires a lateral side
+drainAlongRoad(street.plan,'start')
+ditch.dispose()
 const snap=createSnapIndex({crossingTolerance:.02})
 snap.add('street',street.plan)
 snap.add('tower',describePlacement(deck.plan))

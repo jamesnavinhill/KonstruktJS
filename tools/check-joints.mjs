@@ -1,5 +1,5 @@
 import { Box3, Matrix4, Raycaster, Vector3 } from 'three'
-import { approachTo, buildStructure } from '../src/index.js'
+import { approachTo, buildStructure, drainAlongRoad, roadOnBridge } from '../src/index.js'
 import { catalog, example, terrain } from '../demo/catalog.js'
 import { presets } from '../demo/presets.js'
 import { buildStudy, studies } from '../demo/fit-cases.js'
@@ -139,6 +139,41 @@ for(const {kind} of catalog)if(wants(kind)){
       }finally{m.dispose()}
     }
   }
+}
+if(wants('roadJunction'))for(const detail of ['full','low'])for(const side of ['left','right']){
+  const node=buildStructure('roadJunction',[{x:-3,z:-1.6},{x:3,z:1.6}],{side,detail})
+  const models=[node]
+  try{
+    for (const socket of node.plan.connectors){
+      const r=approachTo('road',socket,2.4,{detail})
+      models.push(buildStructure(r.kind,r.points,r.options))
+    }
+    check('roadJunction/'+side+'/'+detail,models)
+  }finally{for(const m of models)m.dispose()}
+}
+if(wants('culvert'))for(const detail of ['full','low']){
+  const model=buildStructure('culvert',example('culvert').points,{detail,skew:23,paving:false},x=>.085*x)
+  const models=[model]
+  try{
+    const r=roadOnBridge(model.plan,{detail})
+    models.push(buildStructure(r.kind,r.points,r.options))
+    for(const slot of model.plan.connectors.slice(0,2)){
+      const a=approachTo('road',slot,2,{profile:'country',detail})
+      models.push(buildStructure(a.kind,a.points,a.options,x=>.085*x))
+    }
+    check('culvert/road/'+detail,models)
+  }finally{for(const m of models)m.dispose()}
+}
+if(wants('drain'))for(const detail of ['full','low']){
+  const road=buildStructure('road',example('road').points,{detail,profile:'country'},x=>.05*x)
+  const models=[road]
+  try{
+    for (const side of ['left','right']){
+      const r=drainAlongRoad(road.plan,side,{detail,cover:side==='left'?'grate':'slot'})
+      models.push(buildStructure(r.kind,r.points,r.options))
+    }
+    check('drain/road/'+detail,models)
+  }finally{for(const m of models)m.dispose()}
 }
 if(wants('road'))for(const detail of ['full','low'])for(const profile of ['street','country','path']){
   const design=example('road')

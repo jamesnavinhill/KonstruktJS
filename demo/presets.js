@@ -6,6 +6,26 @@ const circle=Array.from({length:65},(_,i)=>{
   return {x:+(5.2*Math.sin(a)).toFixed(3),z:+(-5.2*Math.cos(a)).toFixed(3)}
 })
 export const presets={
+  roadJunction:[
+    ['original','Gravel path'],
+    ['lane','Country lane',{width:4.2,branchWidth:3.2,branchProfile:'country',cornerRadius:1.1,branchLength:3.8},0,straight(8.6)],
+    ['left','Left turn',{side:'left',branchWidth:1.4,cornerRadius:.5,crossfall:.01},0,straight(6.6)]
+  ],
+  culvert:[
+    ['original','Creek crossing'],
+    ['skew','Skew crossing',{skew:-24,width:3.2,clearSpan:1.75,clearHeight:1.25,wingLength:1.2},3],
+    ['ditch','Field ditch',{width:2.6,clearSpan:.7,clearHeight:.65,wingLength:0,inlet:'right'},-4,straight(3.2)]
+  ],
+  revetment:[
+    ['original','Timber bank'],
+    ['quay','Quay wall',{height:1.75,pileShape:'square',bay:1.2,embedDepth:.9},0,straight(7.2)],
+    ['creek','Creek edge',{height:.75,bay:.9},-3]
+  ],
+  drain:[
+    ['original','Cast grate'],
+    ['open','Open channel',{cover:'open',width:.64,depth:.18,minFall:.025},-6],
+    ['slot','Slot drain',{cover:'slot',width:.32,depth:.26,blockLength:.5},2]
+  ],
   road:[
     ['original','Kerbed street'],
     ['country','Country lane',{profile:'country',width:3.1,crossfall:.03,shoulderWidth:.56},5],

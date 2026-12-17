@@ -188,6 +188,31 @@ test('a snapped extension matches the entire transverse profile at either end',(
   }
 })
 
+test('a level junction clears its whole footprint and rejects a rock over the spur',()=>{
+  const ends=[{x:-3.2,z:0},{x:3.2,z:0}]
+  const ground=(x,z)=>.075*x+Math.max(0,z*.13)
+  const m=buildStructure('roadJunction',ends,{side:'right'},ground)
+  try {
+    near(m.plan.connectors[0].position.y,m.plan.connectors[1].position.y)
+    for(const surface of m.plan.surfaces)for(const p of surface.points)
+      assert.ok(p.y>=ground(p.x,p.z)+.028-1e-7)
+    assert.throws(()=>buildStructure('roadJunction',ends,{levelY:.09},ground),/level/)
+    // This cliff lies outside the turn. It should not lift the junction.
+    const extra=buildStructure('roadJunction',ends,{},(x,z)=>x>2.6&&z>3?5:0)
+    try {assert.ok(extra.plan.junction.center.y<.1)} finally {extra.dispose()}
+  } finally {m.dispose()}
+  const rock=new Mesh(new BoxGeometry(.06,.12,.17))
+  rock.position.set(.37,1.3,3.98)
+  try{
+    const site={heightAt:()=>0,ceiling:.45,meshes:[createTerrainMesh(rock)]}
+    assert.throws(()=>buildStructure('roadJunction',ends,{},site),/headroom/)
+  } finally {rock.geometry.dispose();rock.material.dispose()}
+  for(const options of [{branchLength:.1},{cornerRadius:3.2},{branchProfile:'street'},{side:'both'},
+      {branchWidth:6},{branchShoulderWidth:0},{branchCrossfall:.25},{levelY:NaN}])
+    assert.throws(()=>buildStructure('roadJunction',ends,options))
+  assert.throws(()=>buildStructure('roadJunction',[ends[0],{x:0,z:.6},ends[1]]),/two street ends/)
+})
+
 test('placed road profiles, fixed grades, and invalid input',()=>{
   const model=buildStructure('road',line,{startY:.8,endY:1.1,maxGrade:.1})
   const matrix=new Matrix4().makeRotationY(Math.PI/2).setPosition(3,8,2)

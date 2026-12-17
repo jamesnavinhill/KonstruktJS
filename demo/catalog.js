@@ -34,12 +34,16 @@ const list=[
  ['pergola','Pergola',timber,7.8,[width(2.2,5,1.8),range('height','Clear height',2.5,2.2,3.4),bay(2.6,1.6,3.2),range('spacing','Roof spacing',.7,.28,.9,.02),side('trellis','Trellis','left'),side('plinth','Plinth','left'),choice('braces','Braces','all','all','alternate','ends','none'),{...panels[0],value:1},panels[1],range('plinthHeight','Plinth height',.5,.45,1.15)]],
  ['boardwalk','Boardwalk',timber,8,[width(1.6,4),range('deckRise','Deck lift',.85,.1,2),...railing,range('plankWidth','Plank width',.16,.08,.32,.01),choice('pattern','Decking','across','across','along')],1.3],
  ['shoreRamp','Shore ramp',timber,4.6,[width(1.6,3,.8),side('railing','Railings','both'),range('railingHeight','Rail height',.94,.8,1.2,.02)]],
+ ['revetment','Timber revetment',timber,8,[range('height','Bank height',1.15,.45,3),range('bay','Pile spacing',1.5,.7,2.4,.1),choice('waterSide','Water side','right','right','left'),choice('pileShape','Piles','round','round','square'),range('embedDepth','Embedment',.55,.25,2)],.65],
  ['wall','Stone wall',stone,7.2,arch],
+ ['roadJunction','T-junction',stone,7.6,[range('width','Street width',3.4,.8,8,.1),range('branchWidth','Branch width',1.8,.8,3.8,.1),choice('side','Branch side','right','right','left'),range('cornerRadius','Corner radius',.75,.15,1.8),choice('branchProfile','Branch','path','path','country'),range('branchLength','Branch length',3,1.8,8,.1),range('crossfall','Crossfall',.02,0,.08,.005,''),range('kerbHeight','Kerb rise',.135,.045,.24,.005)]],
+ ['culvert','Box culvert',stone,5.6,[range('width','Road width',3.7,.8,8,.1),range('clearSpan','Clear span',1.45,.4,4),range('clearHeight','Clear height',1.05,.35,3.5),range('wingLength','Wing length',1,0,2.4,.2),range('skew','Skew',0,-30,30,1,'°'),choice('inlet','Inlet','left','left','right')]],
  ['skigard','Skigard',rail,9.6,[height(1.25,1,1.5),range('spacing','Stake spacing',.85,.7,1,.05),count('density','Density',2,1,3),...gate]],
  ['stairs','Timber stairs',timber,5.6,[width(1.5),range('rise','Added rise',2.1,.4,3.5,.1),range('targetRiser','Target riser',.17,.13,.21,.01),...railing]],
  ['chestnut','Chestnut fence',fence,6.6,[height(1.05,.45,2),{...gap,value:.05,max:.12},choice('binding','Binding','wire','wire','wood','rope'),bay(1.8,1.2,2.4)],.6],
  ['trellis','Trellis',timber,7.2,[...panels,bay(2.4,1.6,3.2),choice('plinth','Plinth','left','left','none'),range('plinthHeight','Plinth height',.5,.45,1.15)]],
  ['paving','Paving',stone,6.4,[width(1.65,4),count('rows','Rows',3,1,8),range('slabLength','Slab length',.62,.24,1.4,.02),range('gap','Joint width',.014,.002,.06,.002)],.95],
+ ['drain','Channel drain',stone,4,[choice('cover','Cover','grate','grate','slot','open'),range('width','Width',.48,.28,.9,.02),range('depth','Min. depth',.22,.12,.65,.01),range('minFall','Min. fall',.01,0,.1,.005,''),choice('outlet','Outlet','auto','auto','start','end'),range('blockLength','Block length',.8,.4,1.5,.05)],.4],
  ['road','Road',stone,14,[choice('profile','Profile','street','street','country','path'),range('width','Carriageway',3.4,.8,8,.1),range('crossfall','Crossfall',.02,0,.08,.005,''),range('shoulderWidth','Shoulder',.32,0,1.44,.08),range('gutterWidth','Gutter',.22,.08,.5,.02),range('kerbHeight','Kerb rise',.135,.045,.24,.005),range('blockLength','Block length',.86,.32,1.5,.02)],1.55],
  ['stoneStairs','Stone steps',stone,4.2,[width(1.8,4),range('rise','Rise',1.25,.25,3),count('steps','Steps',8,2,24)]],
  ['stepping','Stepping stones',stone,6.2,[{...width(1.12,1.6),step:.01},range('spacing','Stride',.78,.45,1.6,.01),range('height','Thickness',.09,.02,.30,.01),range('scatter','Scatter',.42,0,1,.01,''),range('sizeVariation','Size variation',.38,0,1,.01,''),count('seed','Seed',1,1,100)],1.15],
@@ -80,7 +84,7 @@ export const terrain = (slope,kind) => (x,z=0) => x*slope/100+(kind==='courtWall
 export const visible = (field,o) => {
   if ('crossfall' in o && ['gutterWidth','kerbHeight'].includes(field.key))return o.profile==='street'
   if('capThickness' in o && ['capThickness','capOverhang'].includes(field.key))return o.coping==='flat'
-  if('clearSpan' in o){
+  if('clearSpan' in o&&'profile' in o){
     if(['rise','railingHeight','bay','plankWidth','gap'].includes(field.key))
       return o.profile==='timber'&&(field.key!=='railingHeight'||o.railing!=='none')
     if(['clearSpan','clearRise'].includes(field.key))return o.profile==='masonry'

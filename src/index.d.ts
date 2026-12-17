@@ -1,4 +1,4 @@
-import type { Box3, BufferGeometry, ColorRepresentation, Group, Material, Matrix4, Object3D } from 'three'
+import type { Box3, BufferGeometry, ColorRepresentation, Group, Material, Matrix4, Object3D, Vector3 } from 'three'
 
 /** Local plan coordinates in metres. Y is elevation. */
 export interface Point { x: number; z: number }
@@ -24,6 +24,19 @@ export interface Terrain {
 }
 /** Optional fixed rigid transform from a Y-up plot in metres into the host scene. */
 export interface SurveyFrame { localToWorld?:Matrix4 }
+export interface RadialSite extends Terrain {
+  localToWorld: Matrix4
+  waterAt?: (x:number,z:number)=>number|null
+  toWorld(point:Position):Vector3
+  toLocal(point:Position):Vector3
+}
+/** Radial callbacks take a world-space unit direction and return metres above the reference sphere. */
+export function createRadialSite(options:{
+  radius:number; center?:Position; up:Position; forward:Position
+  heightAt:(direction:Position)=>number
+  waterAt?:number|((direction:Position)=>number|null)
+  waterMask?:(direction:Position)=>boolean
+}):RadialSite
 export function createTerrainMesh(source:BufferGeometry|Object3D,options?:SurveyFrame):TerrainMesh
 export interface FloorSample {
   id:string|null; partId:string|null; role:string; source:'terrain'|'mesh'|'structure'
@@ -31,7 +44,7 @@ export interface FloorSample {
   blocked:boolean; mode:'walk'|'wade'|'swim'
 }
 export interface WalkSurface {
-  add(id:string,plan:Plan|SiteData|{surfaces:readonly Surface[];arch?:StoneArch}):CollisionMesh
+  add(id:string,plan:Plan|SiteData|{surfaces:readonly Surface[];arch?:StoneArch;culvert?:CulvertProfile}):CollisionMesh
   remove(id:string):boolean
   clear():void
   sample(x:number,z:number,feetY?:number):FloorSample
@@ -143,6 +156,18 @@ export interface VineyardWallOptions extends Jointed {
   parapet?: 'none'|RailStyle|'turned'|'panel'; railingHeight?:number; railBay?:number
 }
 export interface OptionsByKind {
+  roadJunction: Seeded & {width?:number; side?:'left'|'right'; branchProfile?:'path'|'country'
+    branchWidth?:number; branchLength?:number; cornerRadius?:number; levelY?:number
+    shoulderWidth?:number; gutterWidth?:number; kerbHeight?:number; crossfall?:number
+    branchCrossfall?:number; branchShoulderWidth?:number; blockLength?:number; headroom?:number}
+  culvert: Seeded & {width?:number; clearSpan?:number; clearHeight?:number
+    wingLength?:number; skew?:number; inlet?:'left'|'right'; startY?:number; endY?:number; paving?:boolean}
+    & ({inletY:number; outletY:number; fall?:never}|{fall?:number; inletY?:number; outletY?:never}|{fall?:number; inletY?:never; outletY?:number})
+  revetment: Seeded & {bay?:number; waterSide?:'left'|'right'; pileShape?:'round'|'square'
+    freeboard?:number; embedDepth?:number} & ({height?:number; topY?:never}|{topY:number; height?:never})
+  drain: Seeded & {width?:number; depth?:number; blockLength?:number; minFall?:number
+    cover?:'grate'|'open'|'slot'; outlet?:'auto'|'start'|'end'
+    sections?:readonly {center:Position; across:Position}[]}
   road: Seeded & ({
     profile?:'street'|'country'|'path'; width?:number; startY?:number; endY?:number
     crossfall?:number; maxGrade?:number; shoulderWidth?:number; gutterWidth?:number
@@ -267,7 +292,7 @@ export interface Connector {
   id:string; position:Position; direction:Position; width:number; boreDiameter?:number
   road?:{profile:'street'|'country'|'path'; crossfall:number; shoulderWidth:number; gutterWidth?:number; kerbHeight?:number}
 }
-export interface Footing { id?:string; position:Position; embed:number }
+export interface Footing { id?:string; position:Position; embed:number; waterY?:number|null }
 export interface Surface { id?:string; role:string; points:Position[]; joint?:boolean; below?:number }
 export interface Guide { id:string; points:Position[]; radius:number; rowHeight?:number; sag?:number; location?:string; row?:number }
 export interface SupportAxis {station:number; left:Position; right:Position}
@@ -352,6 +377,21 @@ export interface RoadProfile {
   kerbHeight:number; kerbWidth:number; crossfall:number; maxGrade:number; blockLength:number; headroom:number
   sections:{station:number; center:Position; across:Position}[]
 }
+export interface DrainProfile {
+  width:number; clearWidth:number; cover:'grate'|'open'|'slot'; depth:number; minFall:number
+  bedThickness:number; outlet:'start'|'end'; fall:number
+  sections:{station:number; center:Position; across:Position; invert:Position}[]
+}
+export interface RoadJunction {
+  center:Position; branchOrigin:Position; branchCrown:Position; side:'left'|'right'
+  branchLength:number; cornerRadius:number; streetWidth:number; branchWidth:number
+}
+export interface CulvertProfile {
+  width:number; clearSpan:number; clearHeight:number; skew:number; wingLength:number
+  paving:boolean; deckLine:Position[]; deckPanels:Surface[]; soffit:Position[][]; cover:{points:Position[]}[]
+  inlet:'left'|'right'; grade:number; fall:number; bedThickness:number
+  sections:{station:number; center:Position; across:Position; invert:Position; width:number}[]
+}
 export interface RailRun {
   style:RailStyle; height:number; bays:{from:Position;to:Position}[]
   posts:{position:Position;base:number;top:number}[]
@@ -394,7 +434,9 @@ export interface Plan<K extends Kind = Kind> {
   wallAnchors?: WallAnchor[]
   surfaces?: Surface[]
   clearance?:{lift:number;headroom:number;freeboard:number}
-  profile?:{startY:number;endY:number;rise?:number;sag?:number;grade?:number;type?:'masonry';clearSpan?:number;clearRise?:number;maxGrade?:number;deckRise?:number;fitLift?:number}
+  profile?: K extends 'revetment' ?
+    {topMode:'relative'|'absolute';height?:number;topY?:number;bay:number;waterSide:'left'|'right';pileShape:'round'|'square';freeboard:number;embedDepth:number} :
+    {startY:number;endY:number;rise?:number;sag?:number;grade?:number;type?:'masonry';clearSpan?:number;clearRise?:number;maxGrade?:number;deckRise?:number;fitLift?:number}
   shoreSill?:string
   startY?:number
   endY?:number
@@ -415,6 +457,9 @@ export interface Plan<K extends Kind = Kind> {
   endPlanes?:{start:EndPlane|null;end:EndPlane|null}
   arch?:StoneArch
   road?:RoadProfile
+  drain?:DrainProfile
+  junction?:RoadJunction
+  culvert?:CulvertProfile
   supportWidth?:number
   supportAxes?:SupportAxis[]
   clearWidth?:number
@@ -533,6 +578,9 @@ export interface SiteData {
   endPlanes?:{start:EndPlane|null;end:EndPlane|null}
   arch?:StoneArch
   road?:RoadProfile
+  drain?:DrainProfile & {up:Position}
+  junction?:RoadJunction
+  culvert?:CulvertProfile & {up:Position}
   piers?:ParapetPier[]
   supportWidth?:number
   clearWidth?:number
@@ -571,7 +619,9 @@ export interface Prototype<K extends Kind=Kind> {
 }
 export function prepareStructure<K extends Kind>(kind:K, points:readonly Point[], options?:OptionsByKind[K], terrain?:HeightAt|Terrain):Prototype<K>
 export interface Recipe<K extends Kind> { kind:K; points:Point[]; options:OptionsByKind[K] }
-export function roadOnBridge(plan:Plan<'archBridge'>|SiteData, options?:Seeded):Recipe<'road'>
+export function roadOnBridge(plan:Plan<'archBridge'|'culvert'>|SiteData, options?:Seeded):Recipe<'road'>
+export function createDrainCut(source:Plan<'drain'|'culvert'>|SiteData, heightAt:HeightAt):HeightAt
+export function drainAlongRoad(source:Plan<'road'>|SiteData, side:'left'|'right', options?:Omit<OptionsByKind['drain'],'sections'>):Recipe<'drain'>
 export function spanBetween<K extends 'archBridge'|'suspensionBridge'>(kind:K,start:Connector,end:Connector,options?:Omit<OptionsByKind[K],'startY'|'endY'>):Recipe<K>
 export function approachTo<K extends 'ladder'|'climbingNet'|'slide'|'shoreRamp'>(kind:K,slot:Connector,run:number,options?:Omit<OptionsByKind[K],'endY'>):Recipe<K>
 export function approachTo(kind:'road',slot:Connector,run:number,options?:Omit<Exclude<OptionsByKind['road'],{profile:'bridge'}>,'endY'|'crossfall'>):Recipe<'road'>

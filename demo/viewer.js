@@ -158,6 +158,8 @@ export async function makeViewer(canvas,onRender) {
     const elevation=recipe.kind==='terraceStairs'?.62:['boardwalk','paving','stoneStairs','platform','ramp','hillside','stepping','edging','steppingLogs','fascine','sandbox','pool','poolCoping','raisedBed','planter','shadeSail','lounge'].includes(recipe.kind)?.76:.425
     const dir=mode==='top'?new V(0,1,.0001):mode==='side'?new V(0,.14,1):
       mode==='end'?new V(-1,.19,.04):current.plan.arch?new V(.32,.155,1).normalize():
+      current.plan.culvert?new V(Math.tan(T.MathUtils.degToRad(current.plan.culvert.skew))+.32,.245,1).normalize():
+      current.plan.junction?new V(.38,1.22,current.plan.junction.side==='left'?-.88:.88).normalize():
       new V(side*Math.sin(angle),elevation,Math.cos(angle)).normalize()
     camera.position.copy(focus).add(dir)
     camera.lookAt(focus)
@@ -209,7 +211,7 @@ export async function makeViewer(canvas,onRender) {
   resize()
 
   function finish() {
-    finishes.apply(current.group,{wood:style==='smoked'?0x836452:style==='honey'?0xffd69a:['stairs','boardwalk'].includes(recipe.kind)?0xc0ad99:0xffffff,
+    finishes.apply(current.group,{wood:style==='smoked'?0x836452:style==='honey'?0xffd69a:['stairs','boardwalk','shoreRamp','revetment'].includes(recipe.kind)?0xc0ad99:0xffffff,
       stone:style==='smoked'?0x9ca5b3:style==='honey'?0xffdfa8:0xffffff})
     current.group.traverse(m=>{if(m.isMesh)m.material.wireframe=style==='wire'})
     invalidate(true)
