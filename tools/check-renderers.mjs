@@ -20,7 +20,7 @@ try {
     const {WebGPURenderer}=await import('three/webgpu')
     const {createFinishes,buildStructure,kinds,createWetness,createAssemblyRig}=await import('konstruktjs')
     const {createWetness:wetNodes}=await import('../src/terrain/webgpu.js')
-    const {example,terrain}=await import('./demo/catalog.js')
+    const {example,modelOptions,terrain}=await import('./demo/catalog.js')
     const {studies,buildStudy}=await import('./demo/fit-cases.js')
     // Test the generated geometry without the WebGL-specific water or
     // scenery. Include the instanced fittings after an in-place edit.
@@ -52,7 +52,7 @@ try {
       let kind=kinds[i],host,model
       if(kind){
         const e=example(kind)
-        model=buildStructure(kind,e.points,e.options,terrain(e.slope,kind))
+        model=buildStructure(kind,e.points,modelOptions(e),terrain(e.slope,kind,e.points))
       }else{
         const [id,value,k=0]=measured[i-kinds.length]
         host=buildStudy(studies.find(s=>s[0]===id),value,'full')

@@ -141,7 +141,7 @@ export function compile(kind,objects,seed) {
   // far from the origin. Keep plan bounds in the survey frame and use one
   // common offset for all meshes, including the moving cover.
   let origin
-  if(['pool','estateFence','gardenPortal','yardFence','rainBarrel'].includes(kind)) {
+  if(['pool','estateFence','gardenPortal','arborGate','yardFence','rainBarrel'].includes(kind)) {
     const {min,max}=objects[0].member.bounds
     const center=new Vector3().lerpVectors(min,max,.5)
     if(Math.max(Math.abs(center.x),Math.abs(center.y),Math.abs(center.z))>=1000)origin=center

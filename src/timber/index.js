@@ -92,7 +92,8 @@ function checkPath(path, width) {
 
 function mesh(group, geometry, materialName) {
   if (!geometry) return;
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.83 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: materialName === 'fabric' ? 0.9 : 0.83,
+    side: materialName === 'fabric' ? THREE.DoubleSide : THREE.FrontSide });
   material.name = materialName;
   const batch = new THREE.Mesh(geometry, material);
   batch.name = materialName;
@@ -106,7 +107,8 @@ const roles = {
   mauerabdeckung: 'coping', bohle: 'board', schwelle: 'sleeper', traeger: 'joist',
   jochbalken: 'bearer', stelze: 'pile', stiel: 'upright', wange: 'stringer',
   querriegel: 'tie', riegel: 'rail', trittstufe: 'tread', setzstufe: 'riser',
-  pfostenkopf: 'post-cap', kreuzstrebe: 'cross-brace', seil: 'rope', latte: 'picket', manschette: 'splice'
+  pfostenkopf: 'post-cap', kreuzstrebe: 'cross-brace', seil: 'rope', latte: 'picket', manschette: 'splice',
+  steinpfeiler: 'stone-pier', pfeilerabdeckung: 'stone-pier-cap', stoffbahn: 'cloth-panel', stoffschlaufe: 'cloth-loop'
 };
 
 function nameParts(parts) {
@@ -116,10 +118,11 @@ function nameParts(parts) {
       p.id = p.side + '-' + p.id;
       p.component = roles[p.art] ?? p.art;
     }
-    p.material = p.role === 'block' || p.role === 'coping' ? 'stone' : 'wood';
+    p.material = ['block', 'coping', 'stone-pier', 'stone-pier-cap'].includes(p.role) ? 'stone'
+      : ['cloth-panel', 'cloth-loop'].includes(p.role) ? 'fabric' : 'wood';
     if (p.von && p.bis) { p.from = p.von; p.to = p.bis; }
     p.id ??= p.role + '-' + i;
-    p.bounds = {
+    p.bounds ??= {
       min: { x: p.x - p.spanneX / 2, y: p.untenY, z: p.z - p.spanneZ / 2 },
       max: { x: p.x + p.spanneX / 2, y: p.obenY, z: p.z + p.spanneZ / 2 }
     };
@@ -140,6 +143,16 @@ export function build(kind, points, options = {}, heightAt = () => 0, site) {
   if (pergola && options.postWidth !== undefined &&
       (!Number.isFinite(options.postWidth) || options.postWidth < .12 || options.postWidth > .26))
     throw new RangeError('Choose a postWidth from 0.12 to 0.26 m.');
+  if (options.canopy !== undefined && !['none', 'cloth'].includes(options.canopy))
+    throw new RangeError('Choose none or cloth for the canopy.')
+  if (options.fabricColor !== undefined && !['terracotta', 'sand', 'ivory', 'sage'].includes(options.fabricColor))
+    throw new RangeError('Choose terracotta, sand, ivory or sage for fabricColor.')
+  if (options.clothSagM !== undefined && (!Number.isFinite(options.clothSagM) || options.clothSagM < .08 || options.clothSagM > .38))
+    throw new RangeError('Choose clothSagM between 0.08 and 0.38 m.')
+  if (options.stonePiers !== undefined && typeof options.stonePiers !== 'boolean')
+    throw new TypeError('Expected a boolean for stonePiers.')
+  if ((options.canopy === 'cloth' || options.stonePiers) && !pergola)
+    throw new RangeError('Cloth and stone piers are available on pergolas.')
   const pathWidth = Math.max(width, supportWidth);
   const path = prepareConstructionCenterline(points, { widthM: pathWidth, allowClosure: true, densify });
   checkPath(path, pathWidth);
@@ -166,15 +179,25 @@ export function build(kind, points, options = {}, heightAt = () => 0, site) {
       spalierSeite: trellis ? 'links' : frameSide[options.trellis] ?? 'rechts',
       spalierHoeheM: options.trellisHeight ?? (trellis ? 1.35 : 1),
       gitterRasterM: options.lattice ?? 0.30,
-      mauerSeite: trellis && options.plinth !== 'none' ? 'links' : frameSide[options.plinth] ?? 'rechts',
+      mauerSeite: trellis && options.plinth !== 'none' ? 'links'
+        : options.plinth !== undefined ? frameSide[options.plinth] ?? 'rechts'
+          : options.stonePiers ? 'ohne' : 'rechts',
       mauerHoeheM: options.plinthHeight ?? 0.5,
+      canopyMode: options.canopy ?? 'none', fabricColor: options.fabricColor ?? 'terracotta',
+      clothSagM: options.clothSagM ?? .22, stonePiers: options.stonePiers ?? false,
       seed: options.seed
     };
     const frame = planePergola({ centerline, settings, heightAt: terrainAt, trellis, closed: path.closed });
     const result = kompilierePergola(THREE, frame);
     mesh(group, result.holzGeometry, 'wood');
     mesh(group, result.mauerGeometry, 'stone');
+    mesh(group, result.stoffGeometry, 'fabric');
     return { group, plan: { ...plan, frame, parts: nameParts(result.bauteile), bays: frame.jochAnzahl,
+      ...(frame.stoffbahnen?.length ? { cloth: { mode: 'draped', color: frame.settings.fabricColor,
+        sagM: frame.settings.clothSagM, panels: frame.stoffbahnen.map(p=>({
+          id:p.id, stationStart:p.stationStart, stationEnd:p.stationEnd, supportIds:p.supportIds,
+          from:p.von, to:p.bis, sagM:p.sagM, folds:p.folds
+        })), attachments: frame.stoffschlaufen } } : {}),
       ...(pergola ? { supportWidth, clearWidth:frame.clearWidthM, supportAxes:frame.supportAxes } : {}) } };
   }
 

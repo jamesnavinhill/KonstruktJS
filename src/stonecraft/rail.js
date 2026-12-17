@@ -74,8 +74,8 @@ export function terraceRail(site,options,crowns) {
 
 export function railRun(site,options,bays,mounted=true) {
   const {plan}=site, low=plan.detail==='low', style=options.style??'iron'
-  if(!['iron','pipe','cross','lattice'].includes(style))throw new RangeError('Choose an iron, pipe, cross or lattice rail.')
-  const pipe=style==='pipe', timber=style==='lattice'||style==='cross'
+  if(!['iron','pipe','cross','lattice','rails','picket'].includes(style))throw new RangeError('Choose iron, pipe, cross, rails, picket or lattice.')
+  const pipe=style==='pipe', timber=['lattice','cross','rails','picket'].includes(style)
   const h=dimension(options.height,1.05,.55,1.65)
   const spacing=dimension(options.spacing,style==='lattice'?.24:.135,.09,.38)
   const size=timber?.093:pipe?.054:.059, mat=timber?'wood':'metal'
@@ -144,6 +144,29 @@ export function railRun(site,options,bays,mounted=true) {
       if(!low)for(const y of [h,h*.51]){
         emit('socket',pos(.012,y),pos(.057,y),rod(.063),zinc)
         emit('socket',pos(L-.057,y),pos(L-.012,y),rod(.063),zinc)
+      }
+    } else if(style==='rails'||style==='picket') {
+      const bottom=h*.185,top=h-(style==='picket'?.06:.148)
+      rail(bottom,rect(.078,.06));rail(top,rect(.084,.064))
+      if(style==='rails')continue
+      // The boards stay upright. Cut the ends on the raked faces of the
+      // two rails, including the projection of each true section height.
+      const slope=Math.hypot(1,(b.y-a.y)/L)
+      const from=bottom+.039*slope,to=top-.042*slope
+      if(from>=to-.025)throw new RangeError('The picket rails need more height on this slope.')
+      const clear=L-size, n=Math.max(1,Math.floor(clear/spacing))
+      const stride=clear/n,half=Math.min(.036,stride*.30)
+      for(let j=0;j<n;j++){
+        const x=size/2+stride*(j+.5)
+        const ring=y=>[pos(x-half,y,-.018),pos(x+half,y,-.018),pos(x+half,y,.018),pos(x-half,y,.018)]
+        const lower=ring(from),upper=ring(to)
+        const board=site.member('rail-picket',{bay:i,...joint,from:xyz(pos(x,from)),to:xyz(pos(x,to)),
+          width:2*half,depth:.036},wood(i*719+j),'wood')
+        board.quad(...lower);board.quad(...upper.slice().reverse())
+        for(let k=0;k<4;k++){
+          const q=(k+1)%4
+          board.boardFace(upper[k],upper[q],lower[q],lower[k],to-from)
+        }
       }
     } else if(style==='cross') {
       const bottom=h*.17,top=h-.045

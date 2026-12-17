@@ -13,8 +13,84 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
   const m=checkMatrix(matrix)
   const at=p=>point(vector(p).applyMatrix4(m))
   const direction=p=>point(vector(p).transformDirection(m))
-  const slot=s=>({...s,position:at(s.position),direction:direction(s.direction),...(s.road?{road:{...s.road}}:{})})
+  const slot=s=>({...s,position:at(s.position),direction:direction(s.direction),...(s.road?{road:{...s.road}}:{}),
+    ...(s.driveway?{driveway:{...s.driveway}}:{}),...(s.timberBridge?{timberBridge:{...s.timberBridge}}:{})})
   const poly=s=>({...s,points:s.points.map(at)})
+  const mapped=(source,keys)=>Object.fromEntries(keys.map(k=>[k,at(source[k])]))
+  const level=(p,y)=>at({...p,y}).y
+  const cloth=c=>({...c,panels:c.panels.map(p=>({...p,supportIds:[...p.supportIds],
+    from:mapped(p.from,['left','right']),to:mapped(p.to,['left','right'])})),
+    attachments:c.attachments.map(a=>({...a,position:at(a.position),direction:direction(a.direction),mountPoint:at(a.mountPoint)}))})
+  const terrace=t=>{
+    const {lowerCourt:l,upperLanding:u,backwall:b}=t
+    const base=vector(t.axis.start).lerp(vector(t.axis.end),b.station/u.to)
+    return {...t,axis:mapped(t.axis,['start','end']),
+      flights:t.flights.map(f=>({...f,entry:at(f.entry),exit:at(f.exit)})),
+      lowerCourt:{...l,corners:l.corners.map(at),floorStartY:at(l.corners[0]).y,floorEndY:at(l.corners[1]).y},
+      upperLanding:{...u,corners:u.corners.map(at),y:at(u.corners[0]).y},
+      backwall:{...b,corners:b.corners.map(at),topY:level(base,b.topY),bottomY:level(base,b.bottomY)}}
+  }
+  const portalWings=w=>{
+    const cap=c=>({...c,topY:level(c.corners[0],c.topY),corners:c.corners.map(at)})
+    return {...w,central:cap(w.central),wings:w.wings.map(cap)}
+  }
+  const gazebo=g=>{
+    const e=g.entrance, l=e.landing
+    const heading=angle=>{
+      const v=direction({x:Math.cos(angle),y:0,z:Math.sin(angle)})
+      return Math.atan2(v.z,v.x)
+    }
+    const sections=g.sections.map(s=>({...s,angle:heading(s.angle),...mapped(s,['footing','deckBearing','eave','ridge'])}))
+    return {...g,center:at(g.center),orientation:heading(g.orientation),sections,deck:g.deck.map(at),
+      deckY:level(g.center,g.deckY),datum:level(g.center,g.datum),eaveY:level(g.center,g.eaveY),
+      ridgeY:level(g.center,g.ridgeY),waterY:g.waterY==null?null:level(g.center,g.waterY),
+      steps:g.steps.map(t=>({...poly(t),bottom:t.bottom.map(at),topY:level(t.points[0],t.topY)})),
+      roofSections:g.roofSections.map(s=>({...s,...mapped(s,['eave','ridge'])})),accessClearance:poly(g.accessClearance),
+      entrance:{...e,...mapped(e,['threshold','leftJamb','rightJamb']),direction:direction(e.direction),
+        openingPostIds:[...e.openingPostIds],corners:e.corners.map(at),
+        landing:{...poly(l),threshold:at(l.threshold),elevation:level(l.threshold,l.elevation)}}}
+  }
+  const vault=v=>{
+    const levels=s=>({center:at(s.center),floorY:level(s.center,s.floorY),springY:level(s.center,s.springY),
+      crownY:level(s.center,s.crownY)})
+    return {...v,...levels(v),xAxis:direction(v.xAxis),zAxis:direction(v.zAxis),
+      cover:v.cover.map(poly),soffit:v.soffit.map(face=>face.map(at)),
+      passages:v.passages.map(p=>({...p,...levels(p),portals:p.portals.map(at),portalStations:[...p.portalStations]})),
+      gates:v.gates.map(g=>({...g,planks:[...g.planks],blockingPlane:g.blockingPlane.map(at),
+        bottomY:level(g.blockingPlane[0],g.bottomY),topY:level(g.blockingPlane[0],g.topY)}))}
+  }
+  const shelter=s=>{
+    const sections=s.sections.map(p=>({...p,...mapped(p,['leftFoot','rightFoot','leftEave','rightEave','crown'])}))
+    const entrance=e=>({...e,threshold:at(e.threshold),direction:direction(e.direction),obstructionIds:[...e.obstructionIds]})
+    return {...s,sections,roof:{...s.roof},eaveY:sections[0].leftEave.y,crownY:sections[0].crown.y,
+      floorY:at({...s.sections[0].leftFoot,y:s.floorY}).y,
+      entrances:s.entrances.map(e=>({...entrance(e),corners:e.corners.map(at)})),
+      accessClearance:s.accessClearance.map(entrance),floorSections:s.floorSections.map(poly),
+      racks:s.racks.map(r=>({...r,feet:r.feet.map(at),anchorIds:[...r.anchorIds]}))}
+  }
+  const playFrame=p=>({...p,
+    ...(p.frames?{frames:p.frames.map(f=>({...f,deck:at(f.deck),rail:at(f.rail)}))}:{}),
+    ...(p.crown?{crown:at(p.crown)}:{}),
+    ...(p.seats.length?{topY:at({...p.seats[0].pivot,y:p.topY}).y}:{}),
+    seats:p.seats.map(s=>({...s,partIds:[...s.partIds],pivot:at(s.pivot),axis:direction(s.axis)}))})
+  const greenhouse=g=>{
+    const sections=g.sections.map(s=>({...s,...mapped(s,['leftGround','rightGround','eaveLeft','eaveRight','crown']),
+      profile:s.profile.map(p=>({...p,point:at(p.point)}))}))
+    const door=g.door&&{...g.door,...mapped(g.door,['threshold','leftJamb','rightJamb','topLeft','topRight'])}
+    return {...g,sections,door,floor:g.floor.map(at),floorY:at({...g.floor[0],y:g.floorY}).y,
+      eaveY:sections[0].eaveLeft.y,crownY:sections[0].crown.y,
+      vents:g.vents.map(v=>({...v,from:at(v.from),to:at(v.to),corners:v.corners.map(at)}))}
+  }
+  const bridge=t=>{
+    const sections=t.sections.map(s=>({...s,...mapped(s,['center','left','right']),across:direction(s.across),
+      forward:direction(s.forward),deckY:at(s.center).y}))
+    const stairApproaches=t.stairApproaches.map(s=>{
+      const end=t.sections.at(s.end==='start'?0:-1)
+      const foot=vector(end.center).addScaledVector(vector(end.forward),s.end==='start'?-s.run:s.run)
+      return {...s,topY:at(end.center).y,groundY:at(foot.setY(s.groundY)).y}
+    })
+    return {...t,sections,stairApproaches,deckLine:t.deckLine.map(at)}
+  }
   const channel=d=>({...d,up:direction({x:0,y:1,z:0}),sections:d.sections.map(s=>({
     ...s,center:at(s.center),across:direction(s.across),invert:at(s.invert)
   }))})
@@ -84,8 +160,44 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
       topY:at({...p.position,y:p.topY}).y}))} : {}),
     ...(plan.arch ? {arch:arch(plan.arch)} : {}),
     ...(plan.junction ? {junction:{...plan.junction,center:at(plan.junction.center),
+      branchTransition:at(plan.junction.branchTransition),
+      sections:plan.junction.sections.map(s=>({...s,center:at(s.center),across:direction(s.across)})),
       branchOrigin:at(plan.junction.branchOrigin),branchCrown:at(plan.junction.branchCrown)}} : {}),
     ...(plan.drain ? {drain:channel(plan.drain)} : {}),
+    ...(plan.radialSteps ? {radialSteps:{...plan.radialSteps,center:at(plan.radialSteps.center),
+      direction:direction(plan.radialSteps.direction),baseY:at(plan.radialSteps.center).y,
+      ...(plan.radialSteps.entryY===undefined?{}:{entryY:at({...plan.radialSteps.center,y:plan.radialSteps.entryY}).y}),
+      topY:at({...plan.radialSteps.center,y:plan.radialSteps.topY}).y}} : {}),
+    ...(plan.arborGate ? {arborGate:{...plan.arborGate,header:at(plan.arborGate.header)}} : {}),
+    ...(plan.canopy ? {canopy:{...plan.canopy,ridge:at(plan.canopy.ridge)}} : {}),
+    ...(plan.stonePath ? {stonePath:{...plan.stonePath,up:direction({x:0,y:1,z:0}),
+      sections:plan.stonePath.sections.map(s=>({...s,...mapped(s,['center','left','right']),across:direction(s.across)}))}} : {}),
+    ...(plan.gazebo ? {gazebo:gazebo(plan.gazebo)} : {}),
+    ...(plan.portalWings ? {portalWings:portalWings(plan.portalWings)} : {}),
+    ...(plan.vault ? {vault:vault(plan.vault)} : {}),
+    ...(plan.terrace ? {terrace:terrace(plan.terrace)} : {}),
+    ...(plan.cloth ? {cloth:cloth(plan.cloth)} : {}),
+    ...(plan.labyrinth ? {labyrinth:{...plan.labyrinth,center:at(plan.labyrinth.center),
+      direction:direction(plan.labyrinth.direction),turns:plan.labyrinth.turns.map(at),route:plan.labyrinth.route.map(at)}} : {}),
+    ...(plan.bond ? {bond:{...plan.bond,origin:at(plan.bond.origin),axis:direction(plan.bond.axis),
+      cells:(plan.bond.cells??[]).map(c=>({...c,outline:c.outline.map(at),floor:c.floor?.map(at)??null,
+        soilY:c.soilY==null?null:level(c.outline[0],c.soilY)})),
+      inside:plan.bond.inside.map(at),topY:level(plan.bond.origin,plan.bond.topY),rimY:level(plan.bond.origin,plan.bond.rimY),
+      courses:plan.bond.courses.map(c=>({...c,bottomY:level(plan.bond.origin,c.bottomY),topY:level(plan.bond.origin,c.topY)}))}} : {}),
+    ...(plan.plaza ? {plaza:{...plan.plaza,center:at(plan.plaza.center),outline:plan.plaza.outline.map(at),hole:plan.plaza.hole.map(at)}} : {}),
+    ...(plan.playFrame ? {playFrame:playFrame(plan.playFrame)} : {}),
+    ...(plan.shelter ? {shelter:shelter(plan.shelter)} : {}),
+    ...(plan.greenhouse ? {greenhouse:greenhouse(plan.greenhouse)} : {}),
+    ...(plan.timberBridge ? {timberBridge:bridge(plan.timberBridge)} : {}),
+    ...(plan.basin ? {basin:{...plan.basin,center:at(plan.basin.center),up:direction({x:0,y:1,z:0}),
+      outline:plan.basin.outline.map(at),holes:plan.basin.holes.map(h=>h.map(at))}} : {}),
+    ...(plan.streetDetails ? {streetDetails:{up:direction({x:0,y:1,z:0}),
+      inlets:plan.streetDetails.inlets.map(s=>({...s,bottom:s.bottom.map(q=>q.map(at))})),
+      crossings:plan.streetDetails.crossings.map(s=>({...s}))}} : {}),
+    ...(plan.driveway ? {driveway:{...plan.driveway,sections:plan.driveway.sections.map(s=>({
+      station:s.station,left:at(s.left),right:at(s.right)}))}} : {}),
+    ...(plan.roundabout ? {roundabout:{...plan.roundabout,center:at(plan.roundabout.center),
+      ring:plan.roundabout.ring.map(at),approaches:plan.roundabout.approaches.map(path=>path.map(at))}} : {}),
     ...(plan.culvert ? {culvert:{...channel(plan.culvert),deckLine:plan.culvert.deckLine.map(at),
       deckPanels:plan.culvert.deckPanels.map(poly),soffit:plan.culvert.soffit.map(face=>face.map(at)),
       cover:plan.culvert.cover.map(poly)}} : {}),
@@ -96,6 +208,7 @@ export function describePlacement(plan, matrix=new Matrix4(), include=()=>true) 
     connectors:(plan.connectors??[]).map(slot),
     fasteners:(plan.fasteners??[]).map(s=>s.mountPoint?{...slot(s),mountPoint:at(s.mountPoint)}:slot(s)),
     wallAnchors:(plan.wallAnchors??[]).map(slot),
+    ...(plan.planting?{planting:poly(plan.planting)}:{}),
     footings:(plan.footings??[]).filter(s=>s.position).map(s=>({...s,position:at(s.position),
       ...(Number.isFinite(s.waterY)?{waterY:at({...s.position,y:s.waterY}).y}:{})})),
     surfaces:(plan.surfaces??[]).map(poly),
@@ -188,16 +301,22 @@ function socket(s) {
 }
 
 export function spanBetween(kind, start, end, options={}) {
-  if(!['archBridge','suspensionBridge'].includes(kind))throw new RangeError('Choose a bridge span.')
+  if(!['archBridge','suspensionBridge','timberBridge'].includes(kind))throw new RangeError('Choose a bridge span.')
   const a=socket(start), b=socket(end)
   const delta=new Vector3(b.x-a.x,0,b.z-a.z)
+  const timber=kind==='timberBridge'
+  if(timber&&(delta.length()<1.8-1e-8||delta.length()>80+1e-8))
+    throw new RangeError('Choose timber bridge sockets between 1.8 and 80 m apart.')
+  if(timber&&options.stairs)throw new RangeError('A span between two decks has no free landing for stairs.')
   if(delta.length()<.5-1e-8||delta.length()>100.000001)throw new RangeError('Use connectors between 0.5 and 100 m apart.')
   delta.normalize()
   if(delta.dot(vector(start.direction))<.99999||delta.dot(vector(end.direction))>-.99999)
     throw new RangeError('The two sockets must face each other along the span.')
   // Portal posts (including the cap) sit outside the plank edges of a suspension bridge.
   const masonry=kind==='archBridge'&&options.profile==='masonry'
-  const margin=kind==='suspensionBridge' ? .38 : masonry ? (options.paving===false ? .46 : .27) : .05
+  const style=options.style??'covered'
+  const trim=(options.roof??(style==='covered'))?.36:style==='truss'?.09:.05
+  const margin=timber?trim:kind==='suspensionBridge'?.38:masonry?(options.paving===false?.46:.27):.05
   const limit=Math.min(start.width,end.width)-margin, width=options.width??Math.min(1.25,limit)
   if(!Number.isFinite(width)||width<.8||width>(masonry?6:3)||width>limit+1e-9)
     throw new RangeError('Choose a bridge width that fits both sockets.')

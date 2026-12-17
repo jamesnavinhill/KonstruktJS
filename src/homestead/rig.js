@@ -15,9 +15,9 @@ const corners = g => g.index?.count ?? g.attributes.position.count
 function splitPlan(model) {
   const {plan, group} = model ?? {}
   const measured=plan?.kind==='post-rail'&&plan.joinery?.layout==='gate'
-  if ((!measured&&!['yardFence', 'estateFence', 'gardenPortal'].includes(plan?.kind))
+  if ((!measured&&!['yardFence', 'estateFence', 'gardenPortal', 'arborGate'].includes(plan?.kind))
     || !group?.isGroup || !Array.isArray(plan.parts) || plan.gates?.length !== 1)
-    throw new TypeError('Use a yardFence, estateFence, gardenPortal or a measured post-rail gate.')
+    throw new TypeError('Use a yardFence, estateFence, gardenPortal, arborGate or a measured post-rail gate.')
   const [gate] = plan.gates
   if (!Number.isFinite(gate?.width) || gate.width <= 0 || !Array.isArray(gate.leaves)
     || ![1, 2].includes(gate.leaves.length)) throw new TypeError('Invalid gate layout.')

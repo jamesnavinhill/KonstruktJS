@@ -16,7 +16,7 @@ function settings(options) {
     return n
   }
   const {cover='grate',outlet='auto'}=options
-  if (!['grate','open','slot'].includes(cover)) throw new RangeError('Choose a grate, open or slot cover.')
+  if (!['grate','open','slot','gravel'].includes(cover)) throw new RangeError('Choose a grate, open, gravel or slot cover.')
   if (!['auto','start','end'].includes(outlet)) throw new RangeError('Choose auto, start or end for the outlet.')
   const width=number('width',.48,.28,.9)
   const wall=clamp(width*.18,.065,.11)
@@ -141,9 +141,56 @@ function grate(batch,rows,o,full,tone) {
   })
 }
 
+const packed=r=>r.center.y-.034
+const gravelLevel=r=>r.center.y-.022
+const aggregate=[0xa28e73,0x897761,0xa49982,0x746b5c,0x827f74,0xc0ad8e]
+
+// Place the chips in the surveyed cell rather than in a world-space box.
+// The skirt of each stone disappears into the fines. Even at inside bends
+// no stone crosses a wall or needs an individual draw call or physics body.
+function gravel(batch,a,b,clear,seed,full,pitch) {
+  const run=b.s-a.s
+  const count=Math.max(1,Math.round(run/pitch))
+  const cols=Math.max(2,Math.round(2*clear/pitch))
+  const across=a.across, along=vec(across.z,0,-across.x)
+  const at=(u,v,h)=>{
+    const t=(v/cols*2-1)*clear
+    const p=point(a,t,packed(a)).lerp(point(b,t,packed(b)),u/count)
+    p.y+=h
+    return p
+  }
+  const rand=()=>random(++seed)
+  for(let i=0;i<count;i++)for(let j=0;j<cols;j++){
+    const u=i+.17+.66*rand(), v=j+.14+.72*rand()
+    const rise=.011+.014*rand(), phase=rand()*6.28, sides=full?5:4
+    const stretch=.68+.48*rand(), radius=.52+.26*rand()
+    batch.tint.set(aggregate[Math.floor(rand()*aggregate.length)])
+    const vert=(s,t,h,n,tone)=>batch.vertex(at(s,t,h),n,a.s+run*s/count,2*clear*t/cols,tone)
+    const top=vert(u,v,rise,vec(0,1,0),1.05)
+    for(let k=0;k<sides;k++){
+      const angle=k*Math.PI*2/sides+.27*rand()
+      const x=Math.sin(angle)*stretch, z=Math.cos(angle)
+      const dx=x*Math.cos(phase)-z*Math.sin(phase), dz=x*Math.sin(phase)+z*Math.cos(phase)
+      const r=Math.min(radius*(.88+.24*rand()),dx?(dx>0?count-u:-u)/dx:Infinity,
+        dz?(dz>0?cols-v:-v)/dz:Infinity)*.998
+      const normal=along.clone().multiplyScalar(dx).addScaledVector(across,dz)
+      if(!full) {
+        vert(u+dx*r,v+dz*r,-.003,normal.setY(.48).normalize(),.65)
+        batch.indices.push(top,top+1+k,top+1+(k+1)%sides)
+        continue
+      }
+      const p=top+1+k*2, q=top+1+(k+1)%sides*2
+      const shoulder=r*(.48+.25*rand())
+      vert(u+dx*shoulder,v+dz*shoulder,rise*(.63+.32*rand()),normal.setY(1.15).normalize(),1)
+      vert(u+dx*r,v+dz*r,-.003,normal.setY(.12).normalize(),.48)
+      batch.indices.push(top,p,q,p,p+1,q+1,p,q+1,q)
+    }
+  }
+}
+
 function moduleAt(model,rows,o,index) {
   const a=rows[0], b=rows.at(-1), half=o.width/2
-  const covered=o.cover!=='open', edge=o.clear+(covered?.024:0)
+  const covered=o.cover==='grate'||o.cover==='slot', edge=o.clear+(covered?.024:0)
   const tone=.9+random(model.plan.seed^index*173)*.16
   const line=(r,t,y)=>xyz(point(r,t,y(r)))
   const data=(t,y)=>({from:line(a,t,y),to:line(b,t,y),stationStart:a.s,stationEnd:b.s})
@@ -173,6 +220,15 @@ function moduleAt(model,rows,o,index) {
       batch=>grate(batch,rows,o,model.full,tone))
     // Deliberately bridge the narrow grate openings in the walk mesh.
     plate(part,'drain-cover',-edge,edge,top)
+  } else if (o.cover==='gravel') {
+    // Let long or very wide runs use coarser aggregate. Short garden
+    // channels retain the fine grain without multiplying it over 100 m.
+    const pitch=Math.max(model.full?.039:.078,Math.sqrt(model.plan.length*2*o.clear/(model.full?9800:4100)))
+    const fill=model.add('gravel-fill','stone',0x675945,data(0,gravelLevel),batch=>{
+      span(rows,(p,q,first,last)=>cell(batch,p,q,-o.clear,o.clear,packed,floor,tone*.63,first,last))
+      span(rows,(p,q)=>gravel(batch,p,q,o.clear,model.plan.seed^Math.imul(Math.round(p.s*1e4),7919),model.full,pitch))
+    })
+    plate(fill,'gravel-fill',-o.clear,o.clear,gravelLevel)
   } else plate(base,'channel-floor',-o.clear,o.clear,floor)
 }
 
@@ -205,16 +261,23 @@ export function buildDrain(kind,points,options={},heightAt=()=>0) {
 // Keep the original callback and all host-owned meshes untouched.
 export function createDrainCut(source,heightAt) {
   const d=source?.drain??source?.culvert
-  if (!Array.isArray(d?.sections)||d.sections.length<2||typeof heightAt!=='function')
-    throw new TypeError('Supply a drain plan, culvert or Y-up placement and the original heightAt callback.')
-  if (d.up && Math.abs(d.up.y-1)>1e-10)
+  const street=source?.streetDetails
+  if ((!street?.inlets?.length&&(!Array.isArray(d?.sections)||d.sections.length<2))||typeof heightAt!=='function')
+    throw new TypeError('Supply a drain, culvert, street with inlets or Y-up placement and the original heightAt callback.')
+  const up=d?.up??street?.up
+  if (up && Math.abs(up.y-1)>1e-10)
     throw new RangeError('Cut terrain in the upright survey frame.')
   const positions=[],indices=[]
-  for (const {across:v,invert:p,width=d.width} of d.sections) {
+  for (const {across:v,invert:p,width=d.width} of d?.sections??[]) {
     if (Math.abs(v.y)>1e-7) throw new RangeError('Cut terrain in the upright survey frame.')
     const j=positions.length/3
     for (const t of [-width/2,width/2]) positions.push(p.x+t*v.x,p.y-d.bedThickness,p.z+t*v.z)
     if (j) indices.push(j-2,j-1,j+1,j-2,j+1,j)
+  }
+  for(const inlet of street?.inlets??[])for(const quad of inlet.bottom) {
+    const i=positions.length/3
+    for(const p of quad)positions.push(p.x,p.y,p.z)
+    indices.push(i,i+1,i+2,i,i+2,i+3)
   }
   const query=spatialIndex(new Float64Array(positions),new Uint32Array(indices))
   return (x,z)=>{

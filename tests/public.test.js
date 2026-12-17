@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Group } from 'three'
 import { buildStructure, createFinishes, describePlacement, kinds } from 'konstruktjs'
-import { catalog, example, terrain } from '../demo/catalog.js'
+import { catalog, example, modelOptions, terrain } from '../demo/catalog.js'
 
 const path=[{x:-3.9,z:0},{x:3.9,z:0}]
 test('every public kind has a working example and a traceable assembly',()=>{
@@ -10,7 +10,7 @@ test('every public kind has a working example and a traceable assembly',()=>{
   for(const kind of kinds) {
     const input=example(kind)
     const {points,options,slope}=structuredClone(input)
-    const {group,plan,bounds,stats,dispose}=buildStructure(kind,points,options,terrain(slope,kind))
+    const {group,plan,bounds,stats,dispose}=buildStructure(kind,points,modelOptions({kind,points,options}),terrain(slope,kind,points))
     assert.deepEqual({kind,points,options,slope},input)
     assert.equal(plan.kind,kind)
     const site=describePlacement(plan)

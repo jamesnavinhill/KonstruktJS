@@ -2,7 +2,7 @@ import {chromium} from 'playwright'
 import {mkdir,readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import {serve} from './server.mjs'
-import {catalog,example,terrain} from '../demo/catalog.js'
+import {catalog,example,modelOptions,terrain} from '../demo/catalog.js'
 import {buildStructure} from '../src/index.js'
 
 const {url,close}=await serve(0,process.argv.includes('--dist'))
@@ -101,7 +101,7 @@ try {
       assert.equal(bytes.readUInt32LE(8),bytes.length)
       const gltf=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)).toString())
       const recipe=example(entry.kind)
-      const build=buildStructure(entry.kind,recipe.points,recipe.options,terrain(recipe.slope,recipe.kind))
+      const build=buildStructure(entry.kind,recipe.points,modelOptions(recipe),terrain(recipe.slope,recipe.kind,recipe.points))
       assert.equal(gltf.meshes.length,build.stats.batches)
       let triangles=0
       for(const mesh of gltf.meshes)for(const prim of mesh.primitives){
@@ -109,7 +109,7 @@ try {
         const a=gltf.accessors[prim.indices??prim.attributes.POSITION]
         triangles+=a.count/3
       }
-      assert.equal(triangles,build.stats.triangles)
+      assert.equal(triangles,build.stats.triangles,entry.kind+' GLB must match its recipe')
       for(const {pbrMetallicRoughness:m} of gltf.materials)
         assert.ok((m.baseColorFactor??[]).every(v=>v>=0&&v<=1),entry.kind)
       assert.ok((gltf.images??[]).every(image=>image.bufferView!==undefined))

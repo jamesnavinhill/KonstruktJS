@@ -282,9 +282,13 @@ function pilaster(make, pier, index, spec, low, mounted) {
   // The shim ends at the mitre. No wall callback or buried second post.
   if(mounted && left.base!==right.base) {
     const lo=Math.min(left.base,right.base);
+    // Sink each bearing face slightly into its adjoining stone. This gives
+    // the joint a real seat without leaving coplanar faces at the crown.
+    const embed=Math.min(.002,Math.max(.0005,(base-lo)*.2));
     const indices=left.base<right.base ? [0,1,4,5] : [1,2,3,4];
-    loft(make('pier-step',{pier:index,...(pier.jointEnd?{jointEnd:pier.jointEnd,terminalSupport:true}:{}),bottomY:lo,topY:base},.83),[[lo],[base]], y=>{
-      const ring=shape(y,1,w*.5);
+    loft(make('pier-step',{pier:index,...(pier.jointEnd?{jointEnd:pier.jointEnd,terminalSupport:true}:{}),
+      bottomY:lo-embed,topY:base+embed,bearingEmbed:embed},.83),[[lo-embed],[base+embed]], y=>{
+      const ring=shape(y,.99,Math.max(.001,w*.5-.004));
       return indices.map(i=>ring[i]);
     });
   }

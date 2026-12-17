@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three'
 import { build as wall } from '../stonecraft/index.js'
 import { workshop, stations } from '../workshop/frame.js'
 import { axis, emitGate, measureClearance } from './fence.js'
+import { portalRoof } from './clay-roof.js'
 
 const iron=0x323d38, brass=0xb48c55
 const colors={iron,oak:0x735136,green:0x3c594c}
@@ -36,7 +37,8 @@ function lining(f,frame,p,count) {
     const seat=offset=>i?p.width-offset:offset
     const [x,,z]=frame.pos(seat(.023),0)
     const bottom=Math.min(p.sillY-.02,f.ground(x,z)-.025)
-    const strip=(role,s,w,d,inset=0)=>f.beam(role,frame.pos(seat(s),bottom+inset),frame.pos(seat(s),p.springY-inset),
+    const strip=(role,s,w,d,inset=0)=>f.beam(role,frame.pos(seat(s),bottom+inset),
+      frame.pos(seat(s),p.springY-Math.max(.04,inset)),
       w,d,iron,'metal',frame.tangent)
     strip('hinge-lining',.020,.054,.082)
     if(!f.low)strip('lining-bead',.055,.020,.028,.006)
@@ -130,26 +132,59 @@ function attach(shell,gate) {
 }
 
 export function build(kind,points,options,heightAt=()=>0) {
-  const {gate='double',door='iron',gateAngle=0,secondAngle=gateAngle}=options
+  const {gate='double',door='iron',gateAngle=0,secondAngle=gateAngle,roof='none'}=options
+  const wingProfile=options.wingProfile??'level'
+  const wingDrop=options.wingDrop??.65
+  const baseHeight=options.height??2.95
+  if(!Number.isFinite(baseHeight))throw new TypeError('Expected a finite portal wall height.')
+  const nominalHeight=Math.max(.95,Math.min(4.2,baseHeight))
+  if(!['none','clay'].includes(roof))throw new RangeError('Choose a clay roof or none.')
+  if(!['level','stepped'].includes(wingProfile))throw new RangeError('Choose level or stepped portal wings.')
+  if(!Number.isFinite(wingDrop)||wingDrop<.2||wingDrop>1.2)
+    throw new RangeError('Choose a wing drop between 0.2 and 1.2 m.')
+  if(roof==='clay'&&options.parapet!==undefined&&options.parapet!=='none')
+    throw new RangeError('Leave the masonry crown free for the tiled roof.')
   if(!['none','single','double'].includes(gate)||!Object.hasOwn(colors,door))
     throw new RangeError('Choose an open arch, a single or double door and an iron, oak or green finish.')
   if(gate!=='none'&&(!Number.isFinite(gateAngle)||!Number.isFinite(secondAngle)))
     throw new TypeError('Expected finite gate angles in degrees.')
   const shell=wall('vineyardWall',points,{
     ...options,passage:true,buttresses:options.buttresses??false,niches:options.niches??'none',
-    height:options.height??2.95,width:options.width??.58,openingWidth:options.openingWidth??1.55,
-    openingHeight:options.openingHeight??2.52,parapet:options.parapet??'turned'
+    height:wingProfile==='stepped'?Math.max(.95,nominalHeight-wingDrop):baseHeight,
+    width:options.width??.58,openingWidth:options.openingWidth??1.55,
+    openingHeight:options.openingHeight??2.52,parapet:options.parapet??(roof==='clay'?'none':'turned')
   },heightAt)
   const {plan}=shell,p=plan.portal
+  if(wingProfile==='stepped') {
+    const corners=section=>{
+      const left=section.left.samples,right=section.right.samples
+      return [left[0],left.at(-1),right.at(-1),right[0]].map(q=>({x:q.x,y:section.topY,z:q.z}))
+    }
+    const center=plan.sections[p.section]
+    const wings=plan.sections.filter(section=>section.index!==p.section).map(section=>({
+      side:section.toStation<=center.fromStation?'left':'right',section:section.index,
+      from:section.fromStation,to:section.toStation,topY:section.topY,corners:corners(section)
+    }))
+    plan.portalWings={profile:wingProfile,requestedDrop:wingDrop,nominalWallHeight:nominalHeight,
+      wingWallHeight:plan.height,effectiveDrop:nominalHeight-plan.height,
+      central:{section:center.index,from:center.fromStation,to:center.toStation,
+        topY:center.topY,corners:corners(center)},wings}
+  }
   shell.group.name=plan.kind=kind
   plan.gates=[]
-  if(gate==='none')return shell
+  if(gate==='none'&&roof==='none')return shell
   const f=workshop(kind,[{x:-1,z:0},{x:1,z:0}],options,heightAt)
   f.plan.axisLength=plan.length
   f.plan.fasteners=[]
   const reversed=plan.side==='left'
   const first=reversed?p.to:p.from,last=reversed?p.from:p.to
   const chord=axis(first,last)
+  if(roof==='clay')plan.canopy=portalRoof(f,chord,p,plan.sections[p.section])
+  if(gate==='none'){
+    f.plan.gates=[]
+    attach(shell,f.finish())
+    return shell
+  }
   const jambs=plan.parts.filter(m=>m.role==='jamb'&&m.section===p.section)
   const support=right=>{
     const onRight=right!==reversed
@@ -160,7 +195,7 @@ export function build(kind,points,options,heightAt=()=>0) {
   }
   const a=support(false),b=support(true)
   const bay={a,b,frame:axis(a,b),span:p.width+.16,slope:0,maxAngle:90}
-  const settings={gate,door,gateAngle,secondAngle,gateWidth:p.width,height:p.springY-p.sillY-.12,springY:p.springY}
+  const settings={gate,door,gateAt:p.center,gateAngle,secondAngle,gateWidth:p.width,height:p.springY-p.sillY-.12,springY:p.springY}
   fanlight(f,chord,p)
   lining(f,chord,p,gate==='double'?2:1)
   const opening=emitGate(f,settings,bay,{at:p.center},doorFrame)

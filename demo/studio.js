@@ -1,7 +1,7 @@
 import {axisLimits} from '../src/index.js'
 import {attachIcons} from './icons.js'
 import {makeViewer} from './viewer.js'
-import {catalog,example,visible} from './catalog.js'
+import {bridgeGround,catalog,example,modelOptions,visible} from './catalog.js'
 import {presets} from './presets.js'
 import {pathEditor} from './editor.js'
 import {exportGlb} from './export.js'
@@ -84,6 +84,9 @@ function asLink(recipe,viewer) {
   return url.href
 }
 function snippet({kind,points,options,slope},style,progress) {
+  options=modelOptions({kind,points,options})
+  const survey=kind==='timberBridge'?'const {soil:heightAt} = ('+bridgeGround.toString()+')(points, '+slope+')':
+    'const heightAt = (x, z) => '+(slope?'x * '+slope+' / 100':'0')+(kind==='courtWall'?' + z * 0.25':kind==='hillside'?' + Math.min(1.3, Math.max(0, (x + 1.4) * .43))':'')
   const tint=style==='smoked'?'0x836452, stone: 0x9ca5b3':style==='honey'?'0xffd69a, stone: 0xffdfa8':
     ['stairs','boardwalk','shoreRamp','revetment'].includes(kind)?'0xc0ad99':'0xffffff'
   const animated=progress!==null
@@ -111,7 +114,7 @@ const points = [
   ${points.map(p=>'{ x: '+p.x+', z: '+p.z+' }').join(',\n  ')}
 ]
 const options = ${JSON.stringify(options,null,2)}
-const heightAt = (x, z) => ${slope?'x * '+slope+' / 100':'0'}${kind==='courtWall'?' + z * 0.25':kind==='hillside'?' + Math.min(1.3, Math.max(0, (x + 1.4) * .43))':''}
+${survey}
 const model = buildStructure('${kind}', points, options, heightAt)
 const finishes = createFinishes()
 finishes.apply(model.group, { wood: ${tint} })
@@ -140,8 +143,22 @@ async function start() {
       if(plan.portal)summary=plan.portal.width.toFixed(2)+' m span · '+(plan.portal.crownY-plan.portal.sillY).toFixed(2)+' m at crown'
       if(plan.arch)summary=plan.arch.clearSpan.toFixed(2)+' m clear · '+plan.arch.clearRise.toFixed(2)+' m rise'
       if(plan.road)summary=plan.road.overallWidth.toFixed(2)+' m overall · '+plan.road.width.toFixed(2)+' m lane'
-      if(plan.junction)summary=plan.connectors.length+' approaches · '+plan.connectors[2].width.toFixed(2)+' m branch'
+      if(plan.junction)summary=(plan.junction.grade*100).toFixed(1)+'% grade · '+plan.junction.branchAngle+'° branch'
+      if(plan.roundabout)summary=plan.roundabout.arms+' approaches · '+(2*plan.roundabout.islandRadius).toFixed(2)+' m island'
+      if(plan.driveway)summary=(plan.driveway.trackSpacing-plan.driveway.trackWidth).toFixed(2)+' m open centre · '+plan.parts.length+' slabs'
       if(plan.drain)summary=(plan.drain.fall*100).toFixed(1)+' cm fall · outlet at '+plan.drain.outlet
+      if(plan.basin)summary=plan.basin.volume.toFixed(2)+' m³ · '+plan.basin.area.toFixed(2)+' m² clear area'
+      if(plan.stonePath)summary=plan.stonePath.width.toFixed(2)+' m clear · '+plan.length.toFixed(2)+' m along path'
+      if(plan.vault)summary=plan.vault.passages.length+' × '+plan.vault.passages[0].clearSpan.toFixed(2)+' m clear · '+plan.vault.clearHeight.toFixed(2)+' m crown'
+      if(plan.labyrinth)summary=plan.labyrinth.circuits+' circuits · '+plan.labyrinth.length.toFixed(1)+' m walk'
+      if(plan.bond)summary=plan.bond.courses.length+' courses · '+plan.bond.finish
+      if(plan.gazebo)summary=plan.gazebo.sides+' posts · '+plan.gazebo.steps.length+' approach steps'
+      if(plan.plaza)summary=plan.parts.length+' pieces · '+plan.width.toFixed(2)+' m wide'
+      if(plan.playFrame)summary=plan.playFrame.mode==='swing'?plan.playFrame.seats.length+' suspended · '+plan.playFrame.ropeLength.toFixed(2)+' m drop':plan.playFrame.mode+' · '+plan.width.toFixed(2)+' m wide'
+      if(plan.shelter)summary=plan.shelter.bayCount+' bays · '+(plan.shelter.racks.length?plan.shelter.racks.length+' cycle stands':plan.shelter.roof.shape+' roof')
+      if(plan.radialSteps)summary=plan.radialSteps.steps+' steps · '+(plan.radialSteps.riser*100).toFixed(1)+' cm per rise'
+      if(plan.greenhouse)summary=plan.greenhouse.bayCount+' bays · '+plan.greenhouse.skin+' covering'
+      if(plan.timberBridge)summary=plan.timberBridge.bayCount+' bays · '+plan.width.toFixed(2)+' m deck'
       if(plan.culvert)summary=plan.culvert.clearSpan.toFixed(2)+' m span · '+plan.culvert.clearHeight.toFixed(2)+' m headroom'
       if(next.kind==='revetment')summary=plan.footings.length+' driven piles · water on the '+plan.profile.waterSide
       if(next.kind==='shoreRamp')summary=(plan.profile.grade*100).toFixed(1)+'% grade · '+plan.surfaces.length+' planks'
@@ -202,11 +219,26 @@ async function start() {
     courtWall:'mauer plaster sandstone retaining brick ziegel ziegelmauer backstein dachziegel klinker tile',dryStone:'trockenmauer drystone',boulders:'rock stones felsen',
     ropeRail:'geländer railing net',archBridge:'brücke bridge holzbrücke steinbrücke masonry canal',suspensionBridge:'hängebrücke rope bridge',
     shoreRamp:'uferrampe steg anleger gangway landing pier dock',boardwalk:'steg anleger pier dock',
-    drain:'entwässerung rinne schlitzrinne drainage gully channel grate rost regenwasser',
+    drain:'entwässerung rinne schlitzrinne drainage gully channel grate rost regenwasser kies kiesdrainage gravel trench',
     culvert:'durchlass unterführung straße brücke bach graben flügelmauer culvert skew bridge creek stream',
     revetment:'ufer uferverbau bohlwand spundwand kai quay timber retaining wall piles creek',
     road:'straße strasse weg fahrbahn kies gravel asphalt bankett bordstein rinne shoulder gutter curb',
     roadJunction:'t kreuzung einmündung abzweig abzweigung straße weg street road crossing path branch junction kerb',
+    roundabout:'kreisverkehr kreisel insel mittelinsel zebrastreifen street junction crossing rotary traffic circle',
+    driveway:'einfahrt spurweg radspur zweispurig betonplatten driveway wheel tracks farm access',
+    stonePath:'plattenweg bruchstein natursteinplatten trockenmauer gartenweg wasserlauf bachlauf feldstein pflastersteine cobbles flagstones stone stream rill alley',
+    vault:'schleuse schleusenbrücke tonnengewölbe gewölbegang tunnel sluice floodgate gates stone barrel underpass',
+    labyrinth:'steinlabyrinth labyrinth circles maze irrgarten kreise begehbar',
+    bondedWall:'eckverband mauerecke hochbeet steinbeet bruchstein putz kalkputz gartenmauer brick repairs patched lime raised bed corner planting rubble',
+    gazebo:'pavillon sockel stufen holzpavillon gartenlaube achteck hexagon octagon timber pavilion steps',
+    plaza:'platz pflaster mosaik baumscheibe baumrost insel rechteck dreieck rund medallion diamond square tree grate paving mosaic planting island',
+    playFrame:'swing climbing net arch holzschaukel schaukel seil kletterbogen seilklettergerüst spielplatz',
+    shelter:'wartehalle unterstand holzunterstand fahrrad markthalle pavilion cycling shelter bus stop shed racks market',
+    greenhouse:'gewächshaus folientunnel glashaus bogenhaus polytunnel hothouse glasshouse canopy',
+    radialSteps:'gartentreppe fächertreppe gebogen amphitheater arena curved stairs amphitheatre fan seating',
+    arborGate:'gartenpforte holztor tor zaun pergolapforte rankbogen gate arch trellis wicket door',
+    timberBridge:'holzbrücke gedeckt überdacht fachwerksteg holzsteg truss timber arcade covered footbridge',
+    basin:'becken brunnen wandbrunnen steinbecken springbrunnen trog wasserstelle wasser spiegelbecken kneipp fountain tap jet water trough reflecting pool wading',
     playTower:'spielplatz tower playground',slide:'rutsche playground',ladder:'leiter playground',climbingNet:'netz playground',
     roseArch:'rosenbogen',vineArbor:'laubengang weinreben',wireTrellis:'spalier rankhilfe',raisedBed:'hochbeet',
     bench:'bank garden seat',lounge:'sofa couch',parasol:'umbrella sonnenschirm',shadeSail:'sonnensegel',
@@ -247,8 +279,8 @@ async function start() {
   }
   function settings(advanced) {
     const fields=[...selected(recipe.kind).fields]
-    const axis=axisLimits(recipe.kind)
-    if(axis&&recipe.kind!=='rotunda')fields.unshift({key:'axis',label:['parasol','rainBarrel'].includes(recipe.kind)?'Diameter':'Length',min:axis[0],max:axis[1],step:.01,unit:'m'})
+    const axis=axisLimits(recipe.kind,recipe.options)
+    if(axis&&!['rotunda','gazebo','labyrinth','radialSteps'].includes(recipe.kind))fields.unshift({key:'axis',label:recipe.kind==='roundabout'?'Arm reach':['parasol','rainBarrel'].includes(recipe.kind)?'Diameter':'Length',min:axis[0],max:axis[1],step:.01,unit:'m'})
     const box=$('settings')
     const details=document.createElement('details')
     details.open=advanced
@@ -289,12 +321,15 @@ async function start() {
       const update=(value,final)=>{
         valuesFor[key]=value
         if(key==='axis'){
-          draft.points=[-1,1].map(s=>({x:(a.x+b.x+(b.x-a.x)*s*value/length)/2,z:(a.z+b.z+(b.z-a.z)*s*value/length)/2}))
+          draft.points=draft.kind==='roundabout'?[a,{x:a.x+(b.x-a.x)*value/length,z:a.z+(b.z-a.z)*value/length}]:
+            [-1,1].map(s=>({x:(a.x+b.x+(b.x-a.x)*s*value/length)/2,z:(a.z+b.z+(b.z-a.z)*s*value/length)/2}))
         }
         clearTimeout(timeout)
         const rebuild=()=>{
           if(!commit(draft,['axis','width','wings','rise','height','radius','roof','steps','parapet','profile','clearRise','capOverhang'].includes(key))) {
             if(final)settings(details.open)
+          } else if(key==='mode'&&draft.kind==='playFrame'){
+            settings(details.open)
           } else {
             for(const f of fields)box.querySelector('[data-key="'+f.key+'"]').hidden=!visible(f,draft.options)
           }
@@ -320,7 +355,7 @@ async function start() {
           if(field.minimumOn && input.valueAsNumber>0 && input.valueAsNumber<field.minimumOn)
             input.value=input.valueAsNumber<valuesFor[key]?0:field.minimumOn
           const v=input.valueAsNumber
-          out.value=['crossfall','minFall'].includes(key)?(v*100).toFixed(1)+'%':key==='progress'?Math.round(v*100)+'%':v.toFixed(step>=1?0:step===.5?1:step<.01||step===.025?3:2)+(unit?' '+unit:'')
+          out.value=['crossfall','minFall','grade'].includes(key)?(v*100).toFixed(1)+'%':key==='progress'?Math.round(v*100)+'%':v.toFixed(step>=1?0:step===.5?1:step<.01||step===.025?3:2)+(unit?' '+unit:'')
           input.style.setProperty('--progress',((v-min)/(max-min)*100)+'%')
         }
         write()
@@ -334,7 +369,9 @@ async function start() {
       row.hidden=!visible(field,draft.options)
       row.append(input)
     }
-    fields.forEach((f,i)=>add(f,i<6?box:details))
+    // Keep gutter width next to the inlet controls when changing profiles.
+    const primaryCount=recipe.kind==='road'?7:6
+    fields.forEach((f,i)=>add(f,i<primaryCount?box:details))
     const row=document.createElement('label')
     row.className='row'
     const finish=document.createElement('select')
@@ -344,7 +381,7 @@ async function start() {
     row.append('Finish',finish)
     box.append(row)
     add(slopeField,box)
-    if(fields.length>6)box.append(details)
+    if(fields.length>primaryCount)box.append(details)
   }
   try {
     if(!commit(recover(),true))throw new Error('Could not build that link.')

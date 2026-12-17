@@ -142,8 +142,9 @@ test('A mounted railing preserves the wall survey and seats both sides of each h
   assert.equal(plan.height,1.5);
   assert.deepEqual(byRole(plan,'plinth').map(p=>p.bounds.min.y),[1.5,1.75]);
   const [shim]=byRole(plan,'pier-step');
-  close(shim.bounds.min.y,1.5);
-  close(shim.bounds.max.y,1.75);
+  close(shim.bounds.min.y,1.498);
+  close(shim.bounds.max.y,1.752);
+  close(shim.bearingEmbed,.002);
   close(shim.bounds.max.x,3);
   assert.throws(()=>crownSpans(crowns,2.4,.6),/wide/);
   assert.throws(()=>crownSpans(crowns.filter((_,i)=>i!==4),2.4),/consecutive/);

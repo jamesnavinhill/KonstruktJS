@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { buildStructure, createAssemblyRig, createFinishes } from '../src/index.js'
 import { garden, loadPlants } from './garden.js'
 import { motionFor, motionName } from './motion.js'
-import { terrain } from './catalog.js'
+import { modelOptions, terrain } from './catalog.js'
 
 const V=T.Vector3
 function corners(box) {
@@ -160,6 +160,21 @@ export async function makeViewer(canvas,onRender) {
       mode==='end'?new V(-1,.19,.04):current.plan.arch?new V(.32,.155,1).normalize():
       current.plan.culvert?new V(Math.tan(T.MathUtils.degToRad(current.plan.culvert.skew))+.32,.245,1).normalize():
       current.plan.junction?new V(.38,1.22,current.plan.junction.side==='left'?-.88:.88).normalize():
+      current.plan.stonePath?new V(.85,1.16,.82).normalize():
+      current.plan.vault?new V(.39,.34,current.plan.vault.mode==='sluice'?-1:1).normalize():
+      current.plan.labyrinth?new V(.18,1.44,1).normalize():
+      current.plan.bond?new V(.55,current.plan.bond.shape==='bed'?.64:.42,1).normalize():
+      current.plan.gazebo?new V(.26,.39,1).normalize():
+      current.plan.plaza?new V(.09,1.58,1).normalize():
+      current.plan.shelter?new V(.52,.38,1).normalize():
+      current.plan.playFrame?new V(-.59,.43,1).normalize():
+      current.plan.roundabout?new V(.34,1.54,1).normalize():
+      current.plan.radialSteps?new V(.45,current.plan.radialSteps.mode==='fan'?.75:1,1).normalize():
+      current.plan.streetDetails?new V(.27,1.21,.98).normalize():
+      current.plan.driveway?new V(1,.97,.76).normalize():
+      current.plan.basin?new V(.57,current.plan.basin.source==='wall'?.47:.79,1).normalize():
+      current.plan.greenhouse?new V(current.plan.greenhouse.door?.end==='end'?1.1:-1.1,.55,1).normalize():
+      current.plan.timberBridge?new V(-.61,.39,1).normalize():
       new V(side*Math.sin(angle),elevation,Math.cos(angle)).normalize()
     camera.position.copy(focus).add(dir)
     camera.lookAt(focus)
@@ -217,9 +232,9 @@ export async function makeViewer(canvas,onRender) {
     invalidate(true)
   }
   function build(next,refit=false) {
-    const heightAt=terrain(next.slope,next.kind)
+    const heightAt=terrain(next.slope,next.kind,next.points)
     const start=performance.now()
-    const fresh=buildStructure(next.kind,next.points,next.options,heightAt)
+    const fresh=buildStructure(next.kind,next.points,modelOptions(next),heightAt)
     buildMs=performance.now()-start
     let site
     try { site=garden(fresh,next,heightAt,green) }

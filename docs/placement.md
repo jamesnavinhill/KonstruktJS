@@ -87,6 +87,11 @@ For an `InstancedMesh` raycast, use `row.ids[hit.instanceId]` for the plot ID. C
 | `guides` | Ordered climbing, vine or clothesline points, radius and ID. Local training-plane details stay on the original plan. |
 | `cover` | When fitted, the static pool cover's drum centre, leading edge and travel direction in the placement frame. Use [the moving rig](pool.md) for a live pose. |
 | `footings`, `surfaces`, `passages`, `waterline` | Ground contacts, polygons by role, open portals and the pool boundary. Surface roles include `deck`, `planting`, `clearance`, `slide` and `climb`. |
+| `gazebo`, `radialSteps`, `terrace` | Entrance direction, stairs, landings and clearances in the placed frame. On sloping plots, use the fitted heights. |
+| `portalWings`, `bond`, `planting` | Coping corners, bed cells and the first planting surface. `bond.cells[i].floor` holds the four surveyed bottom corners of each fill. When soil is off, the cell retains its outline with `soilY` and `floor` set to `null`. |
+| `timberBridge`, `vault` | Placed deck centreline or channel portals, overhead polygons and gate blocking planes. Register the placement with [the floor probe](terrain.md#vaults-and-sluices) to select a level. |
+| `greenhouse`, `shelter`, `playFrame` | Section points, openings, hardware locations and swing pivots. A swing's `axis` rotates with the placement. |
+| `plaza`, `labyrinth`, `stonePath` | Courtyard boundary, planting cutout, continuous maze route or channel frame. Use [the rill sampler](terrain.md#stone-paths-and-rills) on an upright placement. |
 
 Only applicable arrays have entries. These queries are for broad-phase selection, navigation and placement. A diagonal rail's box also contains empty space. Use the actual opening, tread polygons or your own collision mesh for precise movement. Geometry, controls and saved input recipes remain local. See [the playable example assembly](../demo/playground.js) for cross-module joins.
 

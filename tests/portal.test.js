@@ -32,8 +32,9 @@ test('a dressed arch, its clear opening and the leaves reference one surveyed si
       const liners=plan.parts.filter(p=>p.role==='hinge-lining')
       assert.equal(liners.length,g.leaves.length)
       for(const [i,liner] of liners.entries()) {
-        near(liner.to.y,portal.springY)
+        near(liner.to.y,portal.springY-.04)
         assert.ok(liner.from.y<slope(liner.from.x,liner.from.z))
+        assert.ok(liner.bounds.max.y<portal.springY-.012)
         assert.ok(!g.leaves[i].partIds.includes(liner.id))
       }
       for(const part of plan.parts)if(g.leaves.some(l=>l.id===part.parent)){

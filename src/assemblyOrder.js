@@ -2,27 +2,54 @@
 // path, a masonry course or the order in which the plan packed the material.
 const roof = ['long-header cross-header gable-post', 'knee-brace', 'rafter', 'roof-plane hip-plane',
   'end-fascia eaves-board', 'hip-rib standing-seam', 'ridge-cap']
-const rail = ['rail-shoe socket rail-post', 'rail', 'iron-bar lath cross-brace', 'bar-collar ferrule post-cap']
+const rail = ['rail-shoe socket rail-post', 'rail', 'iron-bar rail-picket lath cross-brace', 'bar-collar ferrule post-cap']
 const gate = ['hinge-bracket hinge-pin hinge-head hinge', 'gate-stile door-stile',
   'gate-rail door-rail gate-brace gate-diagonal gate-foot', 'gate-picket gate-stake gate-bar gate-board kick-plate door-board door-bar gate-crown',
   'hinge-barrel hinge-neck hinge-strap strap-bolt door-collar door-ring raised-bead brace-bolt',
   'latch-plate latch-spindle gate-latch keeper-plate gate-keeper keeper handle']
 const panels = ['post gate-post', 'rail rope', 'picket board brace', 'picket-tip post-cap', ...gate]
 const railing = ['railing:post','railing:rail railing:rope','railing','railing:post-cap']
-const lattice = ['post','block','coping crossbeam','beam','brace','panel-frame','lattice','rafter']
+const lattice = ['post stone-pier','block','stone-pier-cap','coping crossbeam','beam','brace','panel-frame','lattice','rafter','cloth-loop','cloth-panel']
 const training = ['stone-pad wall-plate pier-plate','post-shoe shoe-bolt wall-bolt pier-anchor','upright bracket-gusset wall-ledger','post-pin lintel wall-knee-brace','carrier post-cap eaves-ledger','knee-brace wall-rafter',
   'stand-off wire-eye washer','training-wire','tension-sleeve']
-const bed = ['corner-stile base','plank end-plank','rim rim-end bolt','soil']
+const bed = ['corner-stile base','plank end-plank','rim rim-end bolt','soil','trellis-post','trellis-rail','trellis-crest training-lath','trellis-cap']
 const stoneSpan = ['abutment','abutment-stone','arch-voussoir','keystone','spandrel','spandrel-stone','deck-core','paving','cornice','parapet','baluster','coping-cap']
 const walls = ['packing wall-stone niche-backing buttress niche-sill jamb impost voussoir spandrel keystone arch-moulding',
   'coping buttress-cap','plinth pier-step pilaster','baluster recessed-panel','handrail pier-cap','lining-bead hinge-lining transom',
   'fan-rim fan-ray fan-arc fan-boss', ...rail]
 const stages = {
+  stonePath:['bedding','packing fieldstone','coping','cobble flagstone'],
+  vault:['floor channel-floor','jamb pier-core pier','wing-wall','vault-barrel voussoir','keystone',
+    'brick-spandrel pier-cap wing-cap','deck','parapet gate-guide','parapet-cap gate-plank','parapet-post gate-rail'],
+  labyrinth:['divider gate-stone circuit-stone'],
+  bondedWall:['brick rubble-block bond-cap','lime-patch','soil'],
+  gazebo:['footing','stone-course stone-pier','stone-cap approach-landing','step-tread','deck-joist',
+    'deck-board post-shoe','timber-post','post-cap eave-beam','knee-bracket balustrade-rail',
+    'baluster lattice','roof-hub rafter','purlin roof-soffit','roof-sheathing','roof-tile eave-fascia',
+    'hip-trim','roof-peak-cap','finial-stem','finial'],
+  plaza:['border-sett','mosaic-sett','grate-ring','grate-spoke'],
+  shelter:['footing pad-paver','stone-plinth','post','post-cap eave-beam tie-beam','knee-brace','hip-rafter rafter',
+    'ridge-beam purlin','roof-cover roof-board','roof-slate roof-tile','hip-trim eave-fascia gable-trim',
+    'hip-cap gable-apex ridge-cap','weatherboard','rack-anchor','bike-rack'],
+  playFrame:['support-footing','swing-frame-leg net-frame-leg arch-seat','swing-frame-tie net-frame-tie',
+    'top-beam net-header arch-rail','net-rail net-edge-spar','arch-rung suspension-rope net-warp net-weft',
+    'swing-seat side-net-vertical side-net-horizontal'],
+  greenhouse:['footing','base-rail','frame-post arch-post','tie-beam','gable-stud gable-rafter arch-rib',
+    'eave-rail side-rail end-rail end-mullion','ridge-purlin purlin roof-purlin brace','plinth-panel','door-jamb door-header',
+    'glass-pane film-sheet','door-leaf','door-handle roof-vent-hinge','roof-vent-leaf'],
+  radialSteps:['floor landing tread tier entry-tread riser','cheek abutment','cheek-cap abutment-cap'],
+  timberBridge:['abutment trestle-footing stair-footing','trestle-leg','trestle-tie trestle-brace','stringer stair-stringer','cross-bearer',
+    'deck-plank','stair-tread','guard-post portal-post truss-chord','lower-rail truss-post',
+    'handrail truss-diagonal','eave-beam roof-tie','arcade-rib ridge-beam rafter','roof-panel','roof-course','ridge-cap'],
   boardwalk:['pile','tie brace','bearer','joist','sleeper','board',...railing],
   shoreRamp:['shore-sill pile','support-seat end-seat','stringer','deck-plank','guard-post','lower-rail','baluster','handrail'],
-  road:['roadbed','kerb','gutter','carriageway','shoulder'],
+  road:['roadbed','kerb crossing-transition','gutter drain-sump','carriageway','shoulder drain-frame','drain-grate crossing-tactile'],
   roadJunction:['carriageway','gutter','kerb','shoulder'],
-  drain:['channel-bed','channel-wall','grate slot-cover'],
+  roundabout:['carriageway','island-kerb gutter','kerb island','shoulder crosswalk'],
+  driveway:['driveway-slab'],
+  basin:['basin-floor','basin-wall entry-step wall-pier tap-base','coping back-stone tap-post jet-pedestal',
+    'jet-cap back-crest tap-cap spout-stone','wall-cornice pier-cap tap-collar','spout','tap-stem','tap-handle'],
+  drain:['channel-bed','channel-wall','grate slot-cover gravel-fill'],
   revetment:['pile','lagging','wale','bolt','cap'],
   culvert:['channel-bed','jamb','headwall','wing-wall','lintel','carriageway','wing-cap coping'],
   stairs:['upright','tie brace','stringer','riser tread board',...railing],
@@ -36,11 +63,12 @@ const stages = {
     'guard-rope','guard-binding cable-tie post-cap finial'],
   ropeRail:['post','post-wrap','rail-rope','net-cord edge-cord','net-knot whipping seizing rope-tail'],
   rotunda:['step','deck','column-base','shaft','capital','cornice','soffit','dome','roof-cap'],
-  terraceStairs:['cheek wing','riser tread landing','cheek-cap wing-cap',...rail],
+  terraceStairs:['cheek wing court-floor','riser tread landing upper-landing court-backwall','cheek-cap wing-cap court-backwall-cap',...rail],
   terraceRail:rail,
   balustrade:['plinth pier-step','pilaster','baluster recessed-panel','handrail','pier-cap finial'],
   courtWall:['pier sandstone-plinth','water-table','core mortar brick','plaster tile-bed','coping pier-cap'],
-  vineyardWall:walls, gardenPortal:[...walls,...gate],
+  vineyardWall:walls, gardenPortal:[...walls,'canopy-seat','gable-fill','pan-tile','clay-ridge',...gate],
+  arborGate:['post gate-post','side-rail','side-cross','arbor-header','arbor-rafter',...gate],
   estateFence:['plinth-core pier-base pier post','pier-block pier-brick ashlar brick','coping rail',
     'bar board','collar scroll leaf-tip petal','pier-cap ball pyramid',...gate],
   yardFence:['post gate-post','rail kickboard','picket stake board rail-pin','cap-band post-cap',...gate],
@@ -61,12 +89,14 @@ const stages = {
     'cover-foot cover-stand cover-guide guide-pin','cover-axle cover-bearing bearing-cap mount-bolt cover-drum',
     'cover-slat','cover-leader'],
   poolCoping:['liner','pool-surround','coping radius-slab'],
-  raisedBed:bed, planter:bed, sandbox:['sleeper return','seat-board cap','sand'],
+  raisedBed:bed, planter:bed, sandbox:['sleeper return palisade hull-plank stem','seat-board gunwale stem-cap','cap stem-scroll','sand',
+    'mast','shackle turnbuckle','tension-membrane','edge-binding'],
   rainBarrel:['block runner','bottom','stave drum groove','hoop','downpipe ferrule bibcock stem handle','water'],
   compostBin:['stile divider','back-board lift-out-board','mulch cutting'],
   clothesline:['concrete-shoe','standard','crossarm brace','eye','line'],
-  roseArch:['shoe','bow','collar arch-tie','transom diamond'],
-  shadeSail:['mast','shackle turnbuckle','tension-membrane','edge-binding'],
+  roseArch:['shoe arch-shoe','bow arch-post','collar arch-tie timber-bow trellis-rail','transom diamond training-lath arch-purlin'],
+  shadeSail:['mast sail-ledger guy-anchor','anchor-strap mast-cap','anchor-bolt guy-rope',
+    'guy-sleeve shackle turnbuckle','tension-membrane','edge-binding'],
   ladder:['stringer socket','rung step','pin handgrip'],
   climbingNet:['side-spar end-spar','tie-down','warp','weft','knot'],
   slide:['slide-leg','chute runner','cheeks rolled-edge'],
@@ -115,7 +145,7 @@ export function assemblyOrder({plan,bounds},{lift,timing}) {
   const pass=new Map()
   rows.forEach((roles,i)=>{for(const r of roles.split(' '))if(!pass.has(r))pass.set(r,i)})
   const station=stationAt(anchors)
-  const groundPath=['paving','stepping','edging','road','roadJunction','drain'].includes(kind)
+  const groundPath=['paving','plaza','stepping','edging','road','roadJunction','roundabout','driveway','drain'].includes(kind)
   const height=Math.max(.001,bounds.max.y-bounds.min.y)
   const base=Math.min(.76,Math.max(.15,height*.25))
   const parents=new Map()

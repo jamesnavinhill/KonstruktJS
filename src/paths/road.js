@@ -2,6 +2,8 @@ import { Assembly, random, vec, xyz } from '../crossings/geometry.js'
 import { distance as metres } from '../terrain/site.js'
 import { preparePath } from '../stone/path.js'
 import { rowAt, point, verifyRoute, face } from './strip.js'
+import { addStreetDetails, crossingDrop, insertStreetRows, isStreetOpening,
+  inletBottom, readStreetDetails, streetPartRole } from './street.js'
 
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)
 const average = (a,b) => vec((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2)
@@ -177,8 +179,33 @@ function joint(a,b) {
   return {s:a.s+(b.s-a.s)*f,top:mix(a.top,b.top),bottom:mix(a.bottom,b.bottom)}
 }
 
-export function course(model,strip,rows,index,level=(r,x,h)=>r.center.y+h) {
-  const {role,color,section,side}=strip
+function splitSection(strip,openings) {
+  const section=strip.section.map(p=>[...p])
+  const {role,side}=strip
+  for (const opening of openings) {
+    const matches=role==='carriageway' ? opening.type==='inlet'
+      : role==='gutter' ? opening.type==='inlet' && side===(opening.side==='right'?1:-1)
+      : role==='shoulder' ? opening.type==='tactile' && side===(opening.side==='right'?1:-1) : false
+    if (!matches) continue
+    const low=Math.min(section[0][0],section.at(-1)[0]), high=Math.max(section[0][0],section.at(-1)[0])
+    for (const x of [opening.low,opening.high]) {
+      if (x<=low+1e-8 || x>=high-1e-8 || section.some(([d])=>Math.abs(d-x)<1e-8)) continue
+      for (let i=1;i<section.length;i++) {
+        const [a,y0]=section[i-1],[b,y1]=section[i]
+        if (x>Math.min(a,b) && x<Math.max(a,b)) {
+          section.splice(i,0,[x,y0+(y1-y0)*(x-a)/(b-a)])
+          break
+        }
+      }
+    }
+  }
+  return section.sort((a,b)=>a[0]-b[0])
+}
+
+export function course(model,strip,rows,index,level=(r,x,h)=>r.center.y+h,openings=[]) {
+  const {role,color,side}=strip
+  const sourceRole=strip.sourceRole??role
+  const section=splitSection(strip,openings)
   const bed=role==='roadbed'
   const first=rows[0],last=rows.at(-1),end=section.length-1
   const mid=(section[0][0]+section[end][0])/2
@@ -189,27 +216,33 @@ export function course(model,strip,rows,index,level=(r,x,h)=>r.center.y+h) {
     return {s:row.s,top,bottom}
   })
   const info={from:axis(first),to:axis(last),stationStart:first.s,stationEnd:last.s,...(side?{side}:{})}
+  const cutOut=(a,b,j)=>openings.length && isStreetOpening(sourceRole,side,a.s,b.s,section[j][0],section[j+1][0],openings)
   const part=model.add(role,'stone',color,info,batch=>{
-    const variation=role==='carriageway'?.015:.15
+    const variation=sourceRole==='carriageway'?.015:.15
     const colorScale=1+(random(model.plan.seed ^ (index*233+(side??0)*7))-.5)*variation
     const cuts=rings.filter((_,i)=>rows[i].cut)
     // A transverse joint would change the diagonal of a tapered return.
     // Leave that last stone intact so the visible ramp and floor coincide.
-    const dressed=model.full && first.taper===last.taper && (role==='kerb' || role==='gutter')
+    const dressed=model.full && first.taper===last.taper && (sourceRole==='kerb' || sourceRole==='gutter')
     if (dressed) cuts.splice(1,0,joint(cuts[0],cuts[1]))
     for (let i=1;i<cuts.length;i++) {
       const a=cuts[i-1], b=cuts[i], run=b.s-a.s
       const tone=dressed && i===1 ? colorScale*.46 : colorScale
       for (let j=0;j<end;j++) {
         const d=section[j][0], span=section[j+1][0]-d
-        face(batch,a.top[j],a.top[j+1],b.top[j+1],b.top[j],span,run,tone,d,a.s)
+        if (!cutOut(a,b,j))
+          face(batch,a.top[j],a.top[j+1],b.top[j+1],b.top[j],span,run,tone,d,a.s)
         face(batch,a.bottom[j],b.bottom[j],b.bottom[j+1],a.bottom[j+1],run,span,.64*tone,a.s,d)
       }
-      face(batch,a.top[0],b.top[0],b.bottom[0],a.bottom[0],run,a.top[0].y-a.bottom[0].y,.83*tone,a.s)
-      face(batch,b.top[end],a.top[end],a.bottom[end],b.bottom[end],-run,b.top[end].y-b.bottom[end].y,.83*tone,b.s)
+      // Remove the cheeks inside a recess too. Otherwise the former
+      // gutter dividers pass through the open grate and its frame.
+      if(!cutOut(a,b,0))face(batch,a.top[0],b.top[0],b.bottom[0],a.bottom[0],run,a.top[0].y-a.bottom[0].y,.83*tone,a.s)
+      if(!cutOut(a,b,end-1))face(batch,b.top[end],a.top[end],a.bottom[end],b.bottom[end],-run,b.top[end].y-b.bottom[end].y,.83*tone,b.s)
     }
     for (const [i,{top,bottom}] of [rings[0],rings.at(-1)].entries()) {
       for (let j=0;j<end;j++) {
+        const k=i?rings.length-2:0
+        if(cutOut(rings[k],rings[k+1],j))continue
         const a=i?j:j+1, b=i?j+1:j
         face(batch,top[a],top[b],bottom[b],bottom[a],section[b][0]-section[a][0],top[a].y-bottom[a].y,.75*colorScale)
       }
@@ -219,6 +252,7 @@ export function course(model,strip,rows,index,level=(r,x,h)=>r.center.y+h) {
     const a=rings[i-1], b=rings[i]
     for (let j=0;j<end;j++) {
       const points=[a.top[j],b.top[j],b.top[j+1],a.top[j+1]].map(xyz)
+      if (cutOut(a,b,j)) continue
       // Ground roads are solid down to the underside of the fill. Only a
       // bridge deck can have a real passage beneath the wearing course.
       const lo=rows[i-1].bottom??rows[i-1].base, hi=rows[i].bottom??rows[i].base
@@ -242,23 +276,43 @@ export function buildRoad(kind,points,options={},heightAt=()=>0,site) {
   const o=readProfile(options)
   const bridge=o.profile==='bridge'
   const {rows,steps,anchors,closed,length}=bridge ? bridgeSurvey(points,o,options) : survey(points,o,options,heightAt)
+  const details=readStreetDetails(kind,options,o,length)
+  if (details) insertStreetRows(rows,details.stations)
   const half=o.overallWidth/2
   const plan={kind,anchors,closed,length,width:o.width,seed:options.seed??7,detail:options.detail??'full',
     connectors:[],surfaces:[],parts:[],road:{...o,sections:rows.map(r=>({
       station:r.s, center:xyz(r.center), across:xyz(r.across)
-    }))}}
+    }))},...(details?{streetDetails:{
+      inlets:details.inlets.map(inlet=>({id:inlet.id,at:inlet.at,side:inlet.side,length:inlet.length,
+        bottom:inletBottom(rows,o,inlet)})),
+      crossings:details.crossings.map(({id,at,side,width,ramp,tactileLength})=>({id,at,side,width,ramp,tactileLength}))
+    }}:{})}
   if (!closed) [rows[0],rows.at(-1)].forEach(({center,across},i)=>{
     const direction=vec(across.z,0,-across.x).multiplyScalar(i?1:-1)
     plan.connectors.push(roadEnd(o,i?'end':'start',center,direction))
   })
   const model=new Assembly(plan)
   markCuts(rows,steps,half,model.full || bridge ? 1e-8 : .002)
+  for (const row of rows) if (row.streetDetail) row.cut=true
   const strips=bands(o)
   if (!bridge) strips.unshift({role:'roadbed',color:0x826b55,section:[[-half,0],[half,0]]})
   for (const strip of strips) {
     const run=steps*(['kerb','gutter'].includes(strip.role)?1:3)
-    for (let i=0;i<rows.length-1;i+=run) course(model,strip,rows.slice(i,i+run+1),i)
+    for (let i=0;i<rows.length-1;) {
+      const renderRole=streetPartRole(strip.role,strip.side,rows[i].s,rows[i+1].s,details?.crossings??[])
+      let end=i+1
+      while (end<rows.length-1 && end-i<run
+        && streetPartRole(strip.role,strip.side,rows[end].s,rows[end+1].s,details?.crossings??[])===renderRole) end++
+      if (details) rows[i].cut=rows[end].cut=true
+      const partStrip=renderRole===strip.role?strip:{...strip,sourceRole:strip.role,role:renderRole}
+      const level=strip.role==='kerb' && details
+        ? (r,x,h)=>r.center.y+h-crossingDrop(strip.side,r.s,details.crossings,o.kerbHeight)
+        : undefined
+      course(model,partStrip,rows.slice(i,end+1),i,level,details?.openings??[])
+      i=end
+    }
   }
+  addStreetDetails(model,rows,o,details)
   for (const mesh of site?.meshes??[]) for (const {points} of plan.surfaces) {
     if (mesh.lift(points,{above:o.headroom})>0)
       throw new RangeError('Rock intersects the road or its headroom. Reroute the road or adjust its elevations.')

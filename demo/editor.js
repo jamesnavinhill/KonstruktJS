@@ -45,7 +45,53 @@ export function pathEditor(commit,notify,preview) {
     const [center,handle]=points
     const heading=Math.atan2(handle.z-center.z,handle.x-center.x)
     const dot=(r,angle)=>[x(center)+scale*r*Math.cos(angle),y(center)+scale*r*Math.sin(angle)]
+    if(ring.route){
+      const offset=heading-Math.atan2(ring.direction.z,ring.direction.x)
+      const route=ring.route.map(p=>{
+        const dx=p.x-ring.center.x,dz=p.z-ring.center.z
+        return dot(Math.hypot(dx,dz),Math.atan2(dz,dx)+offset).map(round).join(',')
+      }).join(' ')
+      return '<polyline points="'+route+'" stroke="#b6cba8" fill="none" stroke-width="'+(scale*ring.laneWidth)+'" stroke-linejoin="round"/>'+
+        '<polyline points="'+route+'" stroke="#53765a" fill="none" stroke-width="1.5"/>'
+    }
+    if(ring.sides){
+      const corner=i=>heading+(2*i-1)*Math.PI/ring.sides
+      const floor=Array.from({length:ring.sides},(_,i)=>dot(ring.deckRadius,corner(i)))
+      const stair=ring.entrance
+      const end=dist(ring.center,stair.threshold)
+      const steps=Array.from({length:stair.stepCount+2},(_,i)=>{
+        const start=stair.stairStartRadius
+        const r=i===stair.stepCount+1?end:start+i*stair.stepDepth
+        const [u,v]=dot(r,heading),w=.5*scale*stair.stairWidth
+        const dx=w*Math.sin(heading),dz=w*Math.cos(heading)
+        return 'M'+(u-dx)+' '+(v+dz)+'L'+(u+dx)+' '+(v-dz)
+      }).join('')
+      return '<polygon points="'+floor.join(' ')+'" fill="#cdd8bc47" stroke="#59765f"/><path d="'+steps+'" stroke="#59765f"/>'
+    }
+    if(ring.openingAngle){
+      const half=ring.openingAngle*Math.PI/360
+      const sector=(r0,r1,start,end)=>{
+        const arc=(r,reverse)=>'A'+(r*scale)+' '+(r*scale)+' 0 '+(end-start>Math.PI?1:0)+' '+(reverse?0:1)+' '+dot(r,reverse?start:end)
+        return 'M'+dot(r0,start)+'L'+dot(r1,start)+arc(r1,false)+'L'+dot(r0,end)+arc(r0,true)+'Z'
+      }
+      const a=heading-half,b=heading+half
+      const radii=(start,n)=>Array.from({length:n+1},(_,i)=>start+i*ring.going)
+      const bands=(rr,from,to)=>rr.slice(1).map((r,i)=>sector(rr[i],r,from,to)).join('')
+      const path=ring.mode==='fan'?
+        bands([ring.innerRadius,...radii(ring.innerRadius+ring.landingDepth,ring.steps),ring.entryRadius],a,b):
+        bands(radii(ring.innerRadius,ring.steps),b,a+Math.PI*2)+
+        bands([ring.innerRadius,...radii(ring.outerRadius,ring.entrySteps),ring.entryRadius],a,b)
+      return '<path d="'+path+'" stroke="#59765f" fill="#cdd8bc47"/>'
+    }
     const circles=ring.stepRadii.map(r=>'<circle cx="'+x(center)+'" cy="'+y(center)+'" r="'+(r*scale)+'" fill="#cdd8bc47" stroke="#59765f"/>')
+    if(ring.arms){
+      for(let i=0;i<ring.arms;i++){
+        const angle=heading+i*Math.PI*2/ring.arms
+        const [u,v]=dot(ring.outerRadius-.12,angle),[a,b]=dot(dist(center,handle),angle)
+        circles.push('<line x1="'+u+'" y1="'+v+'" x2="'+a+'" y2="'+b+'" stroke="#b3c5a9" stroke-width="'+(scale*ring.overallWidth)+'"/>')
+      }
+      return circles.join('')
+    }
     for(let i=0;i<ring.n;i++) {
       const [u,v]=dot(ring.radius,heading+(i+.5)*Math.PI*2/ring.n)
       circles.push('<circle cx="'+u+'" cy="'+v+'" r="'+(scale*ring.bearing)+'" fill="#56725a"/>')
@@ -77,7 +123,7 @@ export function pathEditor(commit,notify,preview) {
     $('erase').disabled=selected<0 || points.length<=2
     $('apply').disabled=points.length<2
     $('draw').setAttribute('aria-pressed',String(brush))
-    $('hint').textContent=ring?'Move the centre or drag the second point to aim the entrance.':axis?'Drag either endpoint to rotate or resize · '+axis.join('–')+' m':brush?'Drag to draw a new path. Release near the start to close it.':'Drag a point to move it. Tap a segment to insert a point.'
+    $('hint').textContent=ring?.arms?'Move the centre or drag the first approach to resize and rotate all arms.':ring?'Move the centre or drag the second point to aim the entrance.':axis?'Drag either endpoint to rotate or resize · '+axis.join('–')+' m':brush?'Drag to draw a new path. Release near the start to close it.':'Drag a point to move it. Tap a segment to insert a point.'
   }
   function locate(e) {
     const rect=svg.getBoundingClientRect()
@@ -170,12 +216,14 @@ export function pathEditor(commit,notify,preview) {
   new ResizeObserver(draw).observe(svg)
   return function open(recipe,plan){
     if(active)return
-    axis=axisLimits(recipe.kind)
-    ring=plan?.rotunda?{...plan.rotunda,n:plan.columns.length,bearing:plan.columns[0].radius}:null
+    axis=axisLimits(recipe.kind,recipe.options)
+    ring=plan?.rotunda?{...plan.rotunda,n:plan.columns.length,bearing:plan.columns[0].radius}:plan?.roundabout?
+      {...plan.roundabout,stepRadii:[plan.roundabout.outerRadius,plan.roundabout.islandRadius]}:plan?.labyrinth??plan?.gazebo??plan?.radialSteps??null
     $('erase').hidden=$('draw').hidden=!!axis
     points=structuredClone(recipe.points)
     lastPath=JSON.stringify(points)
     traceWidth=plan?.road?.overallWidth??recipe.options.width??.16
+    if(ring)traceWidth=.04
     history=[];brush=false;selected=-1;drag=null
     const xs=points.map(p=>p.x),zs=points.map(p=>p.z)
     cx=(Math.min(...xs)+Math.max(...xs))/2
@@ -184,7 +232,8 @@ export function pathEditor(commit,notify,preview) {
     spanZ=Math.max(4,traceWidth+2,Math.max(...zs)-Math.min(...zs)+2)
     if(ring){
       cx=points[0].x;cz=points[0].z
-      spanX=spanZ=2*Math.max(ring.outerRadius+.7,dist(points[0],points[1])+.35)
+      const radius=ring.entrance?.threshold?dist(ring.center,ring.entrance.threshold):ring.entryRadius??ring.outerRadius
+      spanX=spanZ=2*Math.max(radius+.7,dist(points[0],points[1])+.35)
     }
     lock(true);draw()
   }

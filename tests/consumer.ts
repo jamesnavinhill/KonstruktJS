@@ -7,6 +7,7 @@ import {createTerrainMesh,createWalkSurface,createWetness,type Terrain} from 'ko
 import {createCoverRig,createGateRig,prepareStructure,describePlacement,spanBetween,approachTo,axisLimits,buildStructure,createFinishes,kinds,type Kind} from 'konstruktjs'
 import { createSnapIndex, roadOnBridge, type RoadProfile, type SnapHit } from 'konstruktjs'
 import { createDrainCut, drainAlongRoad, type DrainProfile } from 'konstruktjs'
+import { createBasinWater, createRillWater, type BasinWater } from 'konstruktjs'
 import { createRadialSite, type RadialSite } from 'konstruktjs'
 const sphere:RadialSite=createRadialSite({radius:900,up:{x:0,y:1,z:0},forward:{x:1,y:0,z:0},
   heightAt:dir=>dir.z*7,waterAt:dir=>dir.x>0?1:null})
@@ -22,6 +23,83 @@ buildStructure('roadJunction',[{x:0,z:0},{x:6,z:0}],{branchProfile:'street'})
 // @ts-expect-error a radial field receives a single XYZ direction
 createRadialSite({radius:20,up:{x:0,y:1,z:0},forward:{x:1,y:0,z:0},heightAt:(x:number,z:number)=>x+z})
 const path = [{x:0,z:0},{x:8,z:0}] as const
+const survey=buildStructure('roadJunction',path,{grade:.06,branchAngle:65})
+const branchCenter:number|undefined=describePlacement(survey.plan).junction?.sections.at(-1)?.center.y
+survey.dispose()
+const samples=[{x:0,z:0},{x:4,z:0}]
+const sluice=buildStructure('vault',samples,{mode:'sluice',gateLift:.3,wingLength:.8})
+const aperture:number|undefined=describePlacement(sluice.plan).vault?.gates[0].blockingPlane[0].y
+sluice.dispose()
+const kiosk=buildStructure('gazebo',samples,{shape:'hexagon',roof:'slate'})
+const landingY:number|undefined=describePlacement(kiosk.plan).gazebo?.entrance.landing.elevation
+kiosk.dispose()
+const offsetGate=buildStructure('gardenPortal',path,{openingAt:2.6,wingProfile:'stepped',wingDrop:.75})
+const wingLevel:number|undefined=describePlacement(offsetGate.plan).portalWings?.central.topY
+offsetGate.dispose()
+const courtyard=buildStructure('plaza',samples,{shape:'grate'})
+const pocket:number|undefined=describePlacement(courtyard.plan).plaza?.hole[0].x
+courtyard.dispose()
+const masonry=buildStructure('bondedWall',samples,{shape:'bed',cells:3})
+const soilLevel:number|null|undefined=describePlacement(masonry.plan).bond?.cells[0].soilY
+masonry.dispose()
+const channel=buildStructure('stonePath',samples,{profile:'rill',walls:'both',waterDepth:.09})
+const channelLevel:number|null=createRillWater(describePlacement(channel.plan)).waterAt(2,0)
+channel.dispose()
+const spiral=buildStructure('labyrinth',samples,{hand:'right',circuits:4})
+const walkLength:number|undefined=describePlacement(spiral.plan).labyrinth?.length
+spiral.dispose()
+const waiting=buildStructure('shelter',samples,{profile:'stop',sideWalls:true,racks:false})
+const access:number|undefined=describePlacement(waiting.plan).shelter?.entrances[0].clearHeight
+waiting.dispose()
+const swingSet=buildStructure('playFrame',samples,{mode:'swing',seatCount:2})
+const swingAxis:number|undefined=describePlacement(swingSet.plan).playFrame?.seats[0].axis.y
+swingSet.dispose()
+buildStructure('pergola',path,{canopy:'cloth',stonePiers:true,fabricColor:'sand'}).dispose()
+buildStructure('terraceStairs',samples,{layout:'double',courtWidth:2.8}).dispose()
+buildStructure('roseArch',samples,{frame:'timber',trellis:'grid'}).dispose()
+buildStructure('shadeSail',samples,{mount:'wall'}).dispose()
+buildStructure('sandbox',samples,{shape:'boat',shade:true}).dispose()
+buildStructure('planter',[{x:0,z:0},{x:1.55,z:0}],{trellis:'diamond'}).dispose()
+// @ts-expect-error a numeric station is measured in metres
+buildStructure('gardenPortal',path,{openingAt:'left'})
+// @ts-expect-error remove a cell by adjusting the cell count
+buildStructure('bondedWall',samples,{cells:false})
+const fans=buildStructure('radialSteps',path,{mode:'fan',rise:.9,tread:.32,openingAngle:110})
+const riserHeight:number|undefined=describePlacement(fans.plan).radialSteps?.riser
+fans.dispose()
+const wicket=buildStructure('arborGate',[{x:0,z:0},{x:1.55,z:0}],{style:'board',gate:'single'})
+const wicketSwing=createGateRig(wicket)
+wicketSwing.setAngles(75)
+wicketSwing.dispose()
+wicket.dispose()
+const roofed=buildStructure('gardenPortal',path,{roof:'clay',gate:'single'})
+const ridgeY:number|undefined=describePlacement(roofed.plan).canopy?.ridge.y
+roofed.dispose()
+const crossingSpan=buildStructure('timberBridge',path,{style:'truss',supportBents:2,freeboard:.4})
+const deckStart:number|undefined=describePlacement(crossingSpan.plan).timberBridge?.sections[0].deckY
+crossingSpan.dispose()
+const glass=buildStructure('greenhouse',path,{profile:'arched',width:4.7,roofVents:true})
+const thresholdY:number|undefined=describePlacement(glass.plan).greenhouse?.door?.threshold.y
+glass.dispose()
+const fountain=buildStructure('basin',path,{shape:'octagon',source:'jet',depth:.25,fill:.6})
+const pond:BasinWater=createBasinWater(describePlacement(fountain.plan),.4)
+const flooded=createWalkSurface({heightAt:()=>0,waterAt:pond.waterAt})
+flooded.add('basin',fountain.plan)
+fountain.dispose()
+const circle=buildStructure('roundabout',path,{arms:3,island:'paved',markings:'zebra'})
+const approaches:number|undefined=describePlacement(circle.plan).roundabout?.approaches.length
+circle.dispose()
+// @ts-expect-error a ring has three or four approaches
+buildStructure('roundabout',path,{arms:5})
+const drive=buildStructure('driveway',path,{trackWidth:.72,trackSpacing:1.55,jointGap:.009})
+const leftX:number|undefined=describePlacement(drive.plan).driveway?.sections[0].left.x
+drive.dispose()
+buildStructure('drain',path,{cover:'gravel',minFall:.01}).dispose()
+const streetEdge=buildStructure('road',path,{crossings:[{at:4.7,side:'left'}],inlets:[{at:2,side:'left',length:.9}]})
+const droppedWidth:number|undefined=describePlacement(streetEdge.plan).streetDetails?.crossings[0].width
+streetEdge.dispose()
+// @ts-expect-error a country road has no built-in gutter or kerb
+buildStructure('road',path,{profile:'country',inlets:[{at:2,side:'left'}]})
 const barrel=buildStructure('rainBarrel',[{x:0,z:0},{x:.74,z:0}],{pipe:true,style:'steel'})
 const tank=createRainBarrelRig(barrel)
 tank.setFill(.72)
@@ -146,6 +224,8 @@ const gap:number|undefined=batch.plan.gates?.[0].clearWidth
 const deck=buildStructure('playTower',[{x:-1,z:0},{x:1,z:0}],{openings:['start','right']})
 const [a,b]=deck.plan.connectors!
 spanBetween('suspensionBridge',a,b,{sag:.22})
+spanBetween('timberBridge',a,b,{style:'covered',supportBents:1})
+const netLimits:[number,number]=axisLimits('playFrame',{mode:'net'})
 approachTo('ladder',a,.8,{rungs:'flat'})
 const dockRecipe=approachTo('shoreRamp',a,4,{startY:.035,railing:'left',maxGrade:.22,detail:'low'})
 const street=buildStructure('road',path,{profile:'street',gutterWidth:.2,kerbHeight:.13,crossfall:.02})

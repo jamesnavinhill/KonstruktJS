@@ -1,5 +1,6 @@
 import { clamp, signs, stations, cedar, walnut, ash, iron, cord, moss } from './frame.js'
 import { floor, roof, header } from './roof.js'
+import { playSand } from './sandpit.js'
 
 const teal=0x23756e, ochre=0xc78732
 
@@ -149,6 +150,10 @@ export function balanceBeam(f,o) {
 }
 
 export function sandbox(f,o) {
+  playSand(f,o,rectangular)
+}
+
+function rectangular(f,o) {
   const {L}=f, w=clamp(o.width??2.3,1,5),h=clamp(o.height??.28,.16,.62)
   const {base,bottom}=f.levels(L,w),y=base+h
   for(const s of signs){

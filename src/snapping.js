@@ -17,7 +17,8 @@ function point(p) {
 }
 function socket(c) {
   if (!c?.id || !Number.isFinite(c.width) || c.width<0) throw new TypeError('Invalid connector.')
-  return {...c,position:point(c.position),direction:point(c.direction),...(c.road?{road:{...c.road}}:{})}
+  return {...c,position:point(c.position),direction:point(c.direction),...(c.road?{road:{...c.road}}:{}),
+    ...(c.driveway?{driveway:{...c.driveway}}:{}),...(c.timberBridge?{timberBridge:{...c.timberBridge}}:{})}
 }
 
 // Only infer a path from explicit centre stations or an ordered run of
@@ -25,10 +26,13 @@ function socket(c) {
 function centreline(source) {
   if (Array.isArray(source)) return source
   if (source.road) return source.road.sections.map(s=>s.center)
+  if (source.stonePath) return source.stonePath.sections.map(s=>s.center)
+  if (source.labyrinth) return source.labyrinth.route
   if (source.drain) return source.drain.sections.map(s=>s.invert)
   const crest=source.guides?.find(g=>g.id==='copingEdge')
   if (crest) return crest.points
   if (source.arch) return source.arch.deckLine
+  if (source.timberBridge) return source.timberBridge.deckLine
   if (source.culvert) return source.culvert.deckLine
   const plates=source.surfaces
   if (!plates?.length || !plates.every(p=>p.role==='deck' && p.points?.length===4)) return
@@ -52,10 +56,19 @@ function records(id,source) {
   }
   const route=source && centreline(source)
   let routes=route?[route]:[]
+  if(source?.roundabout)routes=[source.roundabout.ring,...source.roundabout.approaches]
+  if(source?.driveway)routes=['left','right'].map(key=>source.driveway.sections.map(row=>row[key]))
+  if(source?.vault) {
+    routes=source.vault.passages.map(p=>p.portals)
+    const deck=source.connectors.filter(s=>s.id.startsWith('deck-'))
+    if(deck.length===2)routes.push(deck.map(s=>s.position))
+  }
   if(source?.junction){
     const {center,branchOrigin,branchCrown}=source.junction
     const [a,b,c]=source.connectors
-    routes=[[a.position,b.position],[center,branchOrigin,branchCrown,c.position]]
+    const branch=[center,branchOrigin,branchCrown]
+    if(source.junction.branchTransition)branch.push(source.junction.branchTransition)
+    routes=[[a.position,b.position],[...branch,c.position]]
   }
   if(source?.culvert)routes.push(source.culvert.sections.map(s=>s.invert))
   let index=0

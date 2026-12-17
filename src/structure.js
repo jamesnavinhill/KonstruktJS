@@ -2,13 +2,26 @@ import { build as crossings } from './crossings/index.js'
 import { buildShoreRamp } from './crossings/shore-ramp.js'
 import { buildRevetment } from './crossings/revetment.js'
 import { buildCulvert } from './crossings/culvert.js'
+import { buildTimberBridge } from './crossings/timber-bridge.js'
+import { buildPlaza } from './paths/plaza.js'
+import { buildVault } from './crossings/vault.js'
+import { buildLabyrinth } from './stonecraft/labyrinth.js'
+import { buildBondedWall } from './stonecraft/bonded-wall.js'
+import { buildGazebo } from './workshop/gazebo.js'
+import { buildStonePath } from './stonecraft/stone-path.js'
+import { buildPlayFrame } from './workshop/play-frame.js'
+import { buildShelter } from './workshop/shelter.js'
+import { buildGreenhouse } from './workshop/greenhouse.js'
 import { build as wildwood } from './wildwood/index.js'
 import { build as stonecraft } from './stonecraft/index.js'
 import { bedEdge } from './workshop/yard.js'
 import { build as vines } from './homestead/vines.js'
 import { build as rotunda } from './stonecraft/rotunda.js'
+import { buildBasin } from './stonecraft/basin.js'
+import { buildRadialSteps } from './stonecraft/radial-steps.js'
 import { build as terraceStairs } from './stonecraft/stairs.js'
 import { build as portal } from './homestead/portal.js'
+import { buildArborGate } from './homestead/arbor-gate.js'
 import { build as estate } from './homestead/estate.js'
 import { build as yardFence } from './homestead/fence.js'
 import { Box3 } from 'three'
@@ -18,6 +31,8 @@ import { build as fences } from './fences/index.js'
 import { build as paths } from './paths/index.js'
 import { buildRoad } from './paths/road.js'
 import { buildJunction } from './paths/junction.js'
+import { buildRoundabout } from './paths/roundabout.js'
+import { buildDriveway } from './paths/driveway.js'
 import { buildDrain } from './paths/drain.js'
 import { build as stone } from './stone/index.js'
 import { readSite } from './terrain/site.js'
@@ -26,8 +41,11 @@ const factories = new Map()
 for (const [factory, names] of [
   [workshop, axes],
   [rotunda, ['rotunda']],
+  [buildBasin, ['basin']],
+  [buildRadialSteps, ['radialSteps']],
   [terraceStairs, ['terraceStairs']],
   [portal, ['gardenPortal']],
+  [buildArborGate, ['arborGate']],
   [estate, ['estateFence']],
   [yardFence, ['yardFence']],
   [vines, ['vineArbor','wireTrellis']],
@@ -38,11 +56,23 @@ for (const [factory, names] of [
   [buildShoreRamp, ['shoreRamp']],
   [buildRevetment, ['revetment']],
   [buildCulvert, ['culvert']],
+  [buildTimberBridge, ['timberBridge']],
+  [buildPlaza, ['plaza']],
+  [buildVault, ['vault']],
+  [buildLabyrinth, ['labyrinth']],
+  [buildBondedWall, ['bondedWall']],
+  [buildGazebo, ['gazebo']],
+  [buildStonePath, ['stonePath']],
+  [buildPlayFrame, ['playFrame']],
+  [buildShelter, ['shelter']],
+  [buildGreenhouse, ['greenhouse']],
   [timber, ['pergola','trellis','boardwalk','stairs']],
   [stone, ['wall','paving','stoneStairs','platform','ramp','hillside']],
   [paths, ['stepping','edging']],
   [buildRoad, ['road']],
   [buildJunction, ['roadJunction']],
+  [buildRoundabout, ['roundabout']],
+  [buildDriveway, ['driveway']],
   [buildDrain, ['drain']],
   [fences, ['worm','stake','post-rail','skigard','hybrid','chestnut','palisade',
     'picket','pointed','privacy','ranch','rope','cross','horizontal','hedge']]

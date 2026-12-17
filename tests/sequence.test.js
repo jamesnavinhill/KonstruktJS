@@ -2,14 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Box3, Group, Matrix4, Vector3 } from 'three'
 import { buildStructure, createAssemblyRig, describePlacement, kinds } from 'konstruktjs'
-import { catalog, example, terrain } from '../demo/catalog.js'
+import { catalog, example, modelOptions, terrain } from '../demo/catalog.js'
 import { presets, variant } from '../demo/presets.js'
 
 test('Every generator assembles reversibly in its original batch budget',()=>{
   assert.deepEqual(new Set(catalog.map(c=>c.kind)),new Set(kinds))
   for(const kind of kinds) for(const [id] of presets[kind]??[['original']]) {
     const e=variant(example(kind),id)
-    const model=buildStructure(kind,e.points,e.options,terrain(e.slope,kind))
+    const model=buildStructure(kind,e.points,modelOptions(e),terrain(e.slope,kind,e.points))
     const rig=createAssemblyRig(model)
     try {
       const meshes=rig.group.children

@@ -8,11 +8,14 @@ Call `axisLimits(kind)` to read the accepted length range in metres. It returns 
 
 | Kind | Axis | Options and output |
 | --- | --- | --- |
-| `roseArch` | 0.5–12 m of passage | `width` 1.6, `height` 2.55, `finish` green, ivory or black. `plan.guides` follows each bent rib. The straight sides have a minimum height of 1.48 m. |
+| `roseArch` | 0.5–12 m of passage | `width` 1.6, `height` 2.55, `finish` green, ivory or black. `plan.guides` follows each bent rib. The straight sides have a minimum height of 1.48 m. Select `frame: 'timber'` for timber ribs, curved ties, a side `trellis` (grid, diamond or none) and adjustable `lattice` and `tieSpacing`. |
 | `pavilion` | 1.6–12 m | `width` 3.4, `height` 2.35, `deckRise` 0.28, `freeboard` 0.45 above [water](terrain.md), `rise` 1.0, `roof` verdigris, clay or slate. `railing` both, left, right or none. Read the fitted level from `plan.deckY`. |
-| `shadeSail` | 1.5–10 m | `width` 3.7, `height` 2.4, `rise` 0.85 and `sag` 0.23. Four corner sockets identify the high and low ties. |
+| `gazebo` | Centre and direction | The entrance faces the second point. Choose a square, hexagonal or octagonal frame. `plan.gazebo.entrance` records the landing, clear width, clear height and two jambs. The stair count adapts to terrain and freeboard. |
+| `greenhouse` | 3–20 m | Space the frames with `bay`. Choose a gable, arched glass roof or film tunnel. Read section ribs, glazing, threshold and vent hinges from `plan.greenhouse`. |
+| `shelter` | 2.4–18 m | A cycle shelter can include `racks` at a chosen `rackSpacing`. Switch to `stop`, `shed` or `market` for other wall and access arrangements. `plan.shelter` reports usable entrances, floor panels and rack anchors. |
+| `shadeSail` | 1.5–10 m | `width` 3.7, `height` 2.4, `rise` 0.85 and `sag` 0.23. Four corner sockets identify the high and low ties. Set `mount: 'wall'` for a ledger at the back edge, two masts and guy ropes. `plan.wallAnchors` locates each bolt at the host wall. |
 | `raisedBed` | 0.5–10 m | `width` 1.28, `height` 0.72. Sides extend to the low point of the plot. |
-| `planter` | 0.5–5 m | `width` 0.62, `height` 0.59. A raised base rests on feet. Both boxes accept `finish` cedar, green or charcoal and `soil` true or false. |
+| `planter` | 0.5–5 m | `width` 0.62, `height` 0.59. A raised base rests on feet. Both boxes accept `finish` cedar, green or charcoal and `soil` true or false. Add a `trellis` (grid or diamond), `trellisHeight` and `lattice` pitch. Each lath has a world-space segment in `plan.guides`. |
 | `poolCoping` | 1.3–25 m inside length | Inside `width` 3.1, slab `depth` 0.36, corner `radius` 0.52, `height` 0.15, `slabLength` 0.62. Choose `stone` limestone, slate or sandstone. `plan.waterline` supplies an ordered polygon for the host water surface. |
 
 The studio fills the pool with a display surface. The exported structure contains edge stones and lining. A host should cut the terrain inside the polygon. Filled planters supply a usable rectangle in `plan.planting.points`. Here is a placement grid in the same frame as the structure.
@@ -48,11 +51,12 @@ Fabric colours are `sand`, `sage` and `rust`. Both seating kinds return a surfac
 | Kind | Axis | Options |
 | --- | --- | --- |
 | `playTower` | 1.05–4 m | `width` 1.8, platform `height` 1.35, `headroom` 2.03 to the top of the roof frame, `railingHeight` 0.91. Choose `roof` clay, slate, verdigris or none. `openings` defaults to `['start','end']` and also accepts `left` and `right`. |
+| `playFrame` | Swing 2.4–6 m, net 1.8–8 m, arch 2–12 m | Call `axisLimits('playFrame', {mode})` for the working range. Choose `mode` and `width`. For a swing set `seatCount` to 1 or 2 and `angle` from −45° to 45°. Each seat has a pivot, a unit axis and an array of moving part IDs in `plan.playFrame.seats`. |
 | `ladder` | 0.5–3 m horizontal run | `width` 0.68, `spacing` 0.24, `handles` and `rungs` round or flat. |
 | `climbingNet` | 0.5–5 m run | `width` 1.52, `spacing` 0.235 and `sag` 0.13. The two sets of ropes use the same displaced intersection points. |
 | `slide` | 1.1–7 m run | `width` 0.76, `color` teal, rust or honey. Returns slide strips and a landing clearance polygon. |
 | `balanceBeam` | 0.6–8 m | `width` 0.19, `height` 0.41, `section` round or flat. |
-| `sandbox` | 1–6 m | `width` 2.3, `height` 0.28. Returns the exposed sand surface. |
+| `sandbox` | 1–6 m | `width` 2.3, `height` 0.28. Choose `shape` box, round or boat. Set `shade: true`, `shadeHeight` and `fabric` for a canopy. Sand surfaces are queryable. |
 
 For a tower, ladder, net or slide, `endY` sets an absolute deck elevation and overrides the relative `height`. Access modules run from the ground to the platform. Connectors are `{ id, position, direction, width }` in local metres. Both helpers below return plain input recipes, so you can inspect them or defer compilation.
 
@@ -74,6 +78,7 @@ const models = [left, right, build(span), build(approach)]
 for (const model of models) scene.add(model.group)
 ```
 
+For a covered span, use `spanBetween('timberBridge', from, to, {style:'covered'})`. Timber spans run from 1.8 to 80 m. The helper reserves 0.36 m of total width for the two eaves, 0.09 m for open trusses and 0.05 m for a plain deck. The host supplies bearings at fixed ends. Stairs and abutments only fit at free ends. A fixed landing that conflicts with water, a hillside or a rock shelf raises a `RangeError`. Test clearances above the span when joining two roofed structures.
 The sockets must face each other along one straight line. The span helper reserves 0.38 m for suspension portals or 0.05 m for arch rail trim across the total width. Check overhead space and surrounding clearances in the host. A deck supplies bearing at a connected end. See the [complete assembly](../demo/playground.js) for a roofed lookout, two approaches, a slide and a balance course. This is a visual construction kit for scenes and games.
 
 ## Household fixtures

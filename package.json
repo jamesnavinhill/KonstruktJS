@@ -1,6 +1,6 @@
 {
   "name": "konstruktjs",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Procedural structures for Three.js with terrain contact, water-aware crossings and walkable collision surfaces.",
   "license": "MIT",
   "author": "maxliebscher",

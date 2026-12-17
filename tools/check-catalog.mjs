@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile,stat } from 'node:fs/promises'
 import { buildStructure,createAssemblyRig,kinds,axisLimits } from 'konstruktjs'
 import { presets } from '../demo/presets.js'
-import { catalog,example,terrain } from '../demo/catalog.js'
+import { catalog,example,modelOptions,terrain } from '../demo/catalog.js'
 
 // Check the same single-control edits a visitor can make in a fresh studio.
 // Combined settings can legitimately conflict. Those have dedicated planner tests.
@@ -18,7 +18,7 @@ for(const {kind,fields} of catalog) {
   function check(input,label){
     let model,rig
     try {
-      model=buildStructure(kind,input.points,input.options,terrain(input.slope,kind))
+      model=buildStructure(kind,input.points,modelOptions(input),terrain(input.slope,kind,input.points))
       assert.ok(model.stats.batches<=5)
       const seen=new Set()
       for(const p of model.plan.parts){

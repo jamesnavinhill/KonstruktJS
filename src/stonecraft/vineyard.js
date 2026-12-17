@@ -36,7 +36,7 @@ function optionsFor(plan, options) {
   const courseHeight = (plan.height - capHeight) / courses
   Object.assign(plan, { bay, courseHeight, capHeight, side, finish, crowns: [], footings: [],
     sections: [], niches: [], buttresses: [] })
-  return { buttresses, passage, openingWidth, openingHeight, niches }
+  return { buttresses, passage, openingWidth, openingHeight, niches, openingAt:options.openingAt }
 }
 
 // Make a chord just across the opening. This keeps both jambs square and
@@ -53,7 +53,7 @@ function portalFrame(site, center, width, available) {
   // Extend the transition past the opening. A sudden change of normal on
   // a narrow strip can invert the inside of a thick, curved wall.
   const clear = (width / 2 + .012) / scale
-  const outer = Math.min(center, clear + Math.max(.54, site.plan.width * 1.35))
+  const outer = Math.min(center, site.plan.length-center, clear + Math.max(.54, site.plan.width * 1.35))
   const left = offset(at, center - outer), right = offset(at, center + outer)
   const atGate = (s, t = 0) => {
     const u = s - center, d = Math.abs(u)
@@ -138,11 +138,41 @@ export function seat(plan, section, opening) {
   plan.sections.push(section)
 }
 
-function layout(site, options) {
-  const { plan } = site, { length, bay, courseHeight: pitch } = plan
-  const minimum = options.openingWidth + (options.buttresses ? 1.15 : .68)
-  if (options.passage && length < minimum - 1e-6)
-    throw new RangeError('Extend the wall to at least ' + minimum.toFixed(2) + ' m for this passage.')
+// A passage occupies one complete bay. Split each side independently so a
+// station near either end never produces a sliver of detached masonry.
+function passageCuts(site, options, minimum) {
+  const {length,bay,closed}=site.plan
+  const p=options.openingAt
+  if(!Number.isFinite(p))throw new TypeError('Expected openingAt in metres along the wall.')
+  const near=2*Math.min(p,length-p),long=2*Math.max(p,length-p)
+  if(near<minimum-1e-7)throw new RangeError('Move the passage inward to fit both jambs.')
+  let span=Math.min(near,Math.max(minimum,bay))
+  if(near-span<1.3)span=near
+  if(long-span<1.3 && long-span>1e-7)span=long-1.3
+  if(span<minimum-1e-7||near-span>1e-7&&near-span<1.3-1e-7)span=near-1.3
+  if(span<minimum-1e-7)throw new RangeError('Move the passage or extend the wall to leave at least 0.65 m per wing.')
+  const cuts=[0],left=p-span/2,right=p+span/2
+  function fill(a,b){
+    if(b-a<1e-7)return
+    const n=Math.max(1,Math.round((b-a)/bay))
+    for(let i=1;i<=n;i++)cuts.push(i===n?b:a+(b-a)*i/n)
+  }
+  fill(0,left)
+  const middle=cuts.length-1
+  cuts.push(right)
+  fill(right,length)
+  if(closed&&(middle===0||right>=length-1e-7))
+    throw new RangeError('Leave a return bay on each side of a passage in an enclosure.')
+  Object.assign(site,portalFrame(site,p,options.openingWidth,span))
+  return {cuts,middle}
+}
+
+function bayCuts(site, options, minimum) {
+  const {plan}=site,{length,bay}=plan
+  if(options.openingAt!==undefined){
+    if(!options.passage)throw new RangeError('openingAt requires a passage.')
+    if(options.openingAt!==length/2)return passageCuts(site,options,minimum)
+  }
   let count = Math.max(plan.closed ? 3 : 1, Math.round(length / bay))
   if (options.passage) {
     const wings = Math.max(plan.closed ? 1 : 0, Math.round((length - Math.max(minimum, bay)) / (2 * bay)))
@@ -156,6 +186,16 @@ function layout(site, options) {
   const stride = options.passage && count > 1 ? (length - centerLength) / (count - 1) : length / count
   const cuts = [0]
   for (let i = 0; i < count; i++) cuts.push(i === count - 1 ? length : cuts[i] + (i === middle ? centerLength : stride))
+  return {cuts,middle}
+}
+
+function layout(site, options) {
+  const { plan } = site, { length, courseHeight: pitch } = plan
+  const minimum = options.openingWidth + (options.buttresses ? 1.15 : .68)
+  if (options.passage && length < minimum - 1e-6)
+    throw new RangeError('Extend the wall to at least ' + minimum.toFixed(2) + ' m for this passage.')
+  const {cuts,middle}=bayCuts(site,options,minimum)
+  const count=cuts.length-1
   const bays = []
   let datum
   for (let i = 0; i < count; i++) {

@@ -379,7 +379,7 @@ function clip(polygon, p, q) {
   return out;
 }
 
-function stoneCells(left, right, base, crest, size, seed, visit) {
+export function stoneCells(left, right, base, crest, size, seed, visit) {
   const rng = random(seed);
   const nx = Math.max(1, Math.round((right - left) / size));
   const ny = Math.max(1, Math.round((crest - base) / (size * 0.79)));

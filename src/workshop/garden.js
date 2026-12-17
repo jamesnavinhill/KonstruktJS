@@ -1,8 +1,10 @@
 import { clamp, signs, stations, xyz, walnut, cedar, ash, moss, granite, iron, brass, canvas } from './frame.js'
 import { floor, header, roof } from './roof.js'
+import { planterBack, timberArch } from './treillage.js'
 import { distance } from '../terrain/site.js'
 
 export function roseArch(f,o) {
+  if(o.frame==='timber')return timberArch(f,o)
   const {L}=f, R=clamp(o.width??1.6,.8,4)/2
   const base=f.levels(L,2*R).base
   const rise=Math.min(R*1.05,1.15), spring=base+Math.max(1.48,clamp(o.height??2.55,1.9,4)-rise)
@@ -83,11 +85,20 @@ export function pavilion(f,o) {
 }
 
 export function shadeSail(f,o) {
-  const {L}=f, w=clamp(o.width??3.7,1.5,9),h=clamp(o.height??2.4,1.9,4),rise=clamp(o.rise??.85,.1,2.1)
-  const a=L/2,b=w/2,y=f.levels(L,w).base+h
+  sail(f,o,f.L,clamp(o.width??3.7,1.5,9))
+}
+
+// The local back edge is -Z. A ledger takes over those two tie loads
+// without spawning a host wall. Bolt positions mark its contact plane.
+export function sail(f,o,length,w,play=false) {
+  const h=clamp(o.height??2.4,1.9,4),rise=clamp(o.rise??.85,.1,2.1)
+  const wall=o.mount==='wall'
+  const a=length/2,b=w/2,y=f.levels(length,w).base+h
   const dip=clamp(o.sag??.23,0,.7), color=o.fabric==='sand'?canvas:o.fabric==='sage'?0x7d977f:0xc9603b
   function patch(u,v) {
     const x=2*u-1,z=2*v-1, archU=1-x*x,archV=1-z*z
+    if(wall)return [x*(a-.16-.10*a*archV),y+rise*(1-v)-dip*(archU*v+archV)*.5,
+      -b+.124+(w-.284)*v-.12*b*archU*v]
     return [x*(a-.16-.12*a*archV),y+rise*(.5+.5*x*z)-dip*(archU+archV)*.5,z*(b-.16-.12*b*archU)]
   }
   const N=f.low?8:22, steps=stations(0,1,N)
@@ -97,18 +108,45 @@ export function shadeSail(f,o) {
     fabric.push([p,s,q],[q,s,r])
   }
   f.sheet('tension-membrane',fabric,color)
+  if(wall){
+    const Y=y+rise
+    const ledger=f.box('sail-ledger',[0,Y,-b+.045],[length+.17,.164,.09],cedar)
+    f.plan.wallAnchors=[]
+    for(const x of stations(-a+.044,a-.044,Math.max(2,Math.ceil(length/1.36)))){
+      f.box('anchor-strap',[x,Y,-b+.097],[.052,.215,.014],iron,'metal')
+      for(const s of signs){
+        const bolt=f.tube('anchor-bolt',[[x,Y+s*.059,-b-.05],[x,Y+s*.059,-b+.119]],.013,brass,'metal',6)
+        f.plan.wallAnchors.push({id:bolt.id,plate:ledger.id,
+          position:xyz(f.world([x,Y+s*.059,-b])),direction:xyz(f.rotate([0,0,-1]))})
+      }
+    }
+  }
   for(const u of [0,1]){
     for(const v of [0,1]){
-      const p=patch(u,v), x=(2*u-1)*a, z=(2*v-1)*b
+      const p=patch(u,v), sign=2*u-1,x=sign*a, z=(2*v-1)*b
+      if(wall&&!v){
+        f.tube('shackle',[[p[0],p[1],-b+.082],p],.025,iron)
+        f.connector('tie-'+u+'-0',p,[0,0,-1],.11)
+        continue
+      }
       const top=[x,p[1]+.045,z]
-      f.tube('mast',[[x,f.foot(x,z,.15),z],[x,p[1]+.135,z]],.057,iron)
+      const timber=wall||play
+      f.tube('mast',[[x,f.foot(x,z,.15),z],[x,p[1]+.135,z]],timber?.067:.057,timber?cedar:iron,timber?'wood':'metal')
+      if(wall){
+        f.box('mast-cap',[x,p[1]+.154,z],[.17,.038,.17],walnut)
+        const foot=[x+sign*.46,f.foot(x+sign*.46,z+.28,.08),z+.28]
+        const end=[foot[0],foot[1]+.17,foot[2]]
+        f.tube('guy-anchor',[foot,end],.024,iron)
+        f.tube('guy-rope',[top,end],.009,canvas,'rope')
+        f.tube('guy-sleeve',[.68,.78].map(t=>top.map((k,i)=>k*(1-t)+end[i]*t)),.019,brass)
+      }
       f.tube('shackle',[p,top],.013,iron)
       f.tube('turnbuckle',[[p[0],p[1],p[2]],[(x+p[0])/2,p[1]+.0225,(z+p[2])/2]],.025,brass)
-      f.connector('tie-'+u+'-'+v,top,[2*u-1,0,2*v-1],.11)
+      f.connector('tie-'+u+'-'+v,top,[sign,0,2*v-1],.11)
     }
     for(const path of [steps.map(t=>patch(u,t)),steps.map(t=>patch(t,u))])f.tube('edge-binding',path,.019,canvas,'fabric',6)
   }
-  f.plan.width=w+.12
+  f.plan.width=Math.max(f.plan.width??0,w+(wall?.4:play?.14:.12))
 }
 
 export function bed(f,o,kind) {
@@ -140,6 +178,7 @@ export function bed(f,o,kind) {
     f.box('soil',[0,(fill+y0)/2,0],[L-side*2+.002,fill-y0,w-side*2+.002],0x583f30,'soil')
     f.plan.planting=f.deck('planting',0,fill,0,L-.225,w-.225)
   }
+  if(o.trellis&&o.trellis!=='none')planterBack(f,o,top,w,color)
   f.plan.width=w+.04
 }
 

@@ -1,6 +1,6 @@
 import { Box3, Matrix4, Raycaster, Vector3 } from 'three'
 import { approachTo, buildStructure, drainAlongRoad, roadOnBridge } from '../src/index.js'
-import { catalog, example, terrain } from '../demo/catalog.js'
+import { catalog, example, modelOptions, terrain } from '../demo/catalog.js'
 import { presets } from '../demo/presets.js'
 import { buildStudy, studies } from '../demo/fit-cases.js'
 import { crossing } from '../demo/gorge-site.js'
@@ -132,7 +132,7 @@ for(const {kind} of catalog)if(wants(kind)){
   for(const [id] of presets[kind]??[['original']]){
     for(const detail of ['full','low']){
       const r=example(kind,id)
-      const m=buildStructure(kind,r.points,{...r.options,detail},terrain(r.slope,kind))
+      const m=buildStructure(kind,r.points,{...modelOptions(r),detail},terrain(r.slope,kind,r.points))
       try{
         // Even equal triangle counts can use different bevels or contacts.
         check([kind,id,detail].join('/'),[m])

@@ -38,6 +38,10 @@ export function normalisierePergolaEinstellungen(quelle = {}) {
     holzschutzFugeM: clamp(finite(quelle.holzschutzFugeM, 0.06), 0.04, 0.09),
     dachUeberstandM: clamp(finite(quelle.dachUeberstandM, 0.24), 0.12, 0.45),
     mauerTiefeM: clamp(finite(quelle.mauerTiefeM, 0.24), 0.18, 0.36),
+    canopyMode: quelle.canopyMode === 'cloth' ? 'cloth' : 'none',
+    fabricColor: ['terracotta', 'sand', 'ivory', 'sage'].includes(quelle.fabricColor) ? quelle.fabricColor : 'terracotta',
+    clothSagM: clamp(finite(quelle.clothSagM, 0.22), 0.08, 0.38),
+    stonePiers: quelle.stonePiers === true,
     seed: Math.max(1, Math.round(finite(quelle.seed, 7)))
   });
 }
@@ -76,13 +80,17 @@ function seitlich(p, tangent, quer, y = p.y) { return { x: p.x - tangent.z * que
 function verschiebe(p, richtung, distanzM, y = p.y) { return { x: p.x + richtung.x * distanzM, y, z: p.z + richtung.z * distanzM }; }
 function ebene(punktWert, normale) { return { punkt: punkt(punktWert), normale: punkt(normale) }; }
 function seiten(wert) { return wert === 'beidseitig' ? ['links', 'rechts'] : wert === 'ohne' ? [] : [wert]; }
-function istHolz(rolle) { return !['mauer', 'mauerabdeckung'].includes(rolle); }
+function istHolz(rolle) { return !['mauer', 'mauerabdeckung', 'steinpfeiler', 'pfeilerabdeckung'].includes(rolle); }
 
 export function pergolaKostenGrenzen(planOderEinstellungen, laufmeter = null) {
   const istPlan = Array.isArray(planOderEinstellungen?.mitglieder);
   if (istPlan) {
     const teile = planOderEinstellungen.mitglieder.length;
     const mitMauer = planOderEinstellungen.mitglieder.some(eintrag => !istHolz(eintrag.rolle));
+    const stoff = planOderEinstellungen.stoffbahnen ?? [];
+    const stoffDreiecke = stoff.length * 12 * 8 * 2 + (planOderEinstellungen.stoffschlaufen?.length ?? 0) * 120;
+    const stoffVertices = stoff.length * 13 * 9 + (planOderEinstellungen.stoffschlaufen?.length ?? 0) * 78;
+    const stoffTeile = stoff.length + (planOderEinstellungen.stoffschlaufen?.length ?? 0);
     const dreieckeFuer = eintrag => eintrag.rolle === 'dachlamelle' && eintrag.ausklinkungen?.length ? 44
       : eintrag.rolle === 'pfosten' && eintrag.zapfen ? 24
         : eintrag.rolle === 'querbalken' && eintrag.zapfen ? 36
@@ -93,12 +101,15 @@ export function pergolaKostenGrenzen(planOderEinstellungen, laufmeter = null) {
           : eintrag.rolle === 'holznagel' ? 64 : 24;
     const dreieckeBasis = planOderEinstellungen.mitglieder.reduce((summe, eintrag) => summe + dreieckeFuer(eintrag), 0);
     const verticesBasis = planOderEinstellungen.mitglieder.reduce((summe, eintrag) => summe + verticesFuer(eintrag), 0);
-    return Object.freeze({ geometrien: mitMauer ? 2 : 1, bauteile: Math.ceil(teile * 1.04 + 2), dreiecke: Math.ceil(dreieckeBasis * 1.04 + 24), vertices: Math.ceil(verticesBasis * 1.04 + 48) });
+    return Object.freeze({ geometrien: Number(Boolean(teile)) + Number(mitMauer) + Number(Boolean(stoffTeile)),
+      bauteile: Math.ceil((teile + stoffTeile) * 1.04 + 2), dreiecke: Math.ceil((dreieckeBasis + stoffDreiecke) * 1.04 + 24),
+      vertices: Math.ceil((verticesBasis + stoffVertices) * 1.04 + 48) });
   }
   const settings = normalisierePergolaEinstellungen(planOderEinstellungen);
   const laenge = Math.max(0, finite(laufmeter, 0)), joche = Math.max(1, Math.round(laenge / settings.zielJochM));
   const grob = (joche + 1) * 3 + joche * 2 + Math.ceil(laenge / settings.dachRasterM) + 1 + joche * 36;
-  return Object.freeze({ geometrien: settings.mauerSeite === 'ohne' ? 1 : 2, bauteile: grob, dreiecke: grob * 40, vertices: grob * 64 });
+  return Object.freeze({ geometrien: 1 + Number(settings.mauerSeite !== 'ohne' || settings.stonePiers) + Number(settings.canopyMode === 'cloth'),
+    bauteile: grob, dreiecke: grob * 40, vertices: grob * 64 });
 }
 
 function fachwerkRahmen(modus, joche) {
@@ -135,6 +146,25 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
     const neu = { id, rolle, ...punkt(position), ...meta }; knoten.push(neu); knotenNachId.set(id, neu); return neu;
   };
   const setzeMitglied = (id, rolle, art, von, bis, breite, hoehe, meta = {}) => mitglieder.push({ id, rolle, art, von: von.id || von, bis: bis.id || bis, breite, hoehe, ...meta });
+  const baueSteinpfeiler = (index, seite, fuss, kopf, tangente) => {
+    const capHeight = 0.12, baseY = fuss.y, bodyTop = kopf.y - capHeight;
+    const courses = Math.max(2, Math.ceil((bodyTop - baseY) / 0.38));
+    const course = (bodyTop - baseY) / courses;
+    const width = Math.max(settings.pfostenM + 0.16, 0.34);
+    let lower = fuss;
+    for (let row = 0; row < courses; row++) {
+      const topY = baseY + (row + 1) * course - 0.003;
+      const start = lower;
+      const top = setzeKnoten(`r${index}-pfeiler-${seite}-${row}-oben`, { ...fuss, y: topY }, 'maueranschluss', { rahmen: index, seite, kurs: row });
+      setzeMitglied(`r${index}-pfeiler-${seite}-${row}`, 'steinpfeiler', 'mauerpfeiler', start, top, width, width,
+        { rahmen: index, seite, kurs: row, ankerId: fuss.id, anschluss: 'geschichteter-mauerpfeiler' });
+      lower = top;
+    }
+    const capLower = lower;
+    const capDirection = { x: tangente.x, y: 0, z: tangente.z };
+    setzeMitglied(`r${index}-pfeilerkappe-${seite}`, 'pfeilerabdeckung', 'abdeckung', capLower, kopf,
+      width + 0.10, capHeight, { rahmen: index, seite, ankerId: fuss.id, querAchse: capDirection, anschluss: 'steinpfeilerkappe-unter-traeger' });
+  };
 
   const zapfenHoeheM = clamp(settings.traegerHoeheM * 0.48, 0.09, 0.125);
   const pfostenZapfenM = clamp(Math.min(settings.pfostenM, settings.traegerBreiteM) * 0.62, 0.085, 0.11);
@@ -185,8 +215,13 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
     const rechtsPfostenKopf = setzeKnoten(`r${r.index}-rechts-pfostenkopf`, { ...r.rechtsXZ, y: pfostenKopfY }, 'holzanschluss', { rahmen: r.index, seite: 'rechts' });
     const gierung = -Math.atan2(r.tangente.z, r.tangente.x);
     const pfostenZapfen = { hoeheM: zapfenHoeheM, breiteM: pfostenZapfenM, tiefeM: pfostenZapfenM };
-    setzeMitglied(`r${r.index}-pfosten-links`, 'pfosten', 'pfosten', linksFuss, linksPfostenKopf, linksPfostenM, linksPfostenM, { rahmen: r.index, seite: 'links', gierung, zapfen: pfostenZapfen, anschluss: 'schulter-und-zapfen-in-laengstraeger' });
-    setzeMitglied(`r${r.index}-pfosten-rechts`, 'pfosten', 'pfosten', rechtsFuss, rechtsPfostenKopf, rechtsPfostenM, rechtsPfostenM, { rahmen: r.index, seite: 'rechts', gierung, zapfen: pfostenZapfen, anschluss: 'schulter-und-zapfen-in-laengstraeger' });
+    if (settings.stonePiers) {
+      baueSteinpfeiler(r.index, 'links', linksFuss, linksPfostenKopf, r.tangente);
+      baueSteinpfeiler(r.index, 'rechts', rechtsFuss, rechtsPfostenKopf, r.tangente);
+    } else {
+      setzeMitglied(`r${r.index}-pfosten-links`, 'pfosten', 'pfosten', linksFuss, linksPfostenKopf, linksPfostenM, linksPfostenM, { rahmen: r.index, seite: 'links', gierung, zapfen: pfostenZapfen, anschluss: 'schulter-und-zapfen-in-laengstraeger' });
+      setzeMitglied(`r${r.index}-pfosten-rechts`, 'pfosten', 'pfosten', rechtsFuss, rechtsPfostenKopf, rechtsPfostenM, rechtsPfostenM, { rahmen: r.index, seite: 'rechts', gierung, zapfen: pfostenZapfen, tiefeM: pfostenZapfenM, anschluss: 'schulter-und-zapfen-in-laengstraeger' });
+    }
     const querRichtung = { x: -r.tangente.z, z: r.tangente.x };
     const querbalkenY = dachY - ausklinkTiefeM;
     const querZapfenEinbindungM = Math.min(0.012, settings.traegerBreiteM * 0.075);
@@ -301,6 +336,51 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
         ausklinkung('rechts', rechtsAuflager)
       ]
     });
+  }
+
+  const stoffbahnen = [], stoffschlaufen = [];
+  if (!trellis && settings.canopyMode === 'cloth' && lamellen > 1) {
+    const entlangSegmente = 12, querSegmente = 8;
+    // The fabric clears the inside faces of both longitudinal beams.
+    // The same cross-station carries a lower crossbeam at each bent.
+    const inset = settings.stonePiers ? Math.max(.28, settings.pfostenM*.5+.15) : Math.max(.145, settings.pfostenM*.5+.032);
+    const y = dachY - ausklinkTiefeM - settings.traegerHoeheM * .5 - .046;
+    const supports = mitglieder.filter(m => m.rolle === 'dachlamelle');
+    const edges = supports.map(support => {
+      const a = knotenNachId.get(support.von), b = knotenNachId.get(support.bis);
+      const width = Math.hypot(b.x-a.x,b.z-a.z);
+      const [l,r] = support.ausklinkungen;
+      const from = l.auflagerAchseM + Math.max(inset,l.bisM-l.auflagerAchseM+.045);
+      const to = r.auflagerAchseM - Math.max(inset,r.auflagerAchseM-r.vonM+.045);
+      if (to-from < .16) throw new RangeError('The pergola is too narrow for these fabric hangers.');
+      const at = dist => ({ ...lerpPunkt(a,b,dist/width), y });
+      return { left:at(from), right:at(to) };
+    });
+    const panelCount = closed ? lamellen : lamellen - 1;
+    for (let index = 0; index < panelCount; index++) {
+      const next = (index + 1) % lamellen;
+      stoffbahnen.push({
+        id: `cloth-panel-${index}`, stationStart: lamellenStationen[index],
+        stationEnd: next > index ? lamellenStationen[next] : tabelle.gesamt,
+        von: edges[index], bis: edges[next],
+        sagM: settings.clothSagM, entlangSegmente, querSegmente, folds: 5,
+        supportIds: [supports[index].id, supports[next].id]
+      });
+    }
+    for (const [index,{left,right}] of edges.entries()) {
+      const support = supports[index], bent = support.querbalkenAuflager;
+      const width = Math.hypot(right.x-left.x,right.z-left.z);
+      const direction = {x:(right.x-left.x)/width,y:0,z:(right.z-left.z)/width};
+      const ceiling = bent == null ? lamellenY - settings.sparrenHoeheM*.5 : y + .046;
+      for (const [side, u] of [['left', .05], ['right', .95]]) {
+        const position = lerpPunkt(left,right,u);
+        stoffschlaufen.push({
+          id: `cloth-loop-${index}-${side}`, role:'cloth-loop', station: lamellenStationen[index],
+          side, position, direction, mountPoint:{...position,y:ceiling},
+          supportId:bent == null ? support.id : `r${bent}-querbalken`
+        });
+      }
+    }
   }
 
   const aktiveFachwerkRahmen = fachwerkRahmen(settings.fachwerkModus, jochAnzahl);
@@ -499,7 +579,8 @@ export function planePergola({ centerline, settings: quelle = {}, heightAt = () 
       left: punkt({ ...r.rechtsXZ, y:r.rechtsY }), right: punkt({ ...r.linksXZ, y:r.linksY }) })),
     clearWidthM: trellis ? 0 : settings.supportWidthM - Math.max(...rahmen.map(r => (r.linksPfostenM + r.rechtsPfostenM) / 2)),
     eavesWidthM: trellis ? 0 : settings.breiteM + 2 * settings.dachUeberstandM,
-    laufmeter: Number(tabelle.gesamt.toFixed(4)), jochAnzahl, knoten, mitglieder };
+    laufmeter: Number(tabelle.gesamt.toFixed(4)), jochAnzahl, knoten, mitglieder,
+    ...(stoffbahnen.length ? { stoffbahnen, stoffschlaufen } : {}) };
   plan.diagnose = pruefePergolaPlan(plan); plan.kostenGrenzen = pergolaKostenGrenzen(plan); return plan;
 }
 
