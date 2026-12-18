@@ -166,5 +166,9 @@ export function buildStructure(kind, points, options = {}, terrain) {
     throw new RangeError('The path produced no usable geometry. Check its length and dimensions.')
   }
   const stats = {triangles, vertices, batches, members:plan.parts?.length ?? 0, pathLength:length}
+  if (!group.userData?.animated && !group.userData?.rig) {
+    group.userData.staticSubtree = true
+    group.userData.staticShadow = true
+  }
   return {group, plan, stats, bounds, dispose}
 }
