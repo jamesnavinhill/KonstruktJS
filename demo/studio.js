@@ -1,7 +1,7 @@
 import {axisLimits} from '../src/index.js'
 import {attachIcons} from './icons.js'
 import {makeViewer} from './viewer.js'
-import {motionRecipe} from './motion.js'
+import {gateSummary,motionRecipe} from './motion.js'
 import {bridgeGround,catalog,example,modelOptions,visible} from './catalog.js'
 import {presets} from './presets.js'
 import {pathEditor} from './editor.js'
@@ -181,10 +181,7 @@ async function start() {
       if(next.kind==='shoreRamp')summary=(plan.profile.grade*100).toFixed(1)+'% grade · '+plan.surfaces.length+' planks'
       if(next.kind==='dryStone'&&next.options.coping==='flat')summary=plan.crowns.length+' slabs · '+plan.crowns[0].width.toFixed(2)+' m wide'
       if(plan.pool)summary=plan.pool.volume.toFixed(1)+' m³ · '+plan.pool.area.toFixed(1)+' m² water surface'
-      if(plan.gates?.[0]?.leaves?.length) {
-        const gate=plan.gates[0]
-        summary=gate.width.toFixed(2)+' m between jambs · '+(gate.clearWidth<.001?'Closed':gate.clearWidth.toFixed(2)+' m clear')
-      }
+      if(plan.gates?.[0]?.leaves?.length)summary=gateSummary(plan.gates[0])
       if(next.kind==='courtWall')summary=plan.sections.length+(plan.sections.length===1?' panel':' panels')+' · two ground profiles'
       if(next.kind==='wireTrellis'&&next.options.mount==='wall')summary='The display wall is excluded from the GLB.'
       if(next.kind==='hillside')summary=plan.sections.map(s=>s.profileId==='stairs'?s.steps+' steps':title(s.profileId)).join(' → ')

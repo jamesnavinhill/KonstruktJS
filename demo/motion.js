@@ -2,6 +2,9 @@ import { createGateRig, createCoverRig, createMotionRig } from '../src/index.js'
 import { updateDoorClearance } from '../src/workshop/hinges.js'
 const smooth=t=>t*t*(3-2*t)
 const cycle=t=>smooth(Math.min(1,Math.min(t,1-t)*2.35))
+export function gateSummary(gate,clearWidth=gate.clearWidth){
+  return gate.width.toFixed(2)+' m between jambs · '+(clearWidth<.005?'Closed':clearWidth.toFixed(2)+' m clear')
+}
 export function motionName(model){
   const {plan}=model
   if(plan.cover)return 'Try cover'
@@ -61,13 +64,18 @@ export function motionFor(model){
       setProgress(t){rig.setProgress(start+(target-start)*cycle(t))}}
   }
   if(plan.gates?.[0]?.leaves?.length){
-    const rig=createGateRig(model)
-    const [a,b]=plan.gates[0].leaves.map(l=>l.angle)
-    const swing=(angle,t)=>angle+((Math.abs(angle)>42?0:Math.min(92,plan.gates[0].maxAngle??105))-angle)*t
-    return {...rig, duration:3.2,setProgress(t){
-      const f=cycle(t)
-      rig.setAngles(swing(a,f),swing(b??a,f))
-    }}
+    const rig=createGateRig(model), gate=plan.gates[0]
+    const [a,b]=gate.leaves.map(l=>l.angle)
+    const swing=(angle,t)=>angle+((Math.abs(angle)>42?0:Math.min(92,gate.maxAngle??105))-angle)*t
+    // Keep the live clearWidth getter when adding the preview controls.
+    return Object.assign(rig,{
+      duration:3.2,
+      readout:()=>gateSummary(gate,rig.clearWidth),
+      setProgress(t){
+        const f=cycle(t)
+        rig.setAngles(swing(a,f),swing(b??a,f))
+      }
+    })
   }
 }
 
