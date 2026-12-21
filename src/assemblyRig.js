@@ -1,5 +1,6 @@
 import { BufferAttribute, DynamicDrawUsage, Sphere } from 'three'
 import { assemblyOrder } from './assemblyOrder.js'
+import { markRigDynamic } from './rigGroup.js'
 
 function checkProgress(value) {
   if(!Number.isFinite(value)||value<0||value>1)
@@ -192,6 +193,7 @@ export function createAssemblyRig(model,options={}) {
   const group=model.group.clone(false)
   const layers=Array.from(batches.values(),b=>layer(b,model.plan.kind==='wireRun'?model.plan.up:null))
   for(const {copy} of layers)group.add(copy)
+  markRigDynamic(group)
   const ends=steps.map(s=>s.start+s.duration).sort((a,b)=>a-b)
   let progress,placed=0,disposed=false
   function setProgress(value) {

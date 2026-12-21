@@ -2,6 +2,7 @@ import { Group, Matrix4, Vector3 } from 'three'
 import { partition, sectionMesh } from '../sections.js'
 import { gateClearWidth } from './fence.js'
 import { describePose } from '../placement.js'
+import { markRigDynamic } from '../rigGroup.js'
 
 function checkAngle(angle) {
   if (!Number.isFinite(angle)) throw new TypeError('Expected a finite gate angle in degrees.')
@@ -81,6 +82,7 @@ export function createGateRig(model) {
       owner.add(child)
     }
   }
+  markRigDynamic(group)
   // Always rotate from the pose that was actually built, even if it was open.
   // Never accumulate floating point error by integrating frame deltas.
   const rest = leaves.map(({angle, hinge, tip}) => ({angle, x: tip.x - hinge.x, z: tip.z - hinge.z}))

@@ -1,5 +1,6 @@
 import { Color, DynamicDrawUsage, InstancedMesh, Matrix4 } from 'three'
 import { checkProgress, coverLayout, slatProfile } from './workshop/cover.js'
+import { markRigDynamic } from './rigGroup.js'
 import { workshop } from './workshop/frame.js'
 
 // Compile one neutral slat using the exact same profile, hard edges and UV
@@ -53,6 +54,7 @@ export function createCoverRig(model) {
     for (let i = 0; i < layout.count; i++) slats.setColorAt(i, tint.fromBufferAttribute(colors, i * stride))
   }
   for (const mesh of source.children) group.add(mesh === original ? slats : mesh.clone(false))
+  markRigDynamic(group)
 
   // The axis is the line between the two inside ends of the pool. Reapply
   // absolute poses so that scrubbing backwards never integrates a delta.

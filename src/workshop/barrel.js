@@ -1,4 +1,5 @@
 import { workshop } from './frame.js'
+import { markRigDynamic } from '../rigGroup.js'
 
 // The wall is a polygonal loft, including in the low mesh. Interpolate the
 // actual rings and orient the water in the same frame as the stave seams.
@@ -55,6 +56,7 @@ export function createRainBarrelRig(model){
   }
   for(const child of source.children)if(child!==original)group.add(child.clone(false))
   group.add(water)
+  markRigDynamic(group)
   const center={...base},points=polygon(sides),empty=[]
   let fill,disposed=false
   function setFill(value){

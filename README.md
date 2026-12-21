@@ -28,6 +28,8 @@ KonstruktJS turns a path, dimensions and terrain samples into a Three.js group a
 
 ## Moving parts and connected paths · 0.12
 
+**0.12.1** keeps moving parts and their shadows live in engines that cache static geometry. All five animation rigs now opt out of the finished model’s [static cache hints](docs/API.md#rendering).
+
 Open one sluice gate while the other holds its level. Swing two seats in opposite directions, or open a greenhouse door and tilt the roof vent. [`createMotionRig`](docs/placement.md#moving-parts) moves the original parts and reports the new clearances without rebuilding the model.
 
 <table>

@@ -12,6 +12,10 @@ test('Every generator assembles reversibly in its original batch budget',()=>{
     const model=buildStructure(kind,e.points,modelOptions(e),terrain(e.slope,kind,e.points))
     const rig=createAssemblyRig(model)
     try {
+      assert.equal(model.group.userData.staticSubtree,true,kind)
+      assert.equal(model.group.userData.staticShadow,true,kind)
+      assert.equal(rig.group.userData.staticSubtree,undefined,kind)
+      assert.equal(rig.group.userData.staticShadow,undefined,kind)
       const meshes=rig.group.children
       assert.equal(meshes.length,model.stats.batches,kind)
       assert.equal(rig.total,model.stats.members)

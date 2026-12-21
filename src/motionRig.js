@@ -2,6 +2,7 @@ import { Group, Matrix4, Vector3 } from 'three'
 import { partition, sectionMesh } from './sections.js'
 import { describePose } from './placement.js'
 import { doorPose, ventPose } from './workshop/hinges.js'
+import { markRigDynamic } from './rigGroup.js'
 
 const point = p => [p?.x, p?.y, p?.z].every(Number.isFinite)
 const radians = Math.PI / 180
@@ -105,6 +106,7 @@ export function createMotionRig(model) {
       owner.add(child)
     }
   }
+  markRigDynamic(group)
   let disposed = false
   function active() {
     if (disposed) throw new Error('The motion rig has been disposed.')
